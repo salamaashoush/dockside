@@ -1,13 +1,11 @@
-use gpui::{App, Context, Entity, FontWeight, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
@@ -15,7 +13,7 @@ use crate::kubernetes::DaemonSetInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
-  PAGE_INSET, ResourceRow, Tone, empty_state, icon_tile, meta_line, render_k8s_error, render_loading, row_action,
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_line, render_k8s_error, render_loading, row_action,
   search_bar, status_badge, toolbar_button,
 };
 
@@ -329,55 +327,23 @@ impl Render for DaemonSetList {
       }
     };
 
-    let colors = cx.theme().colors;
+    let _colors = cx.theme().colors;
     let search_visible = self.search_visible;
     if search_visible {
       self.ensure_search_input(window, cx);
       self.sync_search_query(cx);
     }
 
-    let toolbar = h_flex()
-      .h(px(44.))
-      .w_full()
-      .flex_shrink_0()
-      .px(px(PAGE_INSET))
-      .gap(px(12.))
-      .items_center()
-      .justify_between()
-      .border_b_1()
-      .border_color(colors.border)
-      .child(
-        v_flex()
-          .min_w_0()
-          .child(
-            div()
-              .text_sm()
-              .font_weight(FontWeight::SEMIBOLD)
-              .text_color(colors.foreground)
-              .truncate()
-              .child("DaemonSets"),
-          )
-          .child(
-            div()
-              .text_xs()
-              .text_color(colors.muted_foreground)
-              .truncate()
-              .child(subtitle),
-          ),
+    let toolbar = PageHeader::new("DaemonSets")
+      .compact()
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible)
+          .on_click(cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx))),
       )
-      .child(
-        h_flex()
-          .flex_shrink_0()
-          .gap(px(4.))
-          .items_center()
-          .child(
-            toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible)
-              .on_click(cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx))),
-          )
-          .child(
-            toolbar_button("ds-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
-              .on_click(|_, _, cx| services::refresh_daemonsets(cx)),
-          ),
+      .action(
+        toolbar_button("ds-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
+          .on_click(|_, _, cx| services::refresh_daemonsets(cx)),
       );
 
     let search_bar = search_visible.then(|| {

@@ -20,8 +20,8 @@ pub use kv_create_form::{KvCreateDialog, KvResourceKind};
 pub use loading::{render_error, render_k8s_error, render_loading};
 pub use namespace_selector::render_namespace_selector;
 pub use page::{
-  PAGE_INSET, PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_chip, meta_line, row_action,
-  search_bar, section_label, setting_group, setting_row, status_badge, status_dot, toolbar_button,
+  HEADER_HEIGHT, PAGE_INSET, PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_chip, meta_line,
+  row_action, search_bar, section_label, setting_group, setting_row, status_badge, status_dot, toolbar_button,
 };
 pub use process_view::ProcessView;
 pub use sparkline::Sparkline;

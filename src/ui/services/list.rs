@@ -1,13 +1,11 @@
-use gpui::{App, Context, Entity, FontWeight, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
@@ -15,7 +13,7 @@ use crate::kubernetes::ServiceInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
-  PAGE_INSET, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
   search_bar, toolbar_button,
 };
 
@@ -416,7 +414,7 @@ impl Render for ServiceList {
       }
     };
 
-    let colors = cx.theme().colors;
+    let _colors = cx.theme().colors;
     let search_visible = self.search_visible;
 
     if search_visible {
@@ -424,59 +422,27 @@ impl Render for ServiceList {
       self.sync_search_query(cx);
     }
 
-    let toolbar = h_flex()
-      .h(px(44.))
-      .w_full()
-      .flex_shrink_0()
-      .px(px(PAGE_INSET))
-      .gap(px(12.))
-      .items_center()
-      .justify_between()
-      .border_b_1()
-      .border_color(colors.border)
-      .child(
-        v_flex()
-          .min_w_0()
-          .child(
-            div()
-              .text_sm()
-              .font_weight(FontWeight::SEMIBOLD)
-              .text_color(colors.foreground)
-              .truncate()
-              .child("Services"),
-          )
-          .child(
-            div()
-              .text_xs()
-              .text_color(colors.muted_foreground)
-              .truncate()
-              .child(subtitle),
-          ),
+    let toolbar = PageHeader::new("Services")
+      .compact()
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .flex_shrink_0()
-          .gap(px(4.))
-          .items_center()
-          .child(
-            toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
-              |this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              },
-            )),
-          )
-          .child(
-            toolbar_button("services-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
-              .on_click(|_, _, cx| services::refresh_services(cx)),
-          )
-          .child(
-            Button::new("service-create")
-              .label("Create")
-              .icon(Icon::new(AppIcon::Plus))
-              .primary()
-              .small()
-              .on_click(|_, window, cx| crate::ui::dialogs::open_create_service_dialog(window, cx)),
-          ),
+      .action(
+        toolbar_button("services-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
+          .on_click(|_, _, cx| services::refresh_services(cx)),
+      )
+      .action(
+        Button::new("service-create")
+          .label("Create")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_service_dialog(window, cx)),
       );
 
     let search_bar = search_visible.then(|| {

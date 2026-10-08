@@ -49,8 +49,8 @@ impl Tone {
 pub struct PageHeader {
   title: SharedString,
   subtitle: Option<SharedString>,
-  leading: Option<AnyElement>,
   actions: Vec<AnyElement>,
+  compact: bool,
 }
 
 impl PageHeader {
@@ -58,9 +58,16 @@ impl PageHeader {
     Self {
       title: title.into(),
       subtitle: None,
-      leading: None,
       actions: Vec::new(),
+      compact: false,
     }
+  }
+
+  /// Shorter strip for a toolbar that sits under a tab bar.
+  #[must_use]
+  pub fn compact(mut self) -> Self {
+    self.compact = true;
+    self
   }
 
   #[must_use]
@@ -69,22 +76,9 @@ impl PageHeader {
     self
   }
 
-  /// Element placed before the title, e.g. a back button.
-  #[must_use]
-  pub fn leading(mut self, el: impl IntoElement) -> Self {
-    self.leading = Some(el.into_any_element());
-    self
-  }
-
   #[must_use]
   pub fn action(mut self, el: impl IntoElement) -> Self {
     self.actions.push(el.into_any_element());
-    self
-  }
-
-  #[must_use]
-  pub fn actions(mut self, els: impl IntoIterator<Item = AnyElement>) -> Self {
-    self.actions.extend(els);
     self
   }
 }
@@ -93,7 +87,7 @@ impl RenderOnce for PageHeader {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let colors = cx.theme().colors;
     h_flex()
-      .h(px(HEADER_HEIGHT))
+      .h(px(if self.compact { 44. } else { HEADER_HEIGHT }))
       .w_full()
       .flex_shrink_0()
       .px(px(PAGE_INSET))
@@ -103,32 +97,27 @@ impl RenderOnce for PageHeader {
       .border_b_1()
       .border_color(colors.border)
       .child(
-        h_flex()
-          .min_w_0()
-          .gap(px(8.))
-          .items_center()
-          .children(self.leading)
-          .child(
-            v_flex()
-              .min_w_0()
-              .child(
+        h_flex().min_w_0().gap(px(8.)).items_center().child(
+          v_flex()
+            .min_w_0()
+            .child(
+              div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.foreground)
+                .truncate()
+                .child(self.title),
+            )
+            .when_some(self.subtitle, |el, sub| {
+              el.child(
                 div()
-                  .text_sm()
-                  .font_weight(FontWeight::SEMIBOLD)
-                  .text_color(colors.foreground)
+                  .text_xs()
+                  .text_color(colors.muted_foreground)
                   .truncate()
-                  .child(self.title),
+                  .child(sub),
               )
-              .when_some(self.subtitle, |el, sub| {
-                el.child(
-                  div()
-                    .text_xs()
-                    .text_color(colors.muted_foreground)
-                    .truncate()
-                    .child(sub),
-                )
-              }),
-          ),
+            }),
+        ),
       )
       .child(
         h_flex()
