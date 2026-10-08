@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
+
 use crate::colima::{ColimaConfig, VmFileEntry, VmOsInfo};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CurrentView {
   #[default]
   Dashboard,
@@ -35,6 +37,31 @@ pub enum CurrentView {
   Models,
   ActivityMonitor,
   Settings,
+}
+
+impl CurrentView {
+  pub const fn is_kubernetes(self) -> bool {
+    matches!(
+      self,
+      Self::Cluster
+        | Self::Clusters
+        | Self::Workloads
+        | Self::Pods
+        | Self::Networking
+        | Self::Services
+        | Self::Ingresses
+        | Self::Deployments
+        | Self::StatefulSets
+        | Self::DaemonSets
+        | Self::Jobs
+        | Self::CronJobs
+        | Self::Config
+        | Self::Secrets
+        | Self::ConfigMaps
+        | Self::Pvcs
+        | Self::Storage
+    )
+  }
 }
 
 /// Type of logs to display for a machine
@@ -157,21 +184,21 @@ mod tests {
   #[test]
   fn test_machine_tab_state_default() {
     let state = MachineTabState::default();
-    assert!(state.logs.is_empty());
+    assert_eq!(state.logs, "");
     assert!(!state.logs_loading);
     assert_eq!(state.log_type, MachineLogType::System);
-    assert!(state.current_path.is_empty());
+    assert_eq!(state.current_path, "");
     assert!(state.files.is_empty());
     assert!(!state.files_loading);
     assert!(state.selected_file.is_none());
-    assert!(state.file_content.is_empty());
+    assert_eq!(state.file_content, "");
     assert!(!state.file_content_loading);
     assert!(state.os_info.is_none());
-    assert!(state.disk_usage.is_empty());
-    assert!(state.memory_info.is_empty());
-    assert!(state.processes.is_empty());
+    assert_eq!(state.disk_usage, "");
+    assert_eq!(state.memory_info, "");
+    assert_eq!(state.processes, "");
     assert!(!state.stats_loading);
-    assert!(state.colima_version.is_empty());
+    assert_eq!(state.colima_version, "");
     assert!(state.config.is_none());
     assert!(state.ssh_config.is_none());
   }

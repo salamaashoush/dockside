@@ -5,6 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::platform::get_config_dir;
+use crate::state::CurrentView;
 
 /// Available themes (matching themes in themes/ directory JSON files)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -312,7 +313,12 @@ fn default_ssh_port() -> u16 {
 }
 
 /// Application settings
+///
+/// Missing fields fall back to `Default` so a settings file written by an
+/// older build (or edited by hand) keeps every value it does carry instead
+/// of failing to parse and resetting everything.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
   /// Selected theme
   pub theme: ThemeName,
@@ -405,6 +411,9 @@ pub struct AppSettings {
   /// kubeconfig context name.
   #[serde(default)]
   pub cluster_hosts: std::collections::HashMap<String, Vec<HostEntry>>,
+  /// View shown when the app last closed; reopened on launch.
+  #[serde(default)]
+  pub last_view: CurrentView,
 }
 
 fn default_true() -> bool {
@@ -489,6 +498,7 @@ impl Default for AppSettings {
       proxy_http_port: default_proxy_http_port(),
       proxy_https_port: default_proxy_https_port(),
       cluster_hosts: std::collections::HashMap::new(),
+      last_view: CurrentView::default(),
     }
   }
 }
@@ -621,7 +631,7 @@ mod tests {
   fn test_app_settings_default() {
     let settings = AppSettings::default();
     assert_eq!(settings.theme, ThemeName::TokyoNight);
-    assert!(settings.docker_socket.is_empty());
+    assert_eq!(settings.docker_socket, "");
     assert_eq!(settings.default_colima_profile, "default");
     assert_eq!(settings.container_refresh_interval, 5);
     assert_eq!(settings.stats_refresh_interval, 2);
@@ -685,6 +695,7 @@ mod tests {
       proxy_http_port: 47080,
       proxy_https_port: 47443,
       cluster_hosts: std::collections::HashMap::new(),
+      last_view: CurrentView::default(),
     };
 
     assert_eq!(settings.theme, ThemeName::GruvboxDark);
@@ -770,6 +781,18 @@ mod tests {
     let settings: AppSettings = serde_json::from_str(json).expect("Failed to deserialize");
     // Should use default value when field is missing
     assert_eq!(settings.colima_enabled, default_colima_enabled());
+  }
+
+  #[test]
+  fn partial_settings_keep_present_values() {
+    let json = r#"{ "max_log_lines": 250, "last_view": "Images" }"#;
+    let settings: AppSettings = serde_json::from_str(json).expect("Failed to deserialize");
+    assert_eq!(settings.max_log_lines, 250);
+    assert_eq!(settings.last_view, CurrentView::Images);
+    assert_eq!(
+      settings.container_refresh_interval,
+      AppSettings::default().container_refresh_interval
+    );
   }
 
   #[test]

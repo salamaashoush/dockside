@@ -5,13 +5,39 @@ use gpui::App;
 use crate::colima::MachineId;
 use crate::state::{
   ContainerDetailTab, CurrentView, DeploymentDetailTab, MachineDetailTab, PodDetailTab, ServiceDetailTab, StateChanged,
-  docker_state,
+  docker_state, settings_state,
 };
 
 /// Set the current view
 pub fn set_view(view: CurrentView, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
+    state.set_view(view);
+    cx.emit(StateChanged::ViewChanged);
+  });
+
+  settings_state(cx).update(cx, |state, _| {
+    if state.settings.last_view != view {
+      state.settings.last_view = view;
+      if let Err(e) = state.settings.save() {
+        tracing::warn!("Failed to persist last view: {e}");
+      }
+    }
+  });
+}
+
+/// Reopen the view that was showing when the app last closed, unless its
+/// feature has since been turned off.
+pub fn restore_last_view(cx: &mut App) {
+  let settings = &settings_state(cx).read(cx).settings;
+  let view = settings.last_view;
+  if view.is_kubernetes() && !settings.kubernetes_enabled {
+    return;
+  }
+  if view == CurrentView::Models && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    return;
+  }
+  docker_state(cx).update(cx, |state, cx| {
     state.set_view(view);
     cx.emit(StateChanged::ViewChanged);
   });
