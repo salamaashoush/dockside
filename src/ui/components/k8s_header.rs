@@ -8,7 +8,7 @@
 use gpui::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
 use gpui_component::{h_flex, theme::ActiveTheme};
 
-use super::{render_context_selector, render_namespace_selector};
+use super::{HEADER_HEIGHT, PAGE_INSET, render_context_selector, render_namespace_selector};
 use crate::state::docker_state;
 
 /// Build the shared k8s header bar.
@@ -37,7 +37,7 @@ pub fn render_k8s_header(
   };
   h_flex()
     .w_full()
-    .min_h(px(48.))
+    .h(px(HEADER_HEIGHT))
     .items_center()
     .flex_shrink_0()
     .bg(colors.tab_bar)
@@ -46,7 +46,7 @@ pub fn render_k8s_header(
     .child(div().flex_1().min_w_0().overflow_hidden().child(left))
     .child(
       h_flex()
-        .px(px(12.))
+        .px(px(PAGE_INSET))
         .gap(px(8.))
         .items_center()
         .flex_shrink_0()
@@ -65,7 +65,7 @@ pub fn k8s_header_title(title: impl Into<String>, subtitle: impl Into<String>, c
   let title = title.into();
   let subtitle = subtitle.into();
   div()
-    .px(px(16.))
+    .px(px(PAGE_INSET))
     .py(px(6.))
     .child(
       div()
