@@ -18,7 +18,47 @@ use crate::state::{
   ExternalEditor, SettingsChanged, SettingsState, StateChanged, TerminalCursorStyle, ThemeName, docker_state,
   settings_state,
 };
-use crate::ui::components::{form_field, form_section};
+use crate::ui::components::{PageHeader, form_field, form_section, setting_group, setting_row};
+
+/// Collects settings rows into titled, bordered groups so every category
+/// reads like the others: label and help on the left, control on the right.
+struct SettingsBody {
+  groups: Vec<(SharedString, Vec<gpui::AnyElement>)>,
+}
+
+impl SettingsBody {
+  fn new() -> Self {
+    Self { groups: Vec::new() }
+  }
+
+  fn section(mut self, title: &'static str) -> Self {
+    self.groups.push((title.into(), Vec::new()));
+    self
+  }
+
+  fn field(mut self, label: &'static str, control: impl IntoElement, hint: Option<&str>, cx: &gpui::App) -> Self {
+    let control = div().w(px(280.)).flex().justify_end().child(control);
+    let row = setting_row(label, hint, control, cx).into_any_element();
+    match self.groups.last_mut() {
+      Some((_, rows)) => rows.push(row),
+      None => self.groups.push((SharedString::default(), vec![row])),
+    }
+    self
+  }
+
+  fn finish(self, cx: &gpui::App) -> gpui::AnyElement {
+    v_flex()
+      .w_full()
+      .gap(px(24.))
+      .children(
+        self
+          .groups
+          .into_iter()
+          .map(|(title, rows)| setting_group(title, rows, cx)),
+      )
+      .into_any_element()
+  }
+}
 
 // ============================================================================
 // Select item wrappers
@@ -142,6 +182,19 @@ impl Category {
       Self::Colima => "Colima",
       Self::Editor => "Editor",
       Self::Dns => "Local DNS",
+    }
+  }
+
+  fn description(self) -> &'static str {
+    match self {
+      Self::General => "Refresh rates, logs and confirmations",
+      Self::Appearance => "Theme used across the app",
+      Self::Terminal => "Font, cursor and scrollback for embedded terminals",
+      Self::Docker => "Engine connection and image defaults",
+      Self::Kubernetes => "Cluster access and default namespace",
+      Self::Colima => "VM defaults and cache",
+      Self::Editor => "External editor for container and volume files",
+      Self::Dns => "*.dockside.test names and HTTPS for containers",
     }
   }
 
@@ -696,28 +749,28 @@ impl SettingsView {
     let log_input = self.log_lines_input.clone().unwrap();
     let confirm = self.settings_state.read(cx).settings.confirm_destructive;
     let notify = self.settings_state.read(cx).settings.show_notifications;
-    Self::body()
-      .child(form_section("Refresh", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("Refresh")
+      .field(
         "Container refresh",
         Input::new(&container_input).small().w_full(),
         Some("How often to refresh the container list, in seconds."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Stats refresh",
         Input::new(&stats_input).small().w_full(),
         Some("How often to refresh resource stats, in seconds."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Max log lines",
         Input::new(&log_input).small().w_full(),
         Some("Maximum number of log lines to display."),
         cx,
-      ))
-      .child(form_section("Behavior", cx))
-      .child(form_field(
+      )
+      .section("Behavior")
+      .field(
         "Confirm destructive actions",
         Switch::new("confirm-destructive")
           .checked(confirm)
@@ -731,8 +784,8 @@ impl SettingsView {
           })),
         Some("Prompt before delete / prune / kill operations."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Show notifications",
         Switch::new("show-notifications")
           .checked(notify)
@@ -746,21 +799,21 @@ impl SettingsView {
           })),
         Some("Surface OS notifications when background tasks finish."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   fn render_appearance(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
     let theme_select = self.theme_select.clone().unwrap();
-    Self::body()
-      .child(form_section("Theme", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("Theme")
+      .field(
         "Theme",
         Select::new(&theme_select).w_full().small(),
         Some("Color theme applied across the whole app."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   fn render_terminal(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
@@ -771,40 +824,40 @@ impl SettingsView {
     let font_family_input = self.font_family_input.clone().unwrap();
     let blink = self.settings_state.read(cx).settings.terminal_cursor_blink;
 
-    Self::body()
-      .child(form_section("Font", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("Font")
+      .field(
         "Font family",
         Input::new(&font_family_input).small().w_full(),
         Some("Override the terminal font family. Empty uses the system monospace font."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Font size",
         Input::new(&font_input).small().w_full(),
         Some("Pixel size for terminal glyphs."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Line height",
         Input::new(&line_input).small().w_full(),
         Some("Multiplier applied to the font size (e.g. 1.4)."),
         cx,
-      ))
-      .child(form_section("Behavior", cx))
-      .child(form_field(
+      )
+      .section("Behavior")
+      .field(
         "Scrollback",
         Input::new(&scroll_input).small().w_full(),
         Some("Lines of history kept by the terminal."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Cursor style",
         Select::new(&cursor_select).w_full().small(),
         Some("Block, underline, or thin bar."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Cursor blink",
         Switch::new("cursor-blink")
           .checked(blink)
@@ -818,37 +871,37 @@ impl SettingsView {
           })),
         Some("Blink the terminal cursor."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   fn render_docker(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
     let socket_input = self.docker_socket_input.clone().unwrap();
     let platform_input = self.default_platform_input.clone().unwrap();
-    Self::body()
-      .child(form_section("Connection", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("Connection")
+      .field(
         "Docker socket",
         Input::new(&socket_input).small().w_full(),
         Some("Path to docker.sock. Leave empty for the platform default."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default pull platform",
         Input::new(&platform_input).small().w_full(),
         Some("Default --platform argument for image pulls. Empty uses the host architecture."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   fn render_kubernetes(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
     let enabled = self.settings_state.read(cx).settings.kubernetes_enabled;
     let kubeconfig_input = self.kubeconfig_input.clone().unwrap();
     let namespace_input = self.default_namespace_input.clone().unwrap();
-    Self::body()
-      .child(form_section("Cluster", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("Cluster")
+      .field(
         "Enable Kubernetes",
         Switch::new("kubernetes-enabled").checked(enabled).on_click(cx.listener(
           |this, checked: &bool, _window, cx| {
@@ -862,20 +915,20 @@ impl SettingsView {
         )),
         Some("Show Pods, Deployments and Services in the sidebar. Requires kubectl and a kubeconfig."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "kubeconfig path",
         Input::new(&kubeconfig_input).small().w_full(),
         Some("Override the path to the kubeconfig file. Empty uses standard discovery."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default namespace",
         Input::new(&namespace_input).small().w_full(),
         Some("Namespace selected on first load."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   fn render_dns(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
@@ -1311,7 +1364,7 @@ impl SettingsView {
     let is_pruning = self.is_pruning;
     let profile_input = self.colima_profile_input.clone().unwrap();
 
-    let mut col = Self::body().child(form_section("Colima", cx)).child(form_field(
+    let mut col = SettingsBody::new().section("Colima").field(
       "Enable Colima",
       Switch::new("colima-enabled")
         .checked(enabled)
@@ -1329,10 +1382,10 @@ impl SettingsView {
         })),
       Some("Show the Machines view and Colima actions."),
       cx,
-    ));
+    );
 
     if !enabled {
-      return col.into_any_element();
+      return col.finish(cx);
     }
 
     let cpus_input = self.colima_cpus_input.clone().unwrap();
@@ -1340,32 +1393,32 @@ impl SettingsView {
     let disk_input = self.colima_disk_input.clone().unwrap();
 
     col = col
-      .child(form_section("VM defaults", cx))
-      .child(form_field(
+      .section("VM defaults")
+      .field(
         "Default profile",
         Input::new(&profile_input).small().w_full(),
         Some("Profile name used when no other is specified."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default CPUs",
         Input::new(&cpus_input).small().w_full(),
         Some("CPU count for new Colima profiles."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default memory (GiB)",
         Input::new(&memory_input).small().w_full(),
         Some("RAM allocated to new Colima profiles."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default disk (GiB)",
         Input::new(&disk_input).small().w_full(),
         Some("Disk allocated to new Colima profiles."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Default template",
         Button::new("edit-template")
           .icon(Icon::new(AppIcon::Edit))
@@ -1377,9 +1430,9 @@ impl SettingsView {
           })),
         Some("YAML template seeded into new profiles."),
         cx,
-      ))
-      .child(form_section("Cache", cx))
-      .child(form_field(
+      )
+      .section("Cache")
+      .field(
         "Disk usage",
         h_flex()
           .gap(px(8.))
@@ -1402,23 +1455,23 @@ impl SettingsView {
           ),
         Some("Total Colima cache size on disk."),
         cx,
-      ));
+      );
 
-    col.into_any_element()
+    col.finish(cx)
   }
 
   fn render_editor(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
     let editor_select = self.editor_select.clone().unwrap();
     let wait_close = self.settings_state.read(cx).settings.editor_wait_close;
-    Self::body()
-      .child(form_section("External editor", cx))
-      .child(form_field(
+    SettingsBody::new()
+      .section("External editor")
+      .field(
         "External editor",
         Select::new(&editor_select).w_full().small(),
         Some("Editor used when opening container or volume files remotely."),
         cx,
-      ))
-      .child(form_field(
+      )
+      .field(
         "Wait for editor to close",
         Switch::new("editor-wait")
           .checked(wait_close)
@@ -1432,8 +1485,8 @@ impl SettingsView {
           })),
         Some("Block the calling task until the editor process exits."),
         cx,
-      ))
-      .into_any_element()
+      )
+      .finish(cx)
   }
 
   // ==========================================================================
@@ -1595,15 +1648,20 @@ impl Render for SettingsView {
       Category::Dns => self.render_dns(cx),
     };
 
-    let pane = v_flex().flex_1().h_full().min_w(px(0.)).bg(colors.background).child(
-      div()
-        .id("settings-scroll")
-        .flex_1()
-        .overflow_y_scrollbar()
-        .px(px(32.))
-        .py(px(24.))
-        .child(div().w_full().child(body)),
-    );
+    let pane = v_flex()
+      .flex_1()
+      .h_full()
+      .min_w(px(0.))
+      .bg(colors.background)
+      .child(PageHeader::new(self.active.label()).subtitle(self.active.description()))
+      .child(
+        div()
+          .id("settings-scroll")
+          .flex_1()
+          .min_h_0()
+          .overflow_y_scrollbar()
+          .child(v_flex().w_full().max_w(px(860.)).px(px(24.)).py(px(20.)).child(body)),
+      );
 
     h_flex()
       .size_full()
