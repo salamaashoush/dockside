@@ -1,21 +1,20 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
-  theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
 use crate::colima::{Machine, MachineId};
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state, settings_state};
-use crate::ui::components::{render_error, render_loading};
+use crate::ui::components::{
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
+  row_action, search_bar, status_badge, toolbar_button,
+};
 
 /// Machine list events emitted to parent
 pub enum MachineListEvent {
@@ -71,7 +70,6 @@ impl ListDelegate for MachineListDelegate {
   ) -> Option<Self::Item> {
     let machines = self.filtered_machines(cx);
     let machine = machines.get(ix.row)?;
-    let colors = &cx.theme().colors;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
@@ -80,19 +78,22 @@ impl ListDelegate for MachineListDelegate {
     let is_running = machine.is_running();
     let machine_name = machine.name().to_string();
 
-    let icon_bg = if is_running {
-      colors.primary
-    } else {
-      colors.muted_foreground
+    let tone = if is_running { Tone::Success } else { Tone::Neutral };
+    let vm = machine.as_colima();
+    let runtime = vm.map_or_else(|| machine.machine_type().to_string(), |vm| vm.runtime.to_string());
+    let cpus = match machine.cpus() {
+      0 => String::new(),
+      1 => "1 CPU".to_string(),
+      n => format!("{n} CPUs"),
     };
-
-    // Different subtitle for Host vs Colima
-    let subtitle = format!("{}, {}", machine.machine_type(), machine.arch());
-    let status_color = if is_running {
-      colors.success
+    let memory = if machine.memory() > 0 {
+      format!("{:.0} GB memory", machine.memory_gb())
     } else {
-      colors.muted_foreground
+      String::new()
     };
+    let disk = vm
+      .filter(|vm| vm.disk > 0)
+      .map_or_else(String::new, |vm| format!("{:.0} GB disk", vm.disk_gb()));
 
     // Different icon for Host vs Colima
     let icon = if machine.is_host() {
@@ -106,11 +107,15 @@ impl ListDelegate for MachineListDelegate {
     let running = is_running;
     let is_host_machine = machine.is_host();
     let has_k8s = machine.as_colima().is_some_and(|vm| vm.kubernetes);
-    let row = ix.row;
+    let row = SharedString::from(if is_host_machine {
+      "machine-host".to_string()
+    } else {
+      format!("machine-colima-{machine_name}")
+    });
 
     let menu_button = {
       let n = name.clone();
-      Button::new(("menu", row))
+      Button::new(SharedString::from(format!("{row}-menu")))
         .icon(IconName::Ellipsis)
         .ghost()
         .xsmall()
@@ -309,62 +314,46 @@ impl ListDelegate for MachineListDelegate {
         })
     };
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(icon_bg)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(icon).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .overflow_hidden()
-              .gap(px(2.))
-              .child(
-                div()
-                  .w_full()
-                  .overflow_hidden()
-                  .text_ellipsis()
-                  .whitespace_nowrap()
-                  .child(Label::new(machine_name.clone())),
-              )
-              .child(
-                div()
-                  .w_full()
-                  .overflow_hidden()
-                  .text_ellipsis()
-                  .whitespace_nowrap()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .child(subtitle),
-              ),
-          )
-          .child(div().flex_shrink_0().size(px(8.)).rounded_full().bg(status_color)),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let quick_action = (!is_host_machine).then(|| {
+      let n = name.clone();
+      if running {
+        row_action(
+          SharedString::from(format!("{row}-stop")),
+          Icon::new(AppIcon::Stop),
+          "Stop",
+        )
+        .on_click(move |_, _, cx| {
+          cx.stop_propagation();
+          services::stop_machine(n.clone(), cx);
+        })
+      } else {
+        row_action(
+          SharedString::from(format!("{row}-start")),
+          Icon::new(AppIcon::Play),
+          "Start",
+        )
+        .on_click(move |_, _, cx| {
+          cx.stop_propagation();
+          services::start_machine(n.clone(), cx);
+        })
+      }
+    });
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
+    let row_el = ResourceRow::new(machine_name.clone())
+      .leading(icon_tile(Icon::new(icon), tone, cx))
+      .when(is_host_machine, |el| el.title_suffix(meta_chip("Host", cx)))
+      .when(has_k8s, |el| el.title_suffix(meta_chip("Kubernetes", cx)))
+      .meta(meta_line([runtime, machine.arch().to_string(), cpus, memory, disk], cx))
+      .trailing(status_badge(machine.status_display(), tone, cx))
+      .when_some(quick_action, ResourceRow::trailing)
+      .trailing(menu_button);
+
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -470,81 +459,33 @@ impl MachineList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Machine).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Machines"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child("Start Colima to create a Linux VM"),
-      )
-      .child(
+    empty_state(
+      Icon::new(AppIcon::Machine),
+      "No machines",
+      "Start Colima to create a Linux VM that runs Docker, containerd or Kubernetes.",
+      vec![
         Button::new("new-machine")
-          .label("New Machine")
+          .label("New machine")
+          .icon(Icon::new(AppIcon::Plus))
           .primary()
+          .small()
           .on_click(|_ev, window, cx| {
             crate::ui::dialogs::open_create_machine_dialog(window, cx);
-          }),
-      )
+          })
+          .into_any_element(),
+      ],
+      cx,
+    )
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No machines match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No machines match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -556,7 +497,6 @@ impl Render for MachineList {
     let total_count = state.machines.len();
     let machines_state = state.machines_state.clone();
     let running_count = state.machines.iter().filter(|m| m.is_running()).count();
-    let colors = cx.theme().colors;
     let colima_enabled = settings_state(cx).read(cx).settings.colima_enabled;
 
     // Get filtered count
@@ -586,113 +526,75 @@ impl Render for MachineList {
       }
     };
 
-    // Toolbar
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .flex_shrink_0()
-      .child(
-        v_flex()
-          .child(Label::new("Machines"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+    let toolbar = PageHeader::new("Machines")
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .items_center()
-          .gap(px(8.))
-          .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              })),
+      .when(colima_enabled, |header| {
+        header
+          .action(
+            Button::new("machine-create")
+              .label("Create")
+              .icon(Icon::new(AppIcon::Plus))
+              .primary()
+              .small()
+              .on_click(|_, window, cx| crate::ui::dialogs::open_create_machine_dialog(window, cx)),
           )
-          // Single Ellipsis menu — only present when Colima is enabled.
-          .when(colima_enabled, |el| {
-            el.child(
-              Button::new("machine-toolbar-actions")
-                .icon(Icon::new(IconName::Ellipsis))
-                .ghost()
-                .compact()
-                .dropdown_menu(|menu, _window, _cx| {
-                  menu
-                    .item(
-                      PopupMenuItem::new("Create")
-                        .icon(Icon::new(AppIcon::Plus))
-                        .on_click(|_, window, cx| {
-                          crate::ui::dialogs::open_create_machine_dialog(window, cx);
-                        }),
-                    )
-                    .separator()
-                    .item(
-                      PopupMenuItem::new("Update All Runtimes")
-                        .icon(Icon::new(AppIcon::Refresh))
-                        .on_click(|_, _, cx| {
-                          services::update_all_machines(cx);
-                        }),
-                    )
-                    .item(
-                      PopupMenuItem::new("Prune Cache")
-                        .icon(Icon::new(AppIcon::Trash))
-                        .on_click(|_, _, cx| {
-                          services::prune_cache(false, cx);
-                        }),
-                    )
-                    .item(
-                      PopupMenuItem::new("Refresh Machines")
-                        .icon(Icon::new(AppIcon::Refresh))
-                        .on_click(|_, _, cx| {
-                          services::refresh_machines(cx);
-                        }),
-                    )
-                }),
+          .action(
+            toolbar_button(
+              "machine-toolbar-actions",
+              Icon::new(IconName::Ellipsis),
+              "More actions",
+              false,
             )
-          }),
-      );
+            .dropdown_menu(|menu, _window, _cx| {
+              menu
+                .item(
+                  PopupMenuItem::new("Update All Runtimes")
+                    .icon(Icon::new(AppIcon::Refresh))
+                    .on_click(|_, _, cx| {
+                      services::update_all_machines(cx);
+                    }),
+                )
+                .item(
+                  PopupMenuItem::new("Prune Cache")
+                    .icon(Icon::new(AppIcon::Trash))
+                    .on_click(|_, _, cx| {
+                      services::prune_cache(false, cx);
+                    }),
+                )
+                .item(
+                  PopupMenuItem::new("Refresh Machines")
+                    .icon(Icon::new(AppIcon::Refresh))
+                    .on_click(|_, _, cx| {
+                      services::refresh_machines(cx);
+                    }),
+                )
+            }),
+          )
+      });
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &machines_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("machines", cx),
@@ -713,7 +615,11 @@ impl Render for MachineList {
         } else if machines_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };

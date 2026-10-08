@@ -1,21 +1,25 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
-  theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
 use crate::docker::VolumeInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_error, render_loading};
+use crate::ui::components::{
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
+  search_bar, section_label, status_badge, toolbar_button,
+};
+
+/// Docker names anonymous volumes with a random 64-character hex id.
+fn is_anonymous(name: &str) -> bool {
+  name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
 
 /// Volume list events emitted to parent
 pub enum VolumeListEvent {
@@ -54,13 +58,47 @@ impl VolumeListDelegate {
   pub fn set_search_query(&mut self, query: String) {
     self.search_query = query;
   }
+
+  /// `(in_use, volumes)` pairs, in-use first; empty sections are dropped.
+  fn sections(&self, cx: &App) -> Vec<(bool, Vec<VolumeInfo>)> {
+    let containers = &self.docker_state.read(cx).containers;
+    let (in_use, unused): (Vec<_>, Vec<_>) = self
+      .filtered_volumes(cx)
+      .into_iter()
+      .partition(|v| v.is_in_use() || containers.iter().any(|c| c.volumes_used.iter().any(|u| u == &v.name)));
+    [(true, in_use), (false, unused)]
+      .into_iter()
+      .filter(|(_, vols)| !vols.is_empty())
+      .collect()
+  }
+
+  fn volume_at(&self, ix: IndexPath, cx: &App) -> Option<(bool, VolumeInfo)> {
+    let (in_use, volumes) = self.sections(cx).into_iter().nth(ix.section)?;
+    volumes.into_iter().nth(ix.row).map(|v| (in_use, v))
+  }
 }
 
 impl ListDelegate for VolumeListDelegate {
   type Item = ListItem;
 
-  fn items_count(&self, _section: usize, cx: &App) -> usize {
-    self.filtered_volumes(cx).len()
+  fn sections_count(&self, cx: &App) -> usize {
+    self.sections(cx).len()
+  }
+
+  fn items_count(&self, section: usize, cx: &App) -> usize {
+    self.sections(cx).get(section).map_or(0, |(_, vols)| vols.len())
+  }
+
+  fn render_section_header(
+    &mut self,
+    section: usize,
+    _window: &mut Window,
+    cx: &mut Context<'_, ListState<Self>>,
+  ) -> Option<impl IntoElement> {
+    let sections = self.sections(cx);
+    let (in_use, volumes) = sections.get(section)?;
+    let title = if *in_use { "In use" } else { "Unused" };
+    Some(section_label(title, Some(volumes.len()), cx))
   }
 
   fn render_item(
@@ -69,29 +107,35 @@ impl ListDelegate for VolumeListDelegate {
     _window: &mut Window,
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<Self::Item> {
-    let volumes = self.filtered_volumes(cx);
-    let volume = volumes.get(ix.row)?;
-    let colors = &cx.theme().colors;
+    let (is_in_use, volume) = self.volume_at(ix, cx)?;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
     let is_selected = matches!(global_selection, Selection::Volume(name) if *name == volume.name);
-    let is_in_use = volume.is_in_use();
     let volume_name = volume.name.clone();
+    let anonymous = is_anonymous(&volume_name);
 
-    let icon_bg = if is_in_use {
-      colors.primary
+    let title = if anonymous {
+      "Anonymous volume".to_string()
     } else {
-      colors.muted_foreground
+      volume_name.clone()
     };
+    let short_id = if anonymous {
+      volume_name[..12].to_string()
+    } else {
+      String::new()
+    };
+    let size_text = if volume.usage_data.is_some() {
+      volume.display_size()
+    } else {
+      String::new()
+    };
+    let has_meta = !short_id.is_empty() || !size_text.is_empty();
 
-    let size_text = volume.display_size();
-
-    // Delete button
     let name = volume_name.clone();
-    let row = ix.row;
+    let row = SharedString::from(format!("vol-{volume_name}"));
 
-    let menu_button = Button::new(("vol-menu", row))
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -135,54 +179,28 @@ impl ListDelegate for VolumeListDelegate {
         }
       });
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .gap(px(10.))
-      .child(
-        div()
-          .size(px(36.))
-          .flex_shrink_0()
-          .rounded(px(8.))
-          .bg(icon_bg)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Volume).text_color(colors.background)),
-      )
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .overflow_hidden()
-          .gap(px(2.))
-          .child(
-            div()
-              .w_full()
-              .overflow_hidden()
-              .text_ellipsis()
-              .whitespace_nowrap()
-              .child(Label::new(volume.name.clone())),
-          )
-          .child(
-            div()
-              .w_full()
-              .overflow_hidden()
-              .text_ellipsis()
-              .whitespace_nowrap()
-              .text_xs()
-              .text_color(colors.muted_foreground)
-              .child(size_text),
-          ),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let (tone, status) = if is_in_use {
+      (Tone::Success, "In use")
+    } else {
+      (Tone::Neutral, "Unused")
+    };
+    let row_el = ResourceRow::new(title)
+      .leading(icon_tile(
+        Icon::new(AppIcon::Volume),
+        if is_in_use { Tone::Accent } else { Tone::Neutral },
+        cx,
+      ))
+      .title_suffix(meta_chip(volume.driver.clone(), cx))
+      .when(has_meta, |el| el.meta(meta_line([short_id, size_text], cx)))
+      .trailing(status_badge(status, tone, cx))
+      .trailing(menu_button);
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
-      .overflow_hidden()
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -221,10 +239,8 @@ impl VolumeList {
     // Subscribe to list events
     cx.subscribe(&list_state, |_this, state, event: &ListEvent, cx| match event {
       ListEvent::Select(ix) | ListEvent::Confirm(ix) => {
-        let delegate = state.read(cx).delegate();
-        let filtered = delegate.filtered_volumes(cx);
-        if let Some(volume) = filtered.get(ix.row) {
-          cx.emit(VolumeListEvent::Selected(Box::new(volume.clone())));
+        if let Some((_, volume)) = state.read(cx).delegate().volume_at(*ix, cx) {
+          cx.emit(VolumeListEvent::Selected(Box::new(volume)));
         }
       }
       ListEvent::Cancel => {}
@@ -233,7 +249,10 @@ impl VolumeList {
 
     // Subscribe to docker state changes to refresh list
     cx.subscribe(&docker_state, |this, _state, event: &StateChanged, cx| {
-      if matches!(event, StateChanged::VolumesUpdated | StateChanged::SelectionChanged) {
+      if matches!(
+        event,
+        StateChanged::VolumesUpdated | StateChanged::ContainersUpdated | StateChanged::SelectionChanged
+      ) {
         this.list_state.update(cx, |_state, cx| {
           cx.notify();
         });
@@ -287,77 +306,32 @@ impl VolumeList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Volume)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Volumes"),
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .items_center()
-          .gap(px(8.))
-          .mt(px(24.))
-          .child(
-            div()
-              .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(colors.secondary_foreground)
-              .child("Get started with an example"),
-          )
-          .child(
-            h_flex()
-              .items_center()
-              .gap(px(4.))
-              .child(
-                div()
-                  .px(px(12.))
-                  .py(px(8.))
-                  .rounded(px(6.))
-                  .bg(colors.sidebar)
-                  .font_family("monospace")
-                  .text_sm()
-                  .text_color(colors.muted_foreground)
-                  .child("docker volume create mydata"),
-              )
-              .child(
-                Button::new("copy-example")
-                  .icon(IconName::Copy)
-                  .ghost()
-                  .xsmall()
-                  .on_click(|_ev, _window, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                      "docker volume create mydata".to_string(),
-                    ));
-                  }),
-              ),
-          ),
-      )
+    empty_state(
+      Icon::new(AppIcon::Volume),
+      "No volumes yet",
+      "Volumes keep container data across restarts. Create one here, or let a container or compose project create it.",
+      vec![
+        Button::new("empty-create")
+          .label("Create volume")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_volume_dialog(window, cx))
+          .into_any_element(),
+        Button::new("empty-copy")
+          .label("Copy docker volume create mydata")
+          .icon(IconName::Copy)
+          .ghost()
+          .small()
+          .on_click(|_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+              "docker volume create mydata".to_string(),
+            ));
+          })
+          .into_any_element(),
+      ],
+      cx,
+    )
   }
 
   fn calculate_total_size(&self, cx: &App) -> String {
@@ -371,38 +345,13 @@ impl VolumeList {
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No volumes match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No volumes match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -414,7 +363,6 @@ impl Render for VolumeList {
     let total_count = state.volumes.len();
     let volumes_state = state.volumes_state.clone();
     let total_size = self.calculate_total_size(cx);
-    let colors = cx.theme().colors;
 
     // Get filtered count
     let filtered_count = self.list_state.read(cx).delegate().filtered_volumes(cx).len();
@@ -441,87 +389,40 @@ impl Render for VolumeList {
       }
     };
 
-    // Toolbar
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .flex_shrink_0()
-      .child(
-        v_flex()
-          .child(Label::new("Volumes"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+    let toolbar = PageHeader::new("Volumes")
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .items_center()
-          .gap(px(8.))
-          .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              })),
-          )
-          .child(
-            Button::new("volume-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _window, _cx| {
-                menu.item(
-                  PopupMenuItem::new("Create")
-                    .icon(Icon::new(AppIcon::Plus))
-                    .on_click(|_, window, cx| {
-                      crate::ui::dialogs::open_create_volume_dialog(window, cx);
-                    }),
-                )
-              }),
-          ),
+      .action(
+        Button::new("volume-create")
+          .label("Create")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_volume_dialog(window, cx)),
       );
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &volumes_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("volumes", cx),
@@ -542,7 +443,11 @@ impl Render for VolumeList {
         } else if volumes_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };

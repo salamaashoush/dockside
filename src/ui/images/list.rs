@@ -2,20 +2,19 @@ use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prel
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
-  theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
 use crate::docker::ImageInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_error, render_loading};
+use crate::ui::components::{
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
+  search_bar, section_label, status_badge, toolbar_button,
+};
 use crate::ui::dialogs::{open_push_image_dialog, open_tag_image_dialog, prompt_save_image_tarball};
 
 /// Image list events emitted to parent
@@ -106,21 +105,9 @@ impl ListDelegate for ImageListDelegate {
     _window: &mut Window,
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<impl IntoElement> {
-    let colors = &cx.theme().colors;
-    let (is_in_use, _) = self.sections.get(section)?;
-
-    let title = if *is_in_use { "In Use" } else { "Unused" };
-
-    Some(
-      div()
-        .w_full()
-        .px(px(12.))
-        .py(px(8.))
-        .text_xs()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(colors.muted_foreground)
-        .child(title),
-    )
+    let (is_in_use, images) = self.sections.get(section)?;
+    let title = if *is_in_use { "In use" } else { "Unused" };
+    Some(section_label(title, Some(images.len()), cx))
   }
 
   fn render_item(
@@ -129,39 +116,38 @@ impl ListDelegate for ImageListDelegate {
     _window: &mut Window,
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<Self::Item> {
+    let (is_in_use, _) = self.sections.get(ix.section)?;
+    let is_in_use = *is_in_use;
     let image = self.get_image(ix)?.clone();
-    let colors = &cx.theme().colors;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
     let is_selected = matches!(global_selection, Selection::Image(img) if img.id == image.id);
     let image_id = image.id.clone();
 
-    // Display name (repo:tag or short id)
-    let display_name = image.display_name();
-    let size_text = image.display_size();
+    let is_dangling = image.repo_tags.iter().all(|t| t == "<none>:<none>");
+    let title = if is_dangling {
+      "Untagged image".to_string()
+    } else {
+      image.display_name()
+    };
 
-    // Age display
-    let age_text = image.created.map_or_else(
-      || "Unknown".to_string(),
-      |created| {
-        let now = chrono::Utc::now();
-        let duration = now.signed_duration_since(created);
-        if duration.num_days() > 365 {
-          format!("{} years ago", duration.num_days() / 365)
-        } else if duration.num_days() > 30 {
-          format!("{} months ago", duration.num_days() / 30)
-        } else if duration.num_days() > 0 {
-          format!("{} days ago", duration.num_days())
-        } else if duration.num_hours() > 0 {
-          format!("{} hours ago", duration.num_hours())
-        } else {
-          "just now".to_string()
-        }
-      },
-    );
+    let age_text = image.created.map_or_else(String::new, |created| {
+      let now = chrono::Utc::now();
+      let duration = now.signed_duration_since(created);
+      if duration.num_days() > 365 {
+        format!("{} years ago", duration.num_days() / 365)
+      } else if duration.num_days() > 30 {
+        format!("{} months ago", duration.num_days() / 30)
+      } else if duration.num_days() > 0 {
+        format!("{} days ago", duration.num_days())
+      } else if duration.num_hours() > 0 {
+        format!("{} hours ago", duration.num_hours())
+      } else {
+        "just now".to_string()
+      }
+    });
 
-    // Platform badge
     let platform = image.architecture.as_ref().map(|arch| {
       if arch.contains("arm") || arch.contains("aarch") {
         "arm64"
@@ -170,13 +156,12 @@ impl ListDelegate for ImageListDelegate {
       }
     });
 
-    let row = ix.row;
-    let section = ix.section;
+    let row = SharedString::from(format!("img-{image_id}"));
     let id_for_menu = image_id.clone();
     let display = image.display_name();
     let image_ref = image.repo_tags.first().cloned().unwrap_or_else(|| image.id.clone());
 
-    let menu_button = Button::new(SharedString::from(format!("img-menu-{section}-{row}")))
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -230,72 +215,25 @@ impl ListDelegate for ImageListDelegate {
           )
       });
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(colors.primary)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(AppIcon::Image).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .overflow_hidden()
-              .gap(px(2.))
-              .child(
-                div()
-                  .w_full()
-                  .overflow_hidden()
-                  .text_ellipsis()
-                  .whitespace_nowrap()
-                  .child(Label::new(display_name)),
-              )
-              .child(
-                h_flex()
-                  .gap(px(8.))
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .child(size_text)
-                  .child(age_text),
-              ),
-          )
-          .when_some(platform, |el, plat| {
-            el.child(
-              div()
-                .flex_shrink_0()
-                .px(px(6.))
-                .py(px(2.))
-                .rounded(px(4.))
-                .bg(colors.primary)
-                .text_xs()
-                .text_color(colors.background)
-                .child(plat),
-            )
-          }),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let tone = if is_in_use { Tone::Accent } else { Tone::Neutral };
+    let row_el = ResourceRow::new(title)
+      .leading(icon_tile(Icon::new(AppIcon::Image), tone, cx))
+      .meta(meta_line(
+        [image.short_id().to_string(), image.display_size(), age_text],
+        cx,
+      ))
+      .when_some(platform, |el, plat| el.title_suffix(meta_chip(plat, cx)))
+      .when(is_dangling, |el| {
+        el.trailing(status_badge("Dangling", Tone::Neutral, cx))
+      })
+      .trailing(menu_button);
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -407,75 +345,30 @@ impl ImageList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Image)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Images"),
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .items_center()
-          .gap(px(8.))
-          .mt(px(24.))
-          .child(
-            div()
-              .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(colors.secondary_foreground)
-              .child("Get started with an example"),
-          )
-          .child(
-            h_flex()
-              .items_center()
-              .gap(px(4.))
-              .child(
-                div()
-                  .px(px(12.))
-                  .py(px(8.))
-                  .rounded(px(6.))
-                  .bg(colors.sidebar)
-                  .font_family("monospace")
-                  .text_sm()
-                  .text_color(colors.muted_foreground)
-                  .child("docker pull nginx:latest"),
-              )
-              .child(
-                Button::new("copy-example")
-                  .icon(IconName::Copy)
-                  .ghost()
-                  .xsmall()
-                  .on_click(|_ev, _window, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker pull nginx:latest".to_string()));
-                  }),
-              ),
-          ),
-      )
+    empty_state(
+      Icon::new(AppIcon::Image),
+      "No images yet",
+      "Pull an image from a registry, build one from a Dockerfile, or load a saved tarball.",
+      vec![
+        Button::new("empty-pull")
+          .label("Pull an image")
+          .icon(IconName::ArrowDown)
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_pull_image_dialog(window, cx))
+          .into_any_element(),
+        Button::new("empty-copy")
+          .label("Copy docker pull nginx:latest")
+          .icon(IconName::Copy)
+          .ghost()
+          .small()
+          .on_click(|_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker pull nginx:latest".to_string()));
+          })
+          .into_any_element(),
+      ],
+      cx,
+    )
   }
 
   fn calculate_total_size(&self, cx: &App) -> String {
@@ -485,38 +378,13 @@ impl ImageList {
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No images match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No images match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -528,7 +396,6 @@ impl Render for ImageList {
     let total_count = state.images.len();
     let images_state = state.images_state.clone();
     let total_size = self.calculate_total_size(cx);
-    let colors = cx.theme().colors;
 
     // Get filtered count
     let filtered_count = self.list_state.read(cx).delegate().total_filtered_count();
@@ -556,117 +423,80 @@ impl Render for ImageList {
       }
     };
 
-    // Toolbar
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .flex_shrink_0()
-      .child(
-        v_flex()
-          .child(Label::new("Images"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+    let toolbar = PageHeader::new("Images")
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .items_center()
-          .gap(px(8.))
-          .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              })),
-          )
-          .child(
-            Button::new("image-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _window, _cx| {
-                menu
-                  .item(
-                    PopupMenuItem::new("Browse")
-                      .icon(Icon::new(IconName::ExternalLink))
-                      .on_click(|_, window, cx| {
-                        crate::ui::dialogs::open_registry_browser_dialog(window, cx);
-                      }),
-                  )
-                  .item(
-                    PopupMenuItem::new("Build")
-                      .icon(Icon::new(IconName::Frame))
-                      .on_click(|_, window, cx| {
-                        crate::ui::dialogs::open_build_image_dialog(window, cx);
-                      }),
-                  )
-                  .item(
-                    PopupMenuItem::new("Pull")
-                      .icon(Icon::new(AppIcon::Plus))
-                      .on_click(|_, window, cx| {
-                        crate::ui::dialogs::open_pull_image_dialog(window, cx);
-                      }),
-                  )
-                  .item(
-                    PopupMenuItem::new("Load")
-                      .icon(Icon::new(IconName::Inbox))
-                      .on_click(|_, window, cx| {
-                        crate::ui::dialogs::prompt_load_image_tarball(window, cx);
-                      }),
-                  )
-                  .separator()
-                  .item(
-                    PopupMenuItem::new("Scan all")
-                      .icon(Icon::new(IconName::Eye))
-                      .on_click(|_, _, cx| {
-                        services::scan_all_images(cx);
-                      }),
-                  )
-              }),
-          ),
+      .action(
+        Button::new("image-pull")
+          .label("Pull")
+          .icon(IconName::ArrowDown)
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_pull_image_dialog(window, cx)),
+      )
+      .action(
+        toolbar_button(
+          "image-toolbar-actions",
+          Icon::new(IconName::Ellipsis),
+          "More actions",
+          false,
+        )
+        .dropdown_menu(|menu, _window, _cx| {
+          menu
+            .item(
+              PopupMenuItem::new("Browse")
+                .icon(Icon::new(IconName::ExternalLink))
+                .on_click(|_, window, cx| {
+                  crate::ui::dialogs::open_registry_browser_dialog(window, cx);
+                }),
+            )
+            .item(
+              PopupMenuItem::new("Build")
+                .icon(Icon::new(IconName::Frame))
+                .on_click(|_, window, cx| {
+                  crate::ui::dialogs::open_build_image_dialog(window, cx);
+                }),
+            )
+            .item(
+              PopupMenuItem::new("Load")
+                .icon(Icon::new(IconName::Inbox))
+                .on_click(|_, window, cx| {
+                  crate::ui::dialogs::prompt_load_image_tarball(window, cx);
+                }),
+            )
+            .separator()
+            .item(
+              PopupMenuItem::new("Scan all")
+                .icon(Icon::new(IconName::Eye))
+                .on_click(|_, _, cx| {
+                  services::scan_all_images(cx);
+                }),
+            )
+        }),
       );
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &images_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("images", cx),
@@ -687,7 +517,11 @@ impl Render for ImageList {
         } else if filtered_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };

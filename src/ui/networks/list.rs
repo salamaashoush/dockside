@@ -2,20 +2,19 @@ use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prel
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
-  h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
-  theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
 use crate::docker::NetworkInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_error, render_loading};
+use crate::ui::components::{
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
+  search_bar, section_label, toolbar_button,
+};
 
 /// Network list events emitted to parent
 pub enum NetworkListEvent {
@@ -104,21 +103,9 @@ impl ListDelegate for NetworkListDelegate {
     _window: &mut Window,
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<impl IntoElement> {
-    let colors = &cx.theme().colors;
-    let (is_system, _) = self.sections.get(section)?;
-
+    let (is_system, networks) = self.sections.get(section)?;
     let title = if *is_system { "System" } else { "Custom" };
-
-    Some(
-      div()
-        .w_full()
-        .px(px(12.))
-        .py(px(8.))
-        .text_xs()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(colors.muted_foreground)
-        .child(title),
-    )
+    Some(section_label(title, Some(networks.len()), cx))
   }
 
   fn render_item(
@@ -128,7 +115,6 @@ impl ListDelegate for NetworkListDelegate {
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<Self::Item> {
     let network = self.get_network(ix)?.clone();
-    let colors = &cx.theme().colors;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
@@ -136,17 +122,22 @@ impl ListDelegate for NetworkListDelegate {
     let network_id = network.id.clone();
     let is_system = network.is_system_network();
 
-    // Display info
-    let name = network.name.clone();
-    let driver = network.driver.clone();
-    let container_count = network.container_count();
+    let containers_text = match network.container_count() {
+      0 => "No containers".to_string(),
+      1 => "1 container".to_string(),
+      n => format!("{n} containers"),
+    };
+    let subnet = network
+      .ipam
+      .as_ref()
+      .and_then(|ipam| ipam.config.iter().find_map(|c| c.subnet.clone()))
+      .unwrap_or_default();
 
-    let row = ix.row;
-    let section = ix.section;
+    let row = SharedString::from(format!("net-{network_id}"));
     let id = network_id.clone();
 
     let menu_button = (!is_system).then(|| {
-      Button::new(SharedString::from(format!("net-menu-{section}-{row}")))
+      Button::new(SharedString::from(format!("{row}-menu")))
         .icon(IconName::Ellipsis)
         .ghost()
         .xsmall()
@@ -165,61 +156,20 @@ impl ListDelegate for NetworkListDelegate {
         })
     });
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(colors.primary)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(AppIcon::Network).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .overflow_hidden()
-              .gap(px(2.))
-              .child(
-                div()
-                  .w_full()
-                  .overflow_hidden()
-                  .text_ellipsis()
-                  .whitespace_nowrap()
-                  .child(Label::new(name)),
-              )
-              .child(
-                h_flex()
-                  .gap(px(8.))
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .child(driver)
-                  .when(container_count > 0, |el| {
-                    el.child(format!("{container_count} containers"))
-                  }),
-              ),
-          ),
-      )
-      .when_some(menu_button, |el, btn| el.child(div().flex_shrink_0().child(btn)));
+    let tone = if is_system { Tone::Neutral } else { Tone::Accent };
+    let row_el = ResourceRow::new(network.name.clone())
+      .leading(icon_tile(Icon::new(AppIcon::Network), tone, cx))
+      .title_suffix(meta_chip(network.driver.clone(), cx))
+      .when(is_system, |el| el.title_suffix(meta_chip("System", cx)))
+      .meta(meta_line([network.scope.clone(), containers_text, subnet], cx))
+      .when_some(menu_button, ResourceRow::trailing);
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -328,77 +278,32 @@ impl NetworkList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Network)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Networks"),
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .items_center()
-          .gap(px(8.))
-          .mt(px(24.))
-          .child(
-            div()
-              .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(colors.secondary_foreground)
-              .child("Get started with an example"),
-          )
-          .child(
-            h_flex()
-              .items_center()
-              .gap(px(4.))
-              .child(
-                div()
-                  .px(px(12.))
-                  .py(px(8.))
-                  .rounded(px(6.))
-                  .bg(colors.sidebar)
-                  .font_family("monospace")
-                  .text_sm()
-                  .text_color(colors.muted_foreground)
-                  .child("docker network create mynetwork"),
-              )
-              .child(
-                Button::new("copy-example")
-                  .icon(IconName::Copy)
-                  .ghost()
-                  .xsmall()
-                  .on_click(|_ev, _window, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                      "docker network create mynetwork".to_string(),
-                    ));
-                  }),
-              ),
-          ),
-      )
+    empty_state(
+      Icon::new(AppIcon::Network),
+      "No networks",
+      "Custom networks let containers reach each other by name. Create one, or start a compose project.",
+      vec![
+        Button::new("empty-create")
+          .label("Create network")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_network_dialog(window, cx))
+          .into_any_element(),
+        Button::new("empty-copy")
+          .label("Copy docker network create mynetwork")
+          .icon(IconName::Copy)
+          .ghost()
+          .small()
+          .on_click(|_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+              "docker network create mynetwork".to_string(),
+            ));
+          })
+          .into_any_element(),
+      ],
+      cx,
+    )
   }
 
   fn count_networks(&self, cx: &App) -> usize {
@@ -406,38 +311,13 @@ impl NetworkList {
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No networks match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No networks match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -448,7 +328,6 @@ impl Render for NetworkList {
     let state = self.docker_state.read(cx);
     let networks_state = state.networks_state.clone();
     let total_count = self.count_networks(cx);
-    let colors = cx.theme().colors;
 
     // Get filtered count
     let filtered_count = self.list_state.read(cx).delegate().total_filtered_count();
@@ -475,87 +354,40 @@ impl Render for NetworkList {
       }
     };
 
-    // Toolbar
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .flex_shrink_0()
-      .child(
-        v_flex()
-          .child(Label::new("Networks"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+    let toolbar = PageHeader::new("Networks")
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .items_center()
-          .gap(px(8.))
-          .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              })),
-          )
-          .child(
-            Button::new("network-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _window, _cx| {
-                menu.item(
-                  PopupMenuItem::new("Create")
-                    .icon(Icon::new(AppIcon::Plus))
-                    .on_click(|_, window, cx| {
-                      crate::ui::dialogs::open_create_network_dialog(window, cx);
-                    }),
-                )
-              }),
-          ),
+      .action(
+        Button::new("network-create")
+          .label("Create")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_network_dialog(window, cx)),
       );
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &networks_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("networks", cx),
@@ -576,7 +408,11 @@ impl Render for NetworkList {
         } else if networks_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };
