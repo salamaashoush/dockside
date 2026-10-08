@@ -13,7 +13,7 @@ use crate::assets::AppIcon;
 use crate::docker::{DiskUsageSummary, PruneResult};
 use crate::services;
 use crate::state::{GlobalDockerState, StateChanged, settings_state};
-use crate::ui::components::{PageHeader, setting_group, setting_row, toolbar_button};
+use crate::ui::components::{PAGE_INSET, PageHeader, setting_group, setting_row, toolbar_button};
 
 fn bytes(n: i64) -> String {
   bytesize::ByteSize(u64::try_from(n).unwrap_or(0)).to_string()
@@ -538,9 +538,8 @@ impl Render for PruneView {
         .child(
           v_flex()
             .w_full()
-            .max_w(px(960.))
-            .px(px(24.))
-            .py(px(20.))
+            .px(px(PAGE_INSET))
+            .py(px(16.))
             .gap(px(24.))
             .when_some(usage.as_ref(), |el, u| el.child(Self::render_disk_usage(u, cx)))
             .children(self.render_result(cx))

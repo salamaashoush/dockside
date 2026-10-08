@@ -6,7 +6,6 @@ use gpui_component::{
   ActiveTheme, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  label::Label,
   scroll::ScrollableElement,
   v_flex,
 };
@@ -17,6 +16,7 @@ use crate::services;
 use crate::state::{
   CurrentView, DockerState, FavoriteRef, SettingsChanged, SettingsState, StateChanged, docker_state, settings_state,
 };
+use crate::ui::components::{PageHeader, toolbar_button};
 
 pub struct DashboardView {
   docker_state: Entity<DockerState>,
@@ -81,7 +81,8 @@ impl DashboardView {
     let id = format!("tile-{label}");
     div()
       .id(SharedString::from(id))
-      .w(px(220.))
+      .flex_1()
+      .min_w(px(200.))
       .h(px(108.))
       .p(px(16.))
       .rounded(px(10.))
@@ -157,7 +158,13 @@ impl DashboardView {
     let images_count = state.images.len();
     let images_size: i64 = state.images.iter().map(|i| i.size).sum();
     let volumes_count = state.volumes.len();
+    let volumes_in_use = state
+      .volumes
+      .iter()
+      .filter(|v| state.containers.iter().any(|c| c.volumes_used.contains(&v.name)))
+      .count();
     let networks_count = state.networks.len();
+    let networks_custom = state.networks.iter().filter(|n| !n.is_system_network()).count();
 
     let pods_count = state.pods.len();
     let deployments_count = state.deployments.len();
@@ -184,7 +191,7 @@ impl DashboardView {
     grid = grid.child(Self::count_tile(
       "Volumes",
       volumes_count.to_string(),
-      None,
+      Some(format!("{volumes_in_use} in use")),
       Icon::new(AppIcon::Volume),
       CurrentView::Volumes,
       cx,
@@ -192,7 +199,7 @@ impl DashboardView {
     grid = grid.child(Self::count_tile(
       "Networks",
       networks_count.to_string(),
-      None,
+      Some(format!("{networks_custom} custom")),
       Icon::new(AppIcon::Network),
       CurrentView::Networks,
       cx,
@@ -598,35 +605,32 @@ impl DashboardView {
 
 impl Render for DashboardView {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let colors = cx.theme().colors;
+    let _colors = cx.theme().colors;
 
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .child(Label::new("Dashboard"))
-      .child(
-        Button::new("dashboard-refresh")
-          .icon(Icon::new(AppIcon::Refresh))
-          .ghost()
-          .compact()
-          .on_click(cx.listener(|_this, _ev, _w, cx| {
-            services::refresh_containers(cx);
-            services::refresh_images(cx);
-            services::refresh_volumes(cx);
-            services::refresh_networks(cx);
-            if docker_state(cx).read(cx).k8s_available {
-              services::refresh_pods(cx);
-              services::refresh_deployments(cx);
-              services::refresh_services(cx);
-              services::refresh_events(cx);
-            }
-          })),
-      );
+    let subtitle = self.docker_state.read(cx).docker_info.as_ref().map_or_else(
+      || "Docker is not connected".to_string(),
+      |h| format!("Docker {} on {}", h.docker_version, h.name),
+    );
+    let toolbar = PageHeader::new("Dashboard").subtitle(subtitle).action(
+      toolbar_button(
+        "dashboard-refresh",
+        Icon::new(AppIcon::Refresh),
+        "Refresh everything",
+        false,
+      )
+      .on_click(cx.listener(|_this, _ev, _w, cx| {
+        services::refresh_containers(cx);
+        services::refresh_images(cx);
+        services::refresh_volumes(cx);
+        services::refresh_networks(cx);
+        if docker_state(cx).read(cx).k8s_available {
+          services::refresh_pods(cx);
+          services::refresh_deployments(cx);
+          services::refresh_services(cx);
+          services::refresh_events(cx);
+        }
+      })),
+    );
 
     let body = v_flex()
       .w_full()
@@ -661,7 +665,8 @@ fn stat_tile(
 ) -> gpui::Div {
   let colors = cx.theme().colors;
   div()
-    .w(px(220.))
+    .flex_1()
+    .min_w(px(200.))
     .h(px(108.))
     .p(px(16.))
     .rounded(px(10.))
