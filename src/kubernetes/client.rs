@@ -1237,7 +1237,7 @@ impl KubeClient {
     let mut events: Vec<EventInfo> = items.items.iter().map(EventInfo::from_event).collect();
     // Most-recent first by event-age string is unreliable; sort by raw
     // last_timestamp before mapping.
-    let mut indexed: Vec<(usize, Option<chrono::DateTime<Utc>>)> = items
+    let mut indexed: Vec<(usize, Option<k8s_openapi::jiff::Timestamp>)> = items
       .items
       .iter()
       .enumerate()

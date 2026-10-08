@@ -5,6 +5,7 @@ use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, Sizable, WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   h_flex,
   menu::{DropdownMenu, PopupMenuItem},
   scroll::ScrollableElement,
@@ -47,7 +48,7 @@ impl ClustersView {
         .title("Add Cluster")
         .min_w(px(520.))
         .child(form.clone())
-        .footer(move |_st, _, _w, _cx| {
+        .footer(DialogFooter::new().children({
           let f = f.clone();
           vec![
             Button::new("add")
@@ -63,7 +64,7 @@ impl ClustersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -75,7 +76,7 @@ impl ClustersView {
         .title("Import Kubeconfig File")
         .min_w(px(520.))
         .child(form.clone())
-        .footer(move |_st, _, _w, _cx| {
+        .footer(DialogFooter::new().children({
           let f = f.clone();
           vec![
             Button::new("import")
@@ -91,7 +92,7 @@ impl ClustersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -103,7 +104,7 @@ impl ClustersView {
         .title("Rename / Re-namespace Context")
         .min_w(px(460.))
         .child(form.clone())
-        .footer(move |_st, _, _w, _cx| {
+        .footer(DialogFooter::new().children({
           let f = f.clone();
           vec![
             Button::new("save")
@@ -117,7 +118,7 @@ impl ClustersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 

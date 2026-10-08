@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
 use k8s_openapi::api::core::v1::{ContainerStatus, Pod};
+use k8s_openapi::jiff::Timestamp;
 
 /// Pod status enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -162,18 +162,17 @@ impl PodInfo {
 }
 
 /// Format age as human-readable string
-fn format_age(creation: DateTime<Utc>) -> String {
-  let now = Utc::now();
-  let duration = now.signed_duration_since(creation);
+fn format_age(creation: Timestamp) -> String {
+  let secs = Timestamp::now().as_second() - creation.as_second();
 
-  if duration.num_days() > 0 {
-    format!("{}d", duration.num_days())
-  } else if duration.num_hours() > 0 {
-    format!("{}h", duration.num_hours())
-  } else if duration.num_minutes() > 0 {
-    format!("{}m", duration.num_minutes())
+  if secs >= 86_400 {
+    format!("{}d", secs / 86_400)
+  } else if secs >= 3_600 {
+    format!("{}h", secs / 3_600)
+  } else if secs >= 60 {
+    format!("{}m", secs / 60)
   } else {
-    format!("{}s", duration.num_seconds().max(0))
+    format!("{}s", secs.max(0))
   }
 }
 
@@ -608,7 +607,7 @@ impl NodeInfo {
             last_transition: c
               .last_transition_time
               .as_ref()
-              .map(|t| t.0.to_rfc3339())
+              .map(|t| t.0.to_string())
               .unwrap_or_default(),
           })
           .collect()
@@ -858,7 +857,7 @@ impl JobInfo {
       status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0),
     ) {
       (Some(start), Some(end)) => {
-        let secs = end.signed_duration_since(start).num_seconds();
+        let secs = end.as_second() - start.as_second();
         format_seconds(secs)
       }
       (Some(start), None) => format!("running {}", format_age(start)),

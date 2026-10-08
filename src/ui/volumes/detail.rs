@@ -1,7 +1,7 @@
 use gpui::{App, Entity, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, Selectable, h_flex,
-  input::InputState,
+  input::EditorState,
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
   theme::ActiveTheme,
@@ -46,7 +46,7 @@ pub struct VolumeDetail {
   volume: Option<VolumeInfo>,
   active_tab: usize,
   volume_state: Option<VolumeTabState>,
-  file_content_editor: Option<Entity<InputState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   used_by: Vec<String>,
   on_tab_change: Option<TabChangeCallback>,
   on_navigate_path: Option<FileNavigateCallback>,
@@ -91,7 +91,7 @@ impl VolumeDetail {
     self
   }
 
-  pub fn file_content_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn file_content_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.file_content_editor = editor;
     self
   }

@@ -44,7 +44,7 @@ pub fn create_volume(name: String, driver: String, labels: Vec<(String, String)>
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -88,7 +88,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -133,7 +133,7 @@ pub fn restore_volume(name: String, archive_path: std::path::PathBuf, cx: &mut A
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -176,7 +176,7 @@ pub fn clone_volume(src: String, dst: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -218,7 +218,7 @@ pub fn delete_volume(name: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -243,7 +243,7 @@ pub fn refresh_volumes(cx: &mut App) {
         state.set_volumes(volumes);
         cx.emit(StateChanged::VolumesUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -279,7 +279,7 @@ pub fn list_volume_files(volume_name: String, path: String, cx: &mut App) {
           });
         }
       });
-    })
+    });
   })
   .detach();
 }

@@ -55,7 +55,7 @@ pub fn refresh_deployments(cx: &mut App) {
           state.set_deployments_error(error_msg);
         }
       });
-    })
+    });
   })
   .detach();
 }
@@ -93,7 +93,7 @@ pub fn delete_deployment(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -129,7 +129,7 @@ pub fn scale_deployment(name: String, namespace: String, replicas: i32, cx: &mut
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -165,7 +165,7 @@ pub fn restart_deployment(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -196,7 +196,7 @@ pub fn get_deployment_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -230,7 +230,7 @@ pub fn apply_deployment_yaml(name: String, namespace: String, yaml: String, cx: 
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -263,7 +263,7 @@ pub fn rollback_deployment(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -298,7 +298,7 @@ pub fn create_deployment(options: crate::kubernetes::CreateDeploymentOptions, cx
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

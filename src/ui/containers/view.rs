@@ -1,10 +1,12 @@
-use gpui::{App, Context, Entity, Render, Styled, Task, Timer, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
-  input::InputState,
+  dialog::DialogFooter,
+  input::EditorState,
   theme::ActiveTheme,
 };
+use smol::Timer;
 use std::time::Duration;
 
 use crate::docker::ContainerInfo;
@@ -24,8 +26,8 @@ pub struct ContainersView {
   active_tab: ContainerDetailTab,
   terminal_view: Option<Entity<TerminalView>>,
   process_view: Option<Entity<ProcessView>>,
-  inspect_editor: Option<Entity<InputState>>,
-  file_content_editor: Option<Entity<InputState>>,
+  inspect_editor: Option<Entity<EditorState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   container_tab_state: ContainerTabState,
   // Track what we've synced to editors to prevent infinite loops
   last_synced_inspect: String,
@@ -146,7 +148,7 @@ impl ContainersView {
     cx.spawn(async move |_this, cx| {
       loop {
         Timer::after(Duration::from_secs(refresh_interval)).await;
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           services::refresh_containers(cx);
         });
       }
@@ -184,7 +186,7 @@ impl ContainersView {
         .title("Rename Container")
         .min_w(px(400.))
         .child(Input::new(&name_input).w_full())
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let name_input = name_input_clone.clone();
           let id = container_id.clone();
 
@@ -201,7 +203,7 @@ impl ContainersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -249,7 +251,7 @@ impl ContainersView {
             .child(Input::new(&comment_input).w_full())
             .child(Input::new(&author_input).w_full()),
         )
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let repo = repo_clone.clone();
           let tag = tag_clone.clone();
           let comment = comment_clone.clone();
@@ -283,7 +285,7 @@ impl ContainersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -322,7 +324,7 @@ impl ContainersView {
             )
             .child(Input::new(&path_input).w_full()),
         )
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let path = path_clone.clone();
           let id = container_id.clone();
 
@@ -339,7 +341,7 @@ impl ContainersView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -366,11 +368,9 @@ impl ContainersView {
     self.container_tab_state = ContainerTabState::new();
 
     // Create editors for inspect with syntax highlighting
-    // Note: code_editor() is required for replace() method to work
     self.inspect_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("json")
+      EditorState::new(window, cx)
+        .language("json")
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
@@ -504,9 +504,8 @@ impl ContainersView {
 
     // Create file content editor with detected language
     self.file_content_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor(language)
+      EditorState::new(window, cx)
+        .language(language)
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
@@ -588,9 +587,8 @@ impl ContainersView {
       // Create file content editor in case symlink points to a file
       let language = detect_language_from_path(&path);
       let file_editor = cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor(language)
+        EditorState::new(window, cx)
+          .language(language)
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

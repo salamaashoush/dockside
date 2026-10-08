@@ -227,7 +227,7 @@ pub fn prune_docker(view: Entity<PruneView>, options: &crate::ui::PruneOptions, 
           });
         }
       }
-    })
+    });
   })
   .detach();
 }

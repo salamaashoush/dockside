@@ -22,8 +22,6 @@ use std::rc::Rc;
 #[cfg(not(target_os = "linux"))]
 use std::time::Duration;
 
-#[cfg(not(target_os = "linux"))]
-use gpui::Timer;
 use gpui::{
   App, AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
 };
@@ -31,6 +29,8 @@ use gpui_component::{
   Root,
   theme::{Theme, ThemeConfig, ThemeRegistry, ThemeSet},
 };
+#[cfg(not(target_os = "linux"))]
+use smol::Timer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use platform::Platform;
@@ -206,7 +206,7 @@ fn main() {
     .install_default()
     .expect("install default rustls CryptoProvider");
 
-  let app = gpui::Application::new().with_assets(Assets);
+  let app = gpui_platform::application().with_assets(Assets);
 
   // Handle dock icon click when no windows are open (macOS-specific)
   #[cfg(target_os = "macos")]
@@ -270,6 +270,7 @@ fn main() {
 
     // Load initial data
     services::load_initial_data(cx);
+    services::restore_last_view(cx);
 
     // Restore the persisted kubeconfig context + populate the switcher.
     services::bootstrap_kube_contexts(cx);
@@ -289,7 +290,7 @@ fn main() {
     #[cfg(not(target_os = "linux"))]
     cx.spawn(async move |cx| {
       Timer::after(Duration::from_millis(500)).await;
-      let _ = cx.update(|_cx| {
+      cx.update(|_cx| {
         let tray = Box::new(AppTray::new());
         Box::leak(tray);
       });
@@ -299,7 +300,7 @@ fn main() {
       loop {
         if let Ok(event) = menu_receiver.try_recv() {
           let id = event.id.0.as_str();
-          let _ = cx.update(|cx| {
+          cx.update(|cx| {
             handle_tray_menu_event(id, cx);
           });
         }

@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use gpui::{App, Context, Entity, Render, Styled, Timer, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::theme::ActiveTheme;
+use smol::Timer;
 
 use super::detail::PvcDetail;
 use super::list::{PvcList, PvcListEvent};
@@ -115,7 +116,7 @@ impl PvcsView {
     cx.spawn(async move |_this, cx| {
       loop {
         Timer::after(Duration::from_secs(refresh_interval)).await;
-        let _ = cx.update(services::refresh_pvcs);
+        cx.update(services::refresh_pvcs);
       }
     })
     .detach();

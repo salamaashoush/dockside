@@ -1,8 +1,9 @@
 // Allow precision loss for display formatting of resource statistics
 #![allow(clippy::cast_precision_loss)]
 
-use gpui::{Context, Entity, Hsla, Render, Styled, Timer, Window, div, prelude::*, px};
+use gpui::{Context, Entity, Hsla, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{Icon, h_flex, label::Label, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
+use smol::Timer;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 

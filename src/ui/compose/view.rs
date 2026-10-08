@@ -77,7 +77,7 @@ impl ComposeView {
           .background_executor()
           .spawn(async move { std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}")) })
           .await;
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           if let Some(this) = this.upgrade() {
             this.update(cx, |this, cx| {
               this.yaml_cache.insert(project_owned, result);

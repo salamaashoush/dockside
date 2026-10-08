@@ -23,7 +23,7 @@ pub fn restart_docker_daemon(cx: &mut App) {
       .output()
       .await;
 
-    let _ = cx.update(|cx| match result {
+    cx.update(|cx| match result {
       Ok(output) if output.status.success() => {
         complete_task(cx, task_id);
         disp.update(cx, |_, cx| {
@@ -108,7 +108,7 @@ pub fn docker_system_prune(prune_volumes: bool, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error });
         });
       }
-    })
+    });
   })
   .detach();
 }

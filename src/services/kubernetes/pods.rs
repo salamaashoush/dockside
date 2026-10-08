@@ -67,7 +67,7 @@ pub fn refresh_pods(cx: &mut App) {
         }
         cx.emit(StateChanged::PodsUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -107,7 +107,7 @@ pub fn refresh_namespaces(cx: &mut App) {
         state.set_namespaces(namespaces);
         cx.emit(StateChanged::NamespacesUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -164,7 +164,7 @@ pub fn delete_pod(name: String, namespace: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -195,7 +195,7 @@ pub fn get_pod_describe(name: String, namespace: String, cx: &mut App) {
           describe,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -226,7 +226,7 @@ pub fn get_pod_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -262,7 +262,7 @@ pub fn force_delete_pod(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -293,7 +293,7 @@ pub fn restart_pod(name: String, namespace: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -321,7 +321,7 @@ pub fn refresh_pod_metrics(cx: &mut App) {
         }
         cx.emit(StateChanged::PodMetricsUpdated);
       });
-    })
+    });
   })
   .detach();
 }

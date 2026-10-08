@@ -239,7 +239,7 @@ impl TerminalView {
   fn start_cursor_blink(cx: &mut Context<'_, Self>) {
     cx.spawn(async move |this, cx| {
       loop {
-        gpui::Timer::after(std::time::Duration::from_millis(530)).await;
+        smol::Timer::after(std::time::Duration::from_millis(530)).await;
         let alive = this
           .update(cx, |this, cx| {
             this.cursor_visible_phase = !this.cursor_visible_phase;
@@ -258,7 +258,7 @@ impl TerminalView {
   fn start_polling(cx: &mut Context<'_, Self>) {
     cx.spawn(async move |this, cx| {
       loop {
-        gpui::Timer::after(std::time::Duration::from_millis(16)).await;
+        smol::Timer::after(std::time::Duration::from_millis(16)).await;
 
         let should_continue = this
           .update(cx, |this, cx| {
@@ -479,7 +479,7 @@ impl TerminalView {
   fn start_drag_autoscroll(cx: &mut Context<'_, Self>) {
     cx.spawn(async move |this, cx| {
       loop {
-        gpui::Timer::after(std::time::Duration::from_millis(33)).await;
+        smol::Timer::after(std::time::Duration::from_millis(33)).await;
         let still_alive = this
           .update(cx, |this, cx| {
             let active = this.selection.as_ref().is_some_and(|s| s.dragging);
@@ -1013,7 +1013,7 @@ impl Render for TerminalView {
       .on_mouse_down(
         MouseButton::Left,
         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-          this.focus_handle.focus(window);
+          this.focus_handle.focus(window, cx);
           let Some(viewport_cell) = this.pos_to_viewport_cell(ev.position) else {
             cx.notify();
             return;

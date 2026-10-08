@@ -3,7 +3,7 @@
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Sizable, h_flex,
-  input::{Input, InputState},
+  input::{Input, InputState, Textarea, TextareaState},
   label::Label,
   scroll::ScrollableElement,
   switch::Switch,
@@ -23,9 +23,9 @@ pub struct ClusterFormDialog {
   namespace: Option<Entity<InputState>>,
   token: Option<Entity<InputState>>,
   exec_cmd: Option<Entity<InputState>>,
-  client_cert: Option<Entity<InputState>>,
-  client_key: Option<Entity<InputState>>,
-  ca: Option<Entity<InputState>>,
+  client_cert: Option<Entity<TextareaState>>,
+  client_key: Option<Entity<TextareaState>>,
+  ca: Option<Entity<TextareaState>>,
   insecure: bool,
 }
 
@@ -54,21 +54,10 @@ impl ClusterFormDialog {
       self.exec_cmd = Some(cx.new(|cx| {
         InputState::new(window, cx).placeholder("exec command + args, e.g. aws eks get-token --cluster-name x")
       }));
-      self.client_cert = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .placeholder("client certificate PEM (optional)")
-      }));
-      self.client_key = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .placeholder("client key PEM (optional)")
-      }));
-      self.ca = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .placeholder("-----BEGIN CERTIFICATE----- (optional)")
-      }));
+      self.client_cert =
+        Some(cx.new(|cx| TextareaState::new(window, cx).placeholder("client certificate PEM (optional)")));
+      self.client_key = Some(cx.new(|cx| TextareaState::new(window, cx).placeholder("client key PEM (optional)")));
+      self.ca = Some(cx.new(|cx| TextareaState::new(window, cx).placeholder("-----BEGIN CERTIFICATE----- (optional)")));
     }
   }
 
@@ -80,11 +69,18 @@ impl ClusterFormDialog {
         .trim()
         .to_string()
     };
+    let read_area = |i: &Option<Entity<TextareaState>>| {
+      i.as_ref()
+        .map(|s| s.read(cx).text().to_string())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+    };
     let ns = read(&self.namespace);
-    let ca = read(&self.ca);
+    let ca = read_area(&self.ca);
     let exec = read(&self.exec_cmd);
-    let cert = read(&self.client_cert);
-    let key = read(&self.client_key);
+    let cert = read_area(&self.client_cert);
+    let key = read_area(&self.client_key);
 
     // Precedence: exec plugin > client cert > bearer token. Exec covers
     // the cloud cases (aws-iam-authenticator, gke-gcloud-auth-plugin).
@@ -164,7 +160,7 @@ impl Render for ClusterFormDialog {
         "Client cert (PEM)",
         div()
           .h(px(70.))
-          .child(Input::new(self.client_cert.as_ref().unwrap()).w_full()),
+          .child(Textarea::new(self.client_cert.as_ref().unwrap()).w_full()),
         None,
         cx,
       ))
@@ -172,7 +168,7 @@ impl Render for ClusterFormDialog {
         "Client key (PEM)",
         div()
           .h(px(70.))
-          .child(Input::new(self.client_key.as_ref().unwrap()).w_full()),
+          .child(Textarea::new(self.client_key.as_ref().unwrap()).w_full()),
         None,
         cx,
       ))
@@ -198,7 +194,9 @@ impl Render for ClusterFormDialog {
       )
       .child(form_field(
         "CA certificate (PEM)",
-        div().h(px(90.)).child(Input::new(self.ca.as_ref().unwrap()).w_full()),
+        div()
+          .h(px(90.))
+          .child(Textarea::new(self.ca.as_ref().unwrap()).w_full()),
         None,
         cx,
       ));

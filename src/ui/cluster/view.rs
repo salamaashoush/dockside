@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, Render, SharedString, Styled, Timer, Window, div, prelude::*, px};
+use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
@@ -14,6 +14,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use smol::Timer;
 
 use crate::assets::AppIcon;
 use crate::services;
@@ -57,7 +58,7 @@ impl ClusterView {
     cx.spawn(async move |_this, cx| {
       loop {
         Timer::after(Duration::from_secs(refresh)).await;
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           services::refresh_nodes(cx);
           services::refresh_events(cx);
           services::refresh_namespaces(cx);

@@ -37,7 +37,7 @@ pub fn refresh_ingresses(cx: &mut App) {
         Ok(Err(e)) => s.ingresses_state = LoadState::Error(e.to_string()),
         Err(e) => s.ingresses_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -67,7 +67,7 @@ pub fn get_ingress_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -100,7 +100,7 @@ pub fn apply_ingress_yaml(name: String, namespace: String, yaml: String, cx: &mu
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -133,7 +133,7 @@ pub fn delete_ingress(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

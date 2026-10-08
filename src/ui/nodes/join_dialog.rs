@@ -9,6 +9,7 @@ use gpui::{App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Render, 
 use gpui_component::{
   IconName, Sizable, WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   h_flex,
   input::{Input, InputState},
   scroll::ScrollableElement,
@@ -491,7 +492,7 @@ pub fn open_add_node_dialog(window: &mut Window, cx: &mut App) {
       .title("Add Node")
       .min_w(px(600.))
       .child(entity.clone())
-      .footer(move |_st, _, _w, _cx| {
+      .footer(DialogFooter::new().children({
         vec![
           Button::new("close-add-node")
             .label("Close")
@@ -500,6 +501,6 @@ pub fn open_add_node_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }

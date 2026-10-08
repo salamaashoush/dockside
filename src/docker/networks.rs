@@ -65,6 +65,22 @@ impl DockerClient {
 
     let networks = docker.list_networks(Some(options)).await?;
 
+    // Docker 29 (API 1.52) dropped `Containers` from the list response;
+    // only inspect still reports which endpoints are attached.
+    let attached: HashMap<String, HashMap<String, bollard::models::EndpointResource>> =
+      futures::future::join_all(networks.iter().filter_map(|n| n.id.clone()).map(|id| async move {
+        let containers = docker
+          .inspect_network(&id, None::<bollard::query_parameters::InspectNetworkOptions>)
+          .await
+          .ok()
+          .and_then(|n| n.containers)
+          .unwrap_or_default();
+        (id, containers)
+      }))
+      .await
+      .into_iter()
+      .collect();
+
     let mut result = Vec::new();
     for network in networks {
       let created = network
@@ -87,8 +103,9 @@ impl DockerClient {
           .collect(),
       });
 
-      let containers = network
-        .containers
+      let containers = attached
+        .get(network.id.as_deref().unwrap_or_default())
+        .cloned()
         .unwrap_or_default()
         .into_iter()
         .map(|(id, container)| {
@@ -133,7 +150,7 @@ impl DockerClient {
   pub async fn connect_container_to_network(&self, network_id: &str, container_id: &str) -> Result<()> {
     let docker = self.client()?;
     let req = bollard::models::NetworkConnectRequest {
-      container: Some(container_id.to_string()),
+      container: container_id.to_string(),
       endpoint_config: None,
     };
     docker.connect_network(network_id, req).await?;
@@ -148,7 +165,7 @@ impl DockerClient {
   ) -> Result<()> {
     let docker = self.client()?;
     let req = bollard::models::NetworkDisconnectRequest {
-      container: Some(container_id.to_string()),
+      container: container_id.to_string(),
       force: Some(force),
     };
     docker.disconnect_network(network_id, req).await?;

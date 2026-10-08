@@ -1,7 +1,8 @@
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
-  Icon, IconName, Root, WindowExt,
+  Icon, IconName, WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   h_flex,
   notification::NotificationType,
   scroll::ScrollableElement,
@@ -244,7 +245,7 @@ impl DocksideApp {
     .detach();
 
     // Focus the app immediately so keyboard shortcuts work
-    focus_handle.focus(window);
+    focus_handle.focus(window, cx);
 
     Self {
       docker_state,
@@ -302,7 +303,7 @@ impl DocksideApp {
           GlobalSearchEvent::Close => {
             this.global_search = None;
             // Restore focus to the app so keyboard shortcuts work
-            this.focus_handle.focus(window);
+            this.focus_handle.focus(window, cx);
           }
           GlobalSearchEvent::Navigate { view, selection } => {
             // Navigate to the view and set selection
@@ -338,7 +339,7 @@ impl DocksideApp {
           CommandPaletteEvent::Close => {
             this.command_palette = None;
             // Restore focus to the app so keyboard shortcuts work
-            this.focus_handle.focus(window);
+            this.focus_handle.focus(window, cx);
           }
           CommandPaletteEvent::Action(action) => {
             this.pending_palette_action = Some(*action);
@@ -554,7 +555,7 @@ impl DocksideApp {
         .title(title)
         .min_w(px(550.))
         .child(dialog_entity.clone())
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let dialog_for_refresh = dialog_clone.clone();
 
           vec![
@@ -579,7 +580,7 @@ impl DocksideApp {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -604,9 +605,11 @@ impl DocksideApp {
     // the menu item behind `colima_enabled`.
     let _ = settings.colima_enabled;
 
-    Sidebar::left()
+    Sidebar::new("app-sidebar")
             .collapsible(false)
-            .pt(px(52.)) // Space for traffic lights
+            // Sidebar discards padding set on it; the header slot is the
+            // only way to keep the traffic lights clear of the first group.
+            .header(div().h(px(28.)))
             .child(
                 SidebarGroup::new("Overview").child(
                     SidebarMenu::new().child(
@@ -1037,10 +1040,6 @@ impl Render for DocksideApp {
       self.execute_palette_action(action, window, cx);
     }
 
-    // Required layers for gpui-component
-    let notification_layer = Root::render_notification_layer(window, cx);
-    let dialog_layer = Root::render_dialog_layer(window, cx);
-
     let sidebar = self.render_sidebar(cx);
     let content = self.render_content(cx);
     let task_bar = Self::render_task_bar(cx);
@@ -1416,8 +1415,6 @@ impl Render for DocksideApp {
       .children(global_search)
       // Keyboard shortcuts overlay
       .children(shortcuts_overlay)
-      // gpui-component layers
-      .children(notification_layer)
-      .children(dialog_layer)
+    // gpui-component layers
   }
 }

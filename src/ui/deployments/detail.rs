@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   menu::{DropdownMenu, PopupMenuItem},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
@@ -22,7 +22,7 @@ pub struct DeploymentDetail {
   deployment: Option<DeploymentInfo>,
   active_tab: DeploymentDetailTab,
   yaml_content: String,
-  yaml_editor: Option<Entity<InputState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   last_synced_yaml: String,
 }
 
@@ -587,7 +587,7 @@ impl DeploymentDetail {
         div()
           .flex_1()
           .min_h_0()
-          .child(Input::new(editor).size_full().appearance(false)),
+          .child(Editor::new(editor).size_full().appearance(false)),
       );
     }
 
@@ -649,9 +649,8 @@ impl Render for DeploymentDetail {
     // Create yaml editor if needed
     if self.yaml_editor.is_none() && self.deployment.is_some() {
       self.yaml_editor = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor("yaml")
+        EditorState::new(window, cx)
+          .language("yaml")
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

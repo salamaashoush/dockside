@@ -37,7 +37,7 @@ pub fn refresh_jobs(cx: &mut App) {
         Ok(Err(e)) => s.jobs_state = LoadState::Error(e.to_string()),
         Err(e) => s.jobs_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -67,7 +67,7 @@ pub fn get_job_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -100,7 +100,7 @@ pub fn apply_job_yaml(name: String, namespace: String, yaml: String, cx: &mut Ap
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -133,7 +133,7 @@ pub fn delete_job(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

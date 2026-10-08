@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   menu::{DropdownMenu, PopupMenuItem},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
@@ -21,7 +21,7 @@ pub struct StatefulSetDetail {
   item: Option<StatefulSetInfo>,
   active_tab: StatefulSetDetailTab,
   yaml_content: String,
-  yaml_editor: Option<Entity<InputState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   last_synced_yaml: String,
 }
 
@@ -510,7 +510,7 @@ impl StatefulSetDetail {
         div()
           .flex_1()
           .min_h_0()
-          .child(Input::new(editor).size_full().appearance(false)),
+          .child(Editor::new(editor).size_full().appearance(false)),
       );
     }
 
@@ -570,9 +570,8 @@ impl Render for StatefulSetDetail {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     if self.yaml_editor.is_none() && self.item.is_some() {
       self.yaml_editor = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor("yaml")
+        EditorState::new(window, cx)
+          .language("yaml")
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

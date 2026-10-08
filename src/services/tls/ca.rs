@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use rcgen::{
-  BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+  BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
   KeyUsagePurpose,
 };
 
@@ -19,8 +19,7 @@ const CA_CERT_FILE: &str = "root.crt";
 const CA_KEY_FILE: &str = "root.key";
 
 pub struct LocalCa {
-  pub cert: Certificate,
-  pub key: KeyPair,
+  issuer: Issuer<'static, KeyPair>,
   /// Directory under which `root.crt` and `root.key` live. Surfaced so the
   /// settings UI can show the file path and pass it to the helper binary.
   pub dir: PathBuf,
@@ -46,9 +45,8 @@ impl LocalCa {
       let cert_pem = std::fs::read_to_string(&cert_path).with_context(|| format!("read {}", cert_path.display()))?;
       let key_pem = std::fs::read_to_string(&key_path).with_context(|| format!("read {}", key_path.display()))?;
       let key = KeyPair::from_pem(&key_pem).context("parse CA key PEM")?;
-      let params = CertificateParams::from_ca_cert_pem(&cert_pem).context("parse CA cert PEM")?;
-      let cert = params.self_signed(&key).context("re-sign loaded CA")?;
-      return Ok(Self { cert, key, dir });
+      let issuer = Issuer::from_ca_cert_pem(&cert_pem, key).context("parse CA cert PEM")?;
+      return Ok(Self { issuer, dir });
     }
 
     // First-launch: mint fresh CA.
@@ -72,7 +70,10 @@ impl LocalCa {
     write_secret_file(&cert_path, cert_pem.as_bytes())?;
     write_secret_file(&key_path, key_pem.as_bytes())?;
 
-    Ok(Self { cert, key, dir })
+    Ok(Self {
+      issuer: Issuer::new(params, key),
+      dir,
+    })
   }
 
   /// Mint a short-lived leaf certificate covering the given DNS name. The
@@ -91,7 +92,7 @@ impl LocalCa {
     params.not_after = after;
 
     let key = KeyPair::generate().context("generate leaf key")?;
-    let cert = params.signed_by(&key, &self.cert, &self.key).context("sign leaf")?;
+    let cert = params.signed_by(&key, &self.issuer).context("sign leaf")?;
     Ok(LeafKey {
       cert_pem: cert.pem(),
       key_pem: key.serialize_pem(),

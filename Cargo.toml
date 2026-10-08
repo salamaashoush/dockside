@@ -24,37 +24,38 @@ name = "dockside-helper"
 path = "src/bin/dockside_helper.rs"
 
 [dependencies]
-gpui = "0.2"
-gpui-component = "0.5"
-gpui-component-assets = "0.5"
-bollard = "0.19"
+gpui = { package = "gpui-pre", version = "=0.3.8" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
+gpui-component = "0.7"
+gpui-kit-assets = "0.7"
+bollard = "0.21"
 tokio = { version = "1", features = ["full", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 futures = "0.3"
-dirs = "6"
+dirs = "7"
 bytes = "1"
 http-body-util = "0.1"
 anyhow = "1"
-tray-icon = "0.21"
-muda = "0.17"
+tray-icon = "0.26"
+muda = "0.21"
 image = "0.25"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 chrono = { version = "0.4", features = ["serde"] }
-bytesize = "2.3"
+bytesize = "2.7"
 parking_lot = "0.12"
 tar = "0.4"
 regex = "1"
 polling = "3"
 rust-embed = "8"
-kube = { version = "2", features = ["client", "runtime"] }
-k8s-openapi = { version = "0.26", features = ["v1_32"] }
+kube = { version = "4", features = ["client", "runtime"] }
+k8s-openapi = { version = "0.28", features = ["v1_32"] }
 which = "8"
 url = "2.5.8"
 hex = "0.4"
-base64 = "0.22.1"
+base64 = "0.23.1"
 
 # Local DNS server (*.dockside.test). hickory-proto for wire format only;
 # we hand-roll the UDP+TCP listeners on tokio.
@@ -67,11 +68,12 @@ hyper-util = { version = "0.1", features = ["client", "client-legacy", "server",
 tokio-rustls = "0.26"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 rustls-pemfile = "2"
-rcgen = { version = "0.13", features = ["x509-parser"] }
+rcgen = { version = "0.14", features = ["x509-parser"] }
 time = "0.3"
 tower = "0.5"
-tower-http = { version = "0.6", features = ["trace"] }
+tower-http = { version = "0.7", features = ["trace"] }
 async-trait = "0.1"
+smol = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
@@ -80,12 +82,12 @@ gtk = "0.18"
 # Linked statically via vendored Zig build. Linux + macOS only — Windows shows an unsupported
 # placeholder in the UI and skips this dependency entirely.
 [target.'cfg(unix)'.dependencies]
-libghostty-vt = { version = "0.1.1", default-features = false }
+libghostty-vt = { version = "0.2.2", default-features = false }
 portable-pty = "0.9"
 
 [dev-dependencies]
 criterion = "0.8"
-gpui = { version = "0.2", features = ["test-support"] }
+gpui = { package = "gpui-pre", version = "=0.3.8", features = ["test-support"] }
 
 [build-dependencies]
 

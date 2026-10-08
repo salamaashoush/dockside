@@ -34,7 +34,7 @@ pub fn refresh_nodes(cx: &mut App) {
         Ok(Err(e)) => s.nodes_state = LoadState::Error(e.to_string()),
         Err(e) => s.nodes_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -61,7 +61,7 @@ pub fn refresh_node_metrics(cx: &mut App) {
         }
         cx.emit(StateChanged::NodeMetricsUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -95,7 +95,7 @@ pub fn refresh_events(cx: &mut App) {
         Ok(Err(e)) => s.events_state = LoadState::Error(e.to_string()),
         Err(e) => s.events_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -128,7 +128,7 @@ pub fn create_namespace(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -171,7 +171,7 @@ fn set_node_unschedulable(name: String, unschedulable: bool, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -205,7 +205,7 @@ pub fn drain_node(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -238,7 +238,7 @@ pub fn delete_namespace(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -268,7 +268,7 @@ pub fn get_node_yaml(name: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -301,7 +301,7 @@ pub fn apply_node_yaml(name: String, yaml: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -335,7 +335,7 @@ pub fn set_node_labels(name: String, set: Vec<(String, String)>, removed: Vec<St
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -369,7 +369,7 @@ pub fn set_node_taints(name: String, taints: Vec<NodeTaint>, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

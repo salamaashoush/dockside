@@ -1,7 +1,7 @@
 use gpui::{App, Entity, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, Selectable, h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
   theme::ActiveTheme,
@@ -44,9 +44,9 @@ pub struct PodDetail {
   pod_state: Option<PodTabState>,
   terminal_view: Option<Entity<TerminalView>>,
   logs_terminal: Option<Entity<TerminalView>>,
-  logs_editor: Option<Entity<InputState>>,
-  describe_editor: Option<Entity<InputState>>,
-  yaml_editor: Option<Entity<InputState>>,
+  logs_editor: Option<Entity<EditorState>>,
+  describe_editor: Option<Entity<EditorState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   on_tab_change: Option<TabChangeCallback>,
   on_refresh_logs: Option<RefreshCallback>,
   on_container_select: Option<ContainerSelectCallback>,
@@ -89,7 +89,7 @@ impl PodDetail {
     self
   }
 
-  pub fn logs_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn logs_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.logs_editor = editor;
     self
   }
@@ -99,12 +99,12 @@ impl PodDetail {
     self
   }
 
-  pub fn describe_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn describe_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.describe_editor = editor;
     self
   }
 
-  pub fn yaml_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn yaml_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.yaml_editor = editor;
     self
   }
@@ -318,7 +318,7 @@ impl PodDetail {
     if let Some(ref editor) = self.logs_editor {
       return div()
         .size_full()
-        .child(Input::new(editor).size_full().appearance(false).disabled(true));
+        .child(Editor::new(editor).size_full().appearance(false).disabled(true));
     }
 
     // Fallback to plain text
@@ -403,7 +403,7 @@ impl PodDetail {
     if let Some(ref editor) = self.describe_editor {
       return div()
         .size_full()
-        .child(Input::new(editor).size_full().appearance(false).disabled(true));
+        .child(Editor::new(editor).size_full().appearance(false).disabled(true));
     }
 
     // Fallback to plain text
@@ -436,7 +436,7 @@ impl PodDetail {
     if let Some(ref editor) = self.yaml_editor {
       return div()
         .size_full()
-        .child(Input::new(editor).size_full().appearance(false).disabled(true));
+        .child(Editor::new(editor).size_full().appearance(false).disabled(true));
     }
 
     // Fallback to plain text

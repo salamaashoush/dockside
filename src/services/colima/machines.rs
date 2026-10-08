@@ -91,7 +91,7 @@ pub fn create_machine(profile: String, config: ColimaConfig, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -140,13 +140,12 @@ pub fn edit_machine(profile: String, config: ColimaConfig, cx: &mut App) {
             error: format!("Failed to stop '{profile_clone}': {e}"),
           });
         });
-      })
-      .ok();
+      });
       return;
     }
 
     // Stage 1: Write new configuration
-    cx.update(|cx| advance_stage(cx, task_id)).ok();
+    cx.update(|cx| advance_stage(cx, task_id));
 
     // Brief pause to let Colima release resources
     cx.background_executor()
@@ -154,7 +153,7 @@ pub fn edit_machine(profile: String, config: ColimaConfig, cx: &mut App) {
       .await;
 
     // Stage 2: Start with new config
-    cx.update(|cx| advance_stage(cx, task_id)).ok();
+    cx.update(|cx| advance_stage(cx, task_id));
 
     let start_result = cx
       .background_executor()
@@ -173,13 +172,12 @@ pub fn edit_machine(profile: String, config: ColimaConfig, cx: &mut App) {
             error: format!("Failed to start '{profile_clone}' with new settings: {e}"),
           });
         });
-      })
-      .ok();
+      });
       return;
     }
 
     // Stage 3: Verify and refresh list
-    cx.update(|cx| advance_stage(cx, task_id)).ok();
+    cx.update(|cx| advance_stage(cx, task_id));
 
     let profile_for_k8s = profile.clone();
     let vms = cx
@@ -220,8 +218,7 @@ pub fn edit_machine(profile: String, config: ColimaConfig, cx: &mut App) {
         refresh_services(cx);
         refresh_deployments(cx);
       }
-    })
-    .ok();
+    });
   })
   .detach();
 }
@@ -292,7 +289,7 @@ pub fn start_machine(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -337,7 +334,7 @@ pub fn stop_machine(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -407,7 +404,7 @@ pub fn restart_machine(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -470,7 +467,7 @@ pub fn delete_machine(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -490,7 +487,7 @@ pub fn refresh_machines(cx: &mut App) {
         state.set_colima_vms(vms);
         cx.emit(StateChanged::MachinesUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -576,7 +573,7 @@ pub fn set_default_machine(name: String, has_kubernetes: bool, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -614,7 +611,7 @@ pub fn update_machine_runtime(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -683,7 +680,7 @@ pub fn update_all_machines(cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -727,7 +724,7 @@ pub fn prune_cache(all: bool, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -768,7 +765,7 @@ pub fn run_provision_script(name: String, script: String, as_root: bool, cx: &mu
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

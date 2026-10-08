@@ -2,7 +2,8 @@ use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
-  input::InputState,
+  dialog::DialogFooter,
+  input::EditorState,
   theme::ActiveTheme,
 };
 
@@ -37,9 +38,9 @@ pub struct MachinesView {
   terminal_view: Option<Entity<TerminalView>>,
   process_view: Option<Entity<ProcessView>>,
   machine_tab_state: MachineTabState,
-  logs_editor: Option<Entity<InputState>>,
+  logs_editor: Option<Entity<EditorState>>,
   last_synced_logs: String,
-  file_content_editor: Option<Entity<InputState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   last_synced_file_content: String,
 }
 
@@ -176,7 +177,7 @@ impl MachinesView {
         .title(format!("Edit Machine: {}", machine.name))
         .min_w(px(550.))
         .child(dialog_entity.clone())
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let dialog_for_save = dialog_clone.clone();
 
           vec![
@@ -194,7 +195,7 @@ impl MachinesView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 
@@ -224,9 +225,8 @@ impl MachinesView {
 
     // Create logs editor
     self.logs_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("log")
+      EditorState::new(window, cx)
+        .language("log")
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
@@ -555,9 +555,8 @@ impl MachinesView {
 
     // Create file content editor with detected language
     self.file_content_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor(language)
+      EditorState::new(window, cx)
+        .language(language)
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
@@ -582,9 +581,8 @@ impl MachinesView {
       // Create file content editor in case symlink points to a file
       let language = detect_language_from_path(&path);
       let file_editor = cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor(language)
+        EditorState::new(window, cx)
+          .language(language)
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

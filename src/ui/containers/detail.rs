@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
   theme::ActiveTheme,
@@ -123,8 +123,8 @@ pub struct ContainerDetail {
   container_state: Option<ContainerTabState>,
   terminal_view: Option<Entity<TerminalView>>,
   process_view: Option<Entity<ProcessView>>,
-  inspect_editor: Option<Entity<InputState>>,
-  file_content_editor: Option<Entity<InputState>>,
+  inspect_editor: Option<Entity<EditorState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   on_tab_change: Option<TabChangeCallback>,
   on_refresh_logs: Option<RefreshCallback>,
   on_toggle_logs_follow: Option<RefreshCallback>,
@@ -187,12 +187,12 @@ impl ContainerDetail {
     self
   }
 
-  pub fn inspect_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn inspect_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.inspect_editor = editor;
     self
   }
 
-  pub fn file_content_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn file_content_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.file_content_editor = editor;
     self
   }
@@ -942,7 +942,7 @@ impl ContainerDetail {
     if let Some(ref editor) = self.inspect_editor {
       return div()
         .size_full()
-        .child(Input::new(editor).size_full().appearance(false).disabled(true));
+        .child(Editor::new(editor).size_full().appearance(false).disabled(true));
     }
 
     // Fallback to plain text

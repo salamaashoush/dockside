@@ -19,6 +19,7 @@ pub fn app_menus() -> Vec<Menu> {
     // Dockside menu (application menu)
     Menu {
       name: "Dockside".into(),
+      disabled: false,
       items: vec![
         MenuItem::action("About Dockside", About),
         MenuItem::separator(),
@@ -32,6 +33,7 @@ pub fn app_menus() -> Vec<Menu> {
     // File menu
     Menu {
       name: "File".into(),
+      disabled: false,
       items: vec![
         MenuItem::action("New Resource", NewResource),
         MenuItem::separator(),
@@ -44,11 +46,13 @@ pub fn app_menus() -> Vec<Menu> {
     // View menu
     Menu {
       name: "View".into(),
+      disabled: false,
       items: vec![
         MenuItem::action("Command Palette...", OpenCommandPalette),
         MenuItem::separator(),
         MenuItem::submenu(Menu {
           name: "Docker".into(),
+          disabled: false,
           items: vec![
             MenuItem::action("Containers", GoToContainers),
             MenuItem::action("Compose", GoToCompose),
@@ -59,6 +63,7 @@ pub fn app_menus() -> Vec<Menu> {
         }),
         MenuItem::submenu(Menu {
           name: "Kubernetes".into(),
+          disabled: false,
           items: vec![
             MenuItem::action("Pods", GoToPods),
             MenuItem::action("Deployments", GoToDeployments),

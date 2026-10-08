@@ -8,7 +8,7 @@ use gpui_component::{
   IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState, Input, InputState},
   label::Label,
   scroll::ScrollableElement,
   switch::Switch,
@@ -141,7 +141,7 @@ pub struct MachineDialog {
   registry_mirrors: Vec<String>,
 
   // Provision scripts
-  provision_script_input: Option<Entity<InputState>>,
+  provision_script_input: Option<Entity<EditorState>>,
   provision_mode: ProvisionMode,
   provision_scripts: Vec<ProvisionScript>,
 }
@@ -390,9 +390,8 @@ impl MachineDialog {
     // Provision script input (multiline with bash syntax)
     if self.provision_script_input.is_none() {
       self.provision_script_input = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor("bash")
+        EditorState::new(window, cx)
+          .language("bash")
           .placeholder("Enter your bash script here...")
       }));
     }
@@ -1127,7 +1126,7 @@ impl MachineDialog {
               .border_color(border_color)
               .rounded(px(4.))
               .overflow_hidden()
-              .child(Input::new(&provision_script_input).w_full().h_full()),
+              .child(Editor::new(&provision_script_input).w_full().h_full()),
           )
           // Add button
           .child(
@@ -1154,9 +1153,8 @@ impl MachineDialog {
                       });
                       // Reset input with multiline bash editor
                       this.provision_script_input = Some(cx.new(|cx| {
-                        InputState::new(window, cx)
-                          .multi_line(true)
-                          .code_editor("bash")
+                        EditorState::new(window, cx)
+                          .language("bash")
                           .placeholder("Enter your bash script here...")
                       }));
                       cx.notify();

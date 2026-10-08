@@ -1,12 +1,12 @@
 use gpui::{
-  App, AppContext, Context, Entity, FocusHandle, Focusable, Hsla, PathPromptOptions, Render, Styled, Timer, Window,
-  div, prelude::*, px,
+  App, AppContext, Context, Entity, FocusHandle, Focusable, Hsla, PathPromptOptions, Render, Styled, Window, div,
+  prelude::*, px,
 };
 use gpui_component::{
   IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputEvent, InputState},
+  input::{Input, InputEvent, InputState, Textarea, TextareaState},
   label::Label,
   scroll::ScrollableElement,
   select::{Select, SelectState},
@@ -14,6 +14,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use smol::Timer;
 use std::time::Duration;
 
 use super::pull_dialog::PullPlatform;
@@ -50,7 +51,7 @@ pub struct BuildImageDialog {
   dockerfile_input: Option<Entity<InputState>>,
   tag_input: Option<Entity<InputState>>,
   target_input: Option<Entity<InputState>>,
-  build_args_input: Option<Entity<InputState>>,
+  build_args_input: Option<Entity<TextareaState>>,
   platform_select: Option<Entity<SelectState<Vec<PullPlatform>>>>,
   no_cache: bool,
   pull: bool,
@@ -96,7 +97,7 @@ impl BuildImageDialog {
     let scheduled = self.lint_gen;
     cx.spawn(async move |this, cx| {
       Timer::after(AUTO_LINT_DEBOUNCE).await;
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         if let Some(this) = this.upgrade() {
           let still_latest = this.read(cx).lint_gen == scheduled;
           let context_empty = this
@@ -137,7 +138,7 @@ impl BuildImageDialog {
         .background_executor()
         .spawn(async move { crate::docker::lint_dockerfile(&path_for_task) })
         .await;
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         if let Some(this) = weak.upgrade() {
           this.update(cx, |dialog, cx| {
             dialog.lint_loading = false;
@@ -184,11 +185,7 @@ impl BuildImageDialog {
       self.target_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Stage name (optional)")));
     }
     if self.build_args_input.is_none() {
-      self.build_args_input = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .placeholder("KEY=value, one per line")
-      }));
+      self.build_args_input = Some(cx.new(|cx| TextareaState::new(window, cx).placeholder("KEY=value, one per line")));
     }
     if self.platform_select.is_none() {
       self.platform_select =
@@ -210,7 +207,11 @@ impl BuildImageDialog {
       if v.is_empty() { None } else { Some(v) }
     };
 
-    let build_args: Vec<(String, String)> = read(&self.build_args_input)
+    let build_args: Vec<(String, String)> = self
+      .build_args_input
+      .as_ref()
+      .map(|s| s.read(cx).text().to_string())
+      .unwrap_or_default()
       .lines()
       .filter_map(|line| {
         let line = line.trim();
@@ -430,7 +431,12 @@ impl Render for BuildImageDialog {
           .border_b_1()
           .border_color(colors.border)
           .child(Label::new("Build args").text_color(colors.foreground))
-          .child(div().w_full().h(px(120.)).child(Input::new(&build_args_input).small())),
+          .child(
+            div()
+              .w_full()
+              .h(px(120.))
+              .child(Textarea::new(&build_args_input).small()),
+          ),
       )
       .child(row(
         "No cache",

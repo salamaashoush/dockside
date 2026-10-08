@@ -5,6 +5,7 @@ use gpui::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   input::{Input, InputState},
   v_flex,
 };
@@ -23,7 +24,7 @@ pub fn prompt_backup_volume(name: String, _window: &mut Window, cx: &mut App) {
     if let Ok(Ok(Some(paths))) = rx.await
       && let Some(dir) = paths.into_iter().next()
     {
-      let _ = cx.update(|cx| services::backup_volume(name, dir, cx));
+      cx.update(|cx| services::backup_volume(name, dir, cx));
     }
   })
   .detach();
@@ -41,7 +42,7 @@ pub fn prompt_restore_volume(name: String, _window: &mut Window, cx: &mut App) {
     if let Ok(Ok(Some(paths))) = rx.await
       && let Some(path) = paths.into_iter().next()
     {
-      let _ = cx.update(|cx| services::restore_volume(name, path, cx));
+      cx.update(|cx| services::restore_volume(name, path, cx));
     }
   })
   .detach();
@@ -69,7 +70,7 @@ pub fn prompt_clone_volume(src: String, window: &mut Window, cx: &mut App) {
           .p(px(16.))
           .child(Input::new(&input_for_render).w_full()),
       )
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let input = input_for_btn.clone();
         let src_label = src_for_btn.clone();
         vec![
@@ -93,6 +94,6 @@ pub fn prompt_clone_volume(src: String, window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }

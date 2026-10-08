@@ -49,7 +49,7 @@ impl WatcherManager {
     // Spawn the refresh handler on GPUI
     cx.spawn(async move |cx| {
       while let Some(resources) = debounce_rx.recv().await {
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           refresh_resources(&resources, cx);
         });
       }

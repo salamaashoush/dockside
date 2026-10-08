@@ -8,6 +8,7 @@ use gpui::{App, AppContext, IntoElement, ParentElement, Styled, Window, div, px}
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   h_flex,
   theme::ActiveTheme,
   v_flex,
@@ -40,7 +41,7 @@ pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
       .title("Pull Image")
       .min_w(px(500.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_pull = dialog_clone.clone();
         vec![
           Button::new("pull")
@@ -58,7 +59,7 @@ pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -72,7 +73,7 @@ pub fn open_registry_browser_dialog(window: &mut Window, cx: &mut App) {
       .title("Browse Docker Hub")
       .min_w(px(700.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         vec![
           Button::new("close")
             .label("Close")
@@ -82,7 +83,7 @@ pub fn open_registry_browser_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -96,7 +97,7 @@ pub fn prompt_save_image_tarball(image_ref: String, _window: &mut Window, cx: &m
   let rx = cx.prompt_for_new_path(&cwd, Some(&suggested));
   cx.spawn(async move |cx| {
     if let Ok(Ok(Some(path))) = rx.await {
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         services::save_image(image_ref, path, cx);
       });
     }
@@ -117,7 +118,7 @@ pub fn prompt_load_image_tarball(_window: &mut Window, cx: &mut App) {
     if let Ok(Ok(Some(paths))) = rx.await
       && let Some(path) = paths.into_iter().next()
     {
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         services::load_image(path, cx);
       });
     }
@@ -142,7 +143,7 @@ pub fn open_build_image_dialog(window: &mut Window, cx: &mut App) {
       .title("Build Image")
       .min_w(px(560.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_build = dialog_clone.clone();
         let dialog_for_lint = dialog_clone.clone();
         vec![
@@ -189,7 +190,7 @@ pub fn open_build_image_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -203,7 +204,7 @@ pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &
       .title("Hadolint Report")
       .min_w(px(820.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         vec![
           Button::new("close")
             .label("Close")
@@ -213,7 +214,7 @@ pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -250,7 +251,7 @@ pub fn open_compose_watch_dialog(
           ))
           .child(Input::new(&profile_input).w_full()),
       )
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let project = project.clone();
         let working_dir = working_dir.clone();
         let config_files = config_files.clone();
@@ -283,7 +284,7 @@ pub fn open_compose_watch_dialog(
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -307,7 +308,7 @@ fn open_compose_watch_output_dialog(
           .h(px(480.))
           .child(div().size_full().child(view.clone())),
       )
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let handle = handle_for_footer.clone();
         vec![
           Button::new("stop-watch")
@@ -319,7 +320,7 @@ fn open_compose_watch_output_dialog(
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -343,7 +344,7 @@ pub fn open_build_output_dialog(
           .h(px(480.))
           .child(div().size_full().child(view.clone())),
       )
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         vec![
           Button::new("close")
             .label("Close")
@@ -353,7 +354,7 @@ pub fn open_build_output_dialog(
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -368,7 +369,7 @@ pub fn open_tag_image_dialog(source: String, window: &mut Window, cx: &mut App) 
       .title("Tag Image")
       .min_w(px(500.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_tag = dialog_clone.clone();
         vec![
           Button::new("tag")
@@ -386,7 +387,7 @@ pub fn open_tag_image_dialog(source: String, window: &mut Window, cx: &mut App) 
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -401,7 +402,7 @@ pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, c
       .title("Push Image")
       .min_w(px(520.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_push = dialog_clone.clone();
         vec![
           Button::new("push")
@@ -419,7 +420,7 @@ pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, c
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -434,7 +435,7 @@ pub fn open_create_container_dialog(window: &mut Window, cx: &mut App) {
       .title("Create Container")
       .min_w(px(600.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         let dialog_for_run = dialog_clone.clone();
         vec![
@@ -467,7 +468,7 @@ pub fn open_create_container_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -482,7 +483,7 @@ pub fn open_create_volume_dialog(window: &mut Window, cx: &mut App) {
       .title("Create Volume")
       .min_w(px(500.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         vec![
           Button::new("create")
@@ -505,7 +506,7 @@ pub fn open_create_volume_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -527,28 +528,27 @@ pub fn open_create_network_dialog(window: &mut Window, cx: &mut App) {
           ))
           .child(dialog_entity.clone()),
       )
-      .footer({
+      .footer(DialogFooter::new().children({
         let dialog_clone = dialog_entity.clone();
-        move |_dialog_state, _, _window, _cx| {
-          let dialog_for_create = dialog_clone.clone();
-          vec![
-            Button::new("create")
-              .label("Create")
-              .primary()
-              .on_click({
-                let dialog = dialog_for_create.clone();
-                move |_ev, window, cx| {
-                  let options = dialog.read(cx).get_options(cx);
-                  if !options.name.is_empty() {
-                    services::create_network(options.name, options.enable_ipv6, options.subnet, cx);
-                    window.close_dialog(cx);
-                  }
+
+        let dialog_for_create = dialog_clone.clone();
+        vec![
+          Button::new("create")
+            .label("Create")
+            .primary()
+            .on_click({
+              let dialog = dialog_for_create.clone();
+              move |_ev, window, cx| {
+                let options = dialog.read(cx).get_options(cx);
+                if !options.name.is_empty() {
+                  services::create_network(options.name, options.enable_ipv6, options.subnet, cx);
+                  window.close_dialog(cx);
                 }
-              })
-              .into_any_element(),
-          ]
-        }
-      })
+              }
+            })
+            .into_any_element(),
+        ]
+      }))
   });
 }
 
@@ -563,7 +563,7 @@ pub fn open_create_machine_dialog(window: &mut Window, cx: &mut App) {
       .title("Create Colima Machine")
       .min_w(px(550.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         vec![
           Button::new("create")
@@ -580,7 +580,7 @@ pub fn open_create_machine_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -595,7 +595,7 @@ pub fn open_create_deployment_dialog(window: &mut Window, cx: &mut App) {
       .title("Create Deployment")
       .min_w(px(550.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         vec![
           Button::new("create")
@@ -613,7 +613,7 @@ pub fn open_create_deployment_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -628,7 +628,7 @@ pub fn open_create_service_dialog(window: &mut Window, cx: &mut App) {
       .title("Create Service")
       .min_w(px(550.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         vec![
           Button::new("create")
@@ -646,7 +646,7 @@ pub fn open_create_service_dialog(window: &mut Window, cx: &mut App) {
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 
@@ -670,7 +670,7 @@ fn open_kv_create_dialog(kind: KvResourceKind, title: &'static str, window: &mut
       .title(title)
       .min_w(px(560.))
       .child(dialog_entity.clone())
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let dialog_for_create = dialog_clone.clone();
         vec![
           Button::new("kv-create")
@@ -691,7 +691,7 @@ fn open_kv_create_dialog(kind: KvResourceKind, title: &'static str, window: &mut
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }
 

@@ -30,12 +30,12 @@ fn ensure_crlf(input: &[u8]) -> Vec<u8> {
   out
 }
 
-/// Build Docker's exposed ports map from a set of port keys.
-/// Docker API requires empty objects as values for exposed ports.
-/// This function encapsulates the creation pattern required by the bollard library.
-#[allow(clippy::zero_sized_map_values)] // Required by bollard library's API
-fn build_exposed_ports_map(port_keys: HashSet<String>) -> HashMap<String, HashMap<(), ()>> {
-  port_keys.into_iter().map(|key| (key, HashMap::new())).collect()
+/// Build Docker's exposed ports list from a set of port keys. bollard
+/// serializes it into the `{"80/tcp": {}}` map the API expects.
+fn build_exposed_ports_map(port_keys: HashSet<String>) -> Vec<String> {
+  let mut ports: Vec<String> = port_keys.into_iter().collect();
+  ports.sort();
+  ports
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -749,7 +749,7 @@ impl DockerClient {
       .unwrap_or_default()
       .into_iter()
       .map(|m| MountInfo {
-        kind: m.typ.map_or_else(String::new, |t| t.to_string()),
+        kind: m.typ.map_or_else(String::new, |t| t.clone()),
         source: m.source.unwrap_or_default(),
         destination: m.destination.unwrap_or_default(),
         mode: m.mode.unwrap_or_default(),
@@ -1320,16 +1320,16 @@ mod tests {
   #[test]
   fn test_container_create_config_default() {
     let config = ContainerCreateConfig::default();
-    assert!(config.image.is_empty());
+    assert_eq!(config.image, "");
     assert!(config.name.is_none());
     assert!(config.platform.is_none());
     assert!(config.command.is_none());
     assert!(config.entrypoint.is_none());
     assert!(config.working_dir.is_none());
     assert!(config.restart_policy.is_none());
-    assert!(config.env_vars.is_empty());
-    assert!(config.ports.is_empty());
-    assert!(config.volumes.is_empty());
+    assert_eq!(config.env_vars, Vec::<(String, String)>::new());
+    assert_eq!(config.ports, Vec::<(String, String, String)>::new());
+    assert_eq!(config.volumes, Vec::<(String, String, bool)>::new());
     assert!(config.network.is_none());
   }
 
@@ -1338,8 +1338,8 @@ mod tests {
     let ports: HashSet<String> = ["80/tcp".to_string(), "443/tcp".to_string()].into_iter().collect();
     let result = build_exposed_ports_map(ports);
     assert_eq!(result.len(), 2);
-    assert!(result.contains_key("80/tcp"));
-    assert!(result.contains_key("443/tcp"));
+    assert!(result.contains(&"80/tcp".to_string()));
+    assert!(result.contains(&"443/tcp".to_string()));
   }
 
   // Edge case tests for real-world scenarios

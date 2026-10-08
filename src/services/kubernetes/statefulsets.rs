@@ -37,7 +37,7 @@ pub fn refresh_statefulsets(cx: &mut App) {
         Ok(Err(e)) => s.statefulsets_state = LoadState::Error(e.to_string()),
         Err(e) => s.statefulsets_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -70,7 +70,7 @@ pub fn delete_statefulset(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -103,7 +103,7 @@ pub fn scale_statefulset(name: String, namespace: String, replicas: i32, cx: &mu
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -139,7 +139,7 @@ pub fn rollout_restart_kind(kind: &'static str, name: String, namespace: String,
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -169,7 +169,7 @@ pub fn get_statefulset_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -202,7 +202,7 @@ pub fn apply_statefulset_yaml(name: String, namespace: String, yaml: String, cx:
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

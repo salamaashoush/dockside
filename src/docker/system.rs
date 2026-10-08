@@ -132,67 +132,171 @@ impl DockerClient {
   pub async fn get_disk_usage(&self) -> Result<DiskUsageSummary> {
     use bollard::query_parameters::DataUsageOptions;
     let docker = self.client()?;
+    let version = docker.client_version();
+
+    // API 1.52 replaced the per-object lists with server-side aggregates.
+    // bollard only models the new shape, so older daemons are read raw.
+    if (version.major_version, version.minor_version) < (1, 52) {
+      let path = format!("/v{version}/system/df");
+      let body = legacy::get(&self.connection_string(), &path).await?;
+      let resp: legacy::DataUsage = serde_json::from_slice(&body)?;
+      return Ok(resp.summarize());
+    }
+
     let resp = docker.df(None::<DataUsageOptions>).await?;
-
     let mut sum = DiskUsageSummary::default();
-
-    let images = resp.images.unwrap_or_default();
-    sum.images_count = images.len();
-    for img in &images {
-      let size = img.size;
-      let shared = img.shared_size;
-      sum.images_size += size;
-      let containers = img.containers;
-      if containers > 0 {
-        sum.images_active += 1;
-      } else {
-        // Reclaimable = size - shared bytes already counted by another image.
-        let unique = size.saturating_sub(shared);
-        sum.images_reclaimable += unique.max(0);
-      }
+    if let Some(u) = resp.image_usage {
+      sum.images_count = count(u.total_count);
+      sum.images_active = u.active_count.unwrap_or(0);
+      sum.images_size = u.total_size.unwrap_or(0);
+      sum.images_reclaimable = u.reclaimable.unwrap_or(0);
     }
-
-    let containers = resp.containers.unwrap_or_default();
-    sum.containers_count = containers.len();
-    for c in &containers {
-      let size_rw = c.size_rw.unwrap_or(0);
-      sum.containers_size += size_rw;
-      // bollard exposes container.state for "running" detection.
-      let running = matches!(
-        c.state.as_ref(),
-        Some(bollard::models::ContainerSummaryStateEnum::RUNNING)
-      );
-      if running {
-        sum.containers_active += 1;
-      } else {
-        sum.containers_reclaimable += size_rw;
-      }
+    if let Some(u) = resp.container_usage {
+      sum.containers_count = count(u.total_count);
+      sum.containers_active = u.active_count.unwrap_or(0);
+      sum.containers_size = u.total_size.unwrap_or(0);
+      sum.containers_reclaimable = u.reclaimable.unwrap_or(0);
     }
+    if let Some(u) = resp.volume_usage {
+      sum.volumes_count = count(u.total_count);
+      sum.volumes_active = u.active_count.unwrap_or(0);
+      sum.volumes_size = u.total_size.unwrap_or(0);
+      sum.volumes_reclaimable = u.reclaimable.unwrap_or(0);
+    }
+    if let Some(u) = resp.build_cache_usage {
+      sum.build_cache_count = count(u.total_count);
+      sum.build_cache_size = u.total_size.unwrap_or(0);
+      sum.build_cache_reclaimable = u.reclaimable.unwrap_or(0);
+    }
+    Ok(sum)
+  }
+}
 
-    let volumes = resp.volumes.unwrap_or_default();
-    sum.volumes_count = volumes.len();
-    for v in &volumes {
-      if let Some(usage) = v.usage_data.as_ref() {
-        sum.volumes_size += usage.size;
-        if usage.ref_count > 0 {
-          sum.volumes_active += 1;
+fn count(n: Option<i64>) -> usize {
+  usize::try_from(n.unwrap_or(0)).unwrap_or(0)
+}
+
+/// `GET /system/df` as served by daemons older than API 1.52.
+mod legacy {
+  use anyhow::{Result, anyhow};
+  use bollard::models::{BuildCache, ContainerSummary, ContainerSummaryStateEnum, ImageSummary, Volume};
+  use http_body_util::{BodyExt, Empty};
+  use hyper::Request;
+  use hyper_util::rt::TokioIo;
+  use serde::Deserialize;
+
+  use super::DiskUsageSummary;
+
+  #[derive(Debug, Default, Deserialize)]
+  #[serde(rename_all = "PascalCase")]
+  pub struct DataUsage {
+    #[serde(default)]
+    pub images: Option<Vec<ImageSummary>>,
+    #[serde(default)]
+    pub containers: Option<Vec<ContainerSummary>>,
+    #[serde(default)]
+    pub volumes: Option<Vec<Volume>>,
+    #[serde(default)]
+    pub build_cache: Option<Vec<BuildCache>>,
+  }
+
+  impl DataUsage {
+    pub fn summarize(self) -> DiskUsageSummary {
+      let mut sum = DiskUsageSummary::default();
+
+      let images = self.images.unwrap_or_default();
+      sum.images_count = images.len();
+      for img in &images {
+        sum.images_size += img.size;
+        if img.containers > 0 {
+          sum.images_active += 1;
         } else {
-          sum.volumes_reclaimable += usage.size;
+          // Reclaimable = size - shared bytes already counted by another image.
+          sum.images_reclaimable += img.size.saturating_sub(img.shared_size).max(0);
         }
       }
-    }
 
-    let cache = resp.build_cache.unwrap_or_default();
-    sum.build_cache_count = cache.len();
-    for entry in &cache {
-      let size = entry.size.unwrap_or(0);
-      sum.build_cache_size += size;
-      if !entry.in_use.unwrap_or(false) {
-        sum.build_cache_reclaimable += size;
+      let containers = self.containers.unwrap_or_default();
+      sum.containers_count = containers.len();
+      for c in &containers {
+        let size_rw = c.size_rw.unwrap_or(0);
+        sum.containers_size += size_rw;
+        if matches!(c.state, Some(ContainerSummaryStateEnum::RUNNING)) {
+          sum.containers_active += 1;
+        } else {
+          sum.containers_reclaimable += size_rw;
+        }
       }
-    }
 
-    Ok(sum)
+      let volumes = self.volumes.unwrap_or_default();
+      sum.volumes_count = volumes.len();
+      for v in &volumes {
+        if let Some(usage) = v.usage_data.as_ref() {
+          sum.volumes_size += usage.size;
+          if usage.ref_count > 0 {
+            sum.volumes_active += 1;
+          } else {
+            sum.volumes_reclaimable += usage.size;
+          }
+        }
+      }
+
+      let cache = self.build_cache.unwrap_or_default();
+      sum.build_cache_count = cache.len();
+      for entry in &cache {
+        let size = entry.size.unwrap_or(0);
+        sum.build_cache_size += size;
+        if !entry.in_use.unwrap_or(false) {
+          sum.build_cache_reclaimable += size;
+        }
+      }
+
+      sum
+    }
+  }
+
+  /// Plain HTTP/1 GET against the daemon, over its unix socket or TCP.
+  pub async fn get(connection: &str, path: &str) -> Result<bytes::Bytes> {
+    let (authority, io) = if let Some(addr) = connection
+      .strip_prefix("tcp://")
+      .or_else(|| connection.strip_prefix("http://"))
+    {
+      (addr.to_string(), Io::Tcp(tokio::net::TcpStream::connect(addr).await?))
+    } else {
+      let socket = connection.strip_prefix("unix://").unwrap_or(connection);
+      (
+        "docker".to_string(),
+        Io::Unix(tokio::net::UnixStream::connect(socket).await?),
+      )
+    };
+
+    let req = Request::get(path)
+      .header(hyper::header::HOST, authority)
+      .body(Empty::<bytes::Bytes>::new())?;
+    let resp = match io {
+      Io::Tcp(s) => send(s, req).await?,
+      Io::Unix(s) => send(s, req).await?,
+    };
+    let status = resp.status();
+    let body = resp.into_body().collect().await?.to_bytes();
+    if !status.is_success() {
+      return Err(anyhow!("{path} returned {status}: {}", String::from_utf8_lossy(&body)));
+    }
+    Ok(body)
+  }
+
+  enum Io {
+    Tcp(tokio::net::TcpStream),
+    Unix(tokio::net::UnixStream),
+  }
+
+  async fn send<S>(stream: S, req: Request<Empty<bytes::Bytes>>) -> Result<hyper::Response<hyper::body::Incoming>>
+  where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+  {
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(conn);
+    Ok(sender.send_request(req).await?)
   }
 }
 
@@ -280,5 +384,43 @@ mod tests {
     assert_eq!(host.os, "Unknown");
     assert_eq!(host.cpus, 0);
     assert_eq!(host.docker_root, "/var/lib/docker");
+  }
+
+  #[test]
+  fn legacy_disk_usage_summarizes_per_object_lists() {
+    let body = r#"{
+      "LayersSize": 300,
+      "Images": [
+        {"Id":"sha256:a","ParentId":"","RepoTags":["a:1"],"RepoDigests":[],"Created":1,
+         "Size":100,"SharedSize":40,"Labels":{},"Containers":1},
+        {"Id":"sha256:b","ParentId":"","RepoTags":["b:1"],"RepoDigests":[],"Created":1,
+         "Size":200,"SharedSize":50,"Labels":{},"Containers":0}
+      ],
+      "Containers": [
+        {"Id":"c1","State":"running","SizeRw":10},
+        {"Id":"c2","State":"exited","SizeRw":7}
+      ],
+      "Volumes": [
+        {"Name":"v1","Driver":"local","Mountpoint":"/m","Labels":{},"Scope":"local","Options":{},
+         "UsageData":{"Size":30,"RefCount":1}},
+        {"Name":"v2","Driver":"local","Mountpoint":"/m","Labels":{},"Scope":"local","Options":{},
+         "UsageData":{"Size":20,"RefCount":0}}
+      ],
+      "BuildCache": [
+        {"ID":"x","Size":5,"InUse":true},
+        {"ID":"y","Size":9,"InUse":false}
+      ]
+    }"#;
+    let usage: legacy::DataUsage = serde_json::from_str(body).unwrap();
+    let sum = usage.summarize();
+
+    assert_eq!((sum.images_count, sum.images_active), (2, 1));
+    assert_eq!((sum.images_size, sum.images_reclaimable), (300, 150));
+    assert_eq!((sum.containers_count, sum.containers_active), (2, 1));
+    assert_eq!((sum.containers_size, sum.containers_reclaimable), (17, 7));
+    assert_eq!((sum.volumes_count, sum.volumes_active), (2, 1));
+    assert_eq!((sum.volumes_size, sum.volumes_reclaimable), (50, 20));
+    assert_eq!(sum.build_cache_count, 2);
+    assert_eq!((sum.build_cache_size, sum.build_cache_reclaimable), (14, 9));
   }
 }

@@ -7,6 +7,7 @@ use gpui::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   input::{Input, InputState},
   v_flex,
 };
@@ -26,7 +27,7 @@ pub fn prompt_upload_to_container(container_id: String, _window: &mut Window, cx
   cx.spawn(async move |cx| {
     let Ok(Ok(Some(paths))) = rx.await else { return };
     let Some(src) = paths.into_iter().next() else { return };
-    let _ = cx.update(|cx| {
+    cx.update(|cx| {
       open_dest_path_dialog(container_id, src, cx);
     });
   })
@@ -67,7 +68,7 @@ fn open_dest_path_dialog(container_id: String, src: std::path::PathBuf, cx: &mut
             Some("Directory the file/folder is copied into."),
             cx,
           )))
-          .footer(move |_dialog_state, _, _window, _cx| {
+          .footer(DialogFooter::new().children({
             let input = input_for_btn.clone();
             let id = id_for_btn.clone();
             let src = src_for_btn.clone();
@@ -92,7 +93,7 @@ fn open_dest_path_dialog(container_id: String, src: std::path::PathBuf, cx: &mut
                 })
                 .into_any_element(),
             ]
-          })
+          }))
       });
     })
     .ok();
@@ -115,7 +116,7 @@ pub fn prompt_download_from_container(container_id: String, window: &mut Window,
         Some("File or directory inside the container."),
         cx,
       )))
-      .footer(move |_dialog_state, _, _window, _cx| {
+      .footer(DialogFooter::new().children({
         let input = input_for_btn.clone();
         let id = id_for_btn.clone();
         vec![
@@ -139,7 +140,7 @@ pub fn prompt_download_from_container(container_id: String, window: &mut Window,
               cx.spawn(async move |cx| {
                 let Ok(Ok(Some(paths))) = rx.await else { return };
                 let Some(dest) = paths.into_iter().next() else { return };
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                   services::cp_from_container(id, src, dest, cx);
                 });
               })
@@ -154,6 +155,6 @@ pub fn prompt_download_from_container(container_id: String, window: &mut Window,
             })
             .into_any_element(),
         ]
-      })
+      }))
   });
 }

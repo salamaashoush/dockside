@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState, Input, InputState},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
   theme::ActiveTheme,
@@ -20,7 +20,7 @@ pub struct NodeDetail {
   node: Option<NodeInfo>,
   active_tab: NodeDetailTab,
   yaml_content: String,
-  yaml_editor: Option<Entity<InputState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   last_synced_yaml: String,
   taint_key: Option<Entity<InputState>>,
   taint_value: Option<Entity<InputState>>,
@@ -731,7 +731,7 @@ impl NodeDetail {
         div()
           .flex_1()
           .min_h_0()
-          .child(Input::new(editor).size_full().appearance(false)),
+          .child(Editor::new(editor).size_full().appearance(false)),
       );
     }
 
@@ -785,9 +785,8 @@ impl Render for NodeDetail {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     if self.yaml_editor.is_none() && self.node.is_some() {
       self.yaml_editor = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor("yaml")
+        EditorState::new(window, cx)
+          .language("yaml")
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

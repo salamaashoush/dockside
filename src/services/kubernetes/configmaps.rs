@@ -44,7 +44,7 @@ pub fn refresh_configmaps(cx: &mut App) {
           s.configmaps_state = LoadState::Error(e.to_string());
         }
       });
-    })
+    });
   })
   .detach();
 }
@@ -73,7 +73,7 @@ pub fn get_configmap_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -106,7 +106,7 @@ pub fn apply_configmap_yaml(name: String, namespace: String, yaml: String, cx: &
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -139,7 +139,7 @@ pub fn apply_configmap_data(name: String, namespace: String, entries: Vec<(Strin
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -172,7 +172,7 @@ pub fn create_configmap(name: String, namespace: String, entries: Vec<(String, S
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -207,7 +207,7 @@ pub fn delete_configmap(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -236,7 +236,7 @@ pub fn load_configmap_entries(name: String, namespace: String, cx: &mut App) {
           entries,
         });
       });
-    })
+    });
   })
   .detach();
 }

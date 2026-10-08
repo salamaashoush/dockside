@@ -28,7 +28,7 @@ pub fn refresh_networks(cx: &mut App) {
           cx.emit(StateChanged::NetworksUpdated);
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -70,7 +70,7 @@ pub fn create_network(name: String, enable_ipv6: bool, subnet: Option<String>, c
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -112,7 +112,7 @@ pub fn connect_container_to_network(network_id: String, container_id: String, cx
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -156,7 +156,7 @@ pub fn disconnect_container_from_network(network_id: String, container_id: Strin
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -198,7 +198,7 @@ pub fn delete_network(id: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use bollard::models::EventMessageTypeEnum;
 use bollard::query_parameters::EventsOptions;
-use bollard::secret::EventMessageTypeEnum;
 use futures::StreamExt;
 use tokio::sync::{RwLock, oneshot};
 

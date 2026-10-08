@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, IconName,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   menu::{DropdownMenu, PopupMenuItem},
   scroll::ScrollableElement,
   theme::ActiveTheme,
@@ -219,7 +219,7 @@ pub struct FileExplorer<F: FileEntry + 'static> {
   files: Vec<F>,
   state: FileExplorerState,
   config: FileExplorerConfig,
-  file_content_editor: Option<Entity<InputState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   on_navigate: Option<NavigateCallback>,
   on_file_select: Option<FileSelectCallback>,
   on_close_viewer: Option<CloseViewerCallback>,
@@ -257,7 +257,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
     self
   }
 
-  pub fn file_content_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn file_content_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.file_content_editor = editor;
     self
   }
@@ -665,7 +665,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
             div()
               .flex_1()
               .min_h_0()
-              .child(Input::new(editor).size_full().appearance(false)),
+              .child(Editor::new(editor).size_full().appearance(false)),
           )
         } else {
           // Fallback if no editor

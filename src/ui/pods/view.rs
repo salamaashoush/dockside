@@ -1,5 +1,6 @@
-use gpui::{App, Context, Entity, Render, Styled, Task, Timer, Window, div, prelude::*, px};
-use gpui_component::{input::InputState, theme::ActiveTheme};
+use gpui::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
+use gpui_component::{input::EditorState, theme::ActiveTheme};
+use smol::Timer;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,9 +20,9 @@ pub struct PodsView {
   pod_tab_state: PodTabState,
   terminal_view: Option<Entity<TerminalView>>,
   // Editors for logs/describe/yaml
-  logs_editor: Option<Entity<InputState>>,
-  describe_editor: Option<Entity<InputState>>,
-  yaml_editor: Option<Entity<InputState>>,
+  logs_editor: Option<Entity<EditorState>>,
+  describe_editor: Option<Entity<EditorState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   // Track synced content
   last_synced_logs: String,
   last_synced_describe: String,
@@ -148,7 +149,7 @@ impl PodsView {
     cx.spawn(async move |_this, cx| {
       loop {
         Timer::after(Duration::from_secs(refresh_interval)).await;
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           services::refresh_machines(cx);
           services::refresh_pods(cx);
         });
@@ -205,27 +206,24 @@ impl PodsView {
 
     // Create editors for logs/describe/yaml
     self.logs_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("log")
+      EditorState::new(window, cx)
+        .language("log")
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
     }));
 
     self.describe_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("yaml")
+      EditorState::new(window, cx)
+        .language("yaml")
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
     }));
 
     self.yaml_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("yaml")
+      EditorState::new(window, cx)
+        .language("yaml")
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)

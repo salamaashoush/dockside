@@ -39,7 +39,7 @@ pub fn refresh_cronjobs(cx: &mut App) {
         Ok(Err(e)) => s.cronjobs_state = LoadState::Error(e.to_string()),
         Err(e) => s.cronjobs_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -69,7 +69,7 @@ pub fn get_cronjob_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -102,7 +102,7 @@ pub fn apply_cronjob_yaml(name: String, namespace: String, yaml: String, cx: &mu
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -164,7 +164,7 @@ where
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

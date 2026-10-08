@@ -51,7 +51,7 @@ pub fn switch_kubectl_context(context: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -96,7 +96,7 @@ pub fn reset_colima_kubernetes(cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -144,7 +144,7 @@ pub fn kubernetes_start(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -191,7 +191,7 @@ pub fn kubernetes_stop(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -239,7 +239,7 @@ pub fn kubernetes_reset(name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -281,13 +281,12 @@ pub fn enable_kubernetes(name: String, cx: &mut App) {
             error: format!("Failed to stop '{name_clone}': {e}"),
           });
         });
-      })
-      .ok();
+      });
       return;
     }
 
     // Stage 1: Start with kubernetes
-    cx.update(|cx| advance_stage(cx, task_id)).ok();
+    cx.update(|cx| advance_stage(cx, task_id));
 
     // Brief pause to let Colima release resources
     cx.background_executor()
@@ -316,13 +315,12 @@ pub fn enable_kubernetes(name: String, cx: &mut App) {
             error: format!("Failed to enable K8s on '{name_clone}': {e}"),
           });
         });
-      })
-      .ok();
+      });
       return;
     }
 
     // Stage 2: Verify and refresh
-    cx.update(|cx| advance_stage(cx, task_id)).ok();
+    cx.update(|cx| advance_stage(cx, task_id));
 
     // Refresh machine list
     let name_for_context = name.clone();
@@ -361,8 +359,7 @@ pub fn enable_kubernetes(name: String, cx: &mut App) {
       refresh_namespaces(cx);
       refresh_services(cx);
       refresh_deployments(cx);
-    })
-    .ok();
+    });
   })
   .detach();
 }

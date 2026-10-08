@@ -97,6 +97,13 @@ impl DockerClient {
       .await
       .map_err(|e| anyhow!("Failed to connect to Docker: {e}. {}", self.not_running_hint()))?;
 
+    // bollard pins a recent API version; an older daemon rejects every
+    // request made with it, so step down to what the daemon supports.
+    let docker = docker
+      .negotiate_version()
+      .await
+      .map_err(|e| anyhow!("Failed to negotiate Docker API version: {e}"))?;
+
     self.inner = Some(docker);
     Ok(())
   }

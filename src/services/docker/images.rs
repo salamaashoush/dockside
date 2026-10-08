@@ -27,7 +27,7 @@ pub fn refresh_images(cx: &mut App) {
         state.set_images(images);
         cx.emit(StateChanged::ImagesUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -69,7 +69,7 @@ pub fn delete_image(id: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -176,7 +176,7 @@ pub fn build_image(
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -209,7 +209,7 @@ pub fn scan_all_images(cx: &mut App) {
 
       // Mark this image as in-flight so the detail panel shows the
       // running spinner if the user has it open.
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         state.update(cx, |_, cx| {
           cx.emit(StateChanged::ImageScanStarted {
             image_id: image_id.clone(),
@@ -222,7 +222,7 @@ pub fn scan_all_images(cx: &mut App) {
         .spawn(async move { crate::docker::scan_image(&image_ref) })
         .await;
 
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         let state = docker_state(cx);
         match result {
           Ok(summary) => state.update(cx, |_, cx| {
@@ -249,7 +249,7 @@ pub fn scan_all_images(cx: &mut App) {
       });
     }
 
-    let _ = cx.update(|cx| {
+    cx.update(|cx| {
       complete_task(cx, task_id);
       disp.update(cx, |_, cx| {
         cx.emit(DispatcherEvent::TaskCompleted {
@@ -280,7 +280,7 @@ pub fn scan_image(image_id: String, image_ref: String, cx: &mut App) {
       })
       .await;
 
-    let _ = cx.update(|cx| {
+    cx.update(|cx| {
       let state = docker_state(cx);
       match result {
         Ok(summary) => state.update(cx, |_, cx| {
@@ -335,7 +335,7 @@ pub fn tag_image(source: String, repo: String, tag: String, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -385,7 +385,7 @@ pub fn push_image(image: String, tag: String, username: Option<String>, password
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -434,7 +434,7 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -482,7 +482,7 @@ pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -530,7 +530,7 @@ pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
       } else {
         format!("{}: {}", ev.id, ev.status)
       };
-      let _ = cx.update(|cx| {
+      cx.update(|cx| {
         crate::services::task_manager::set_task_progress(cx, task_id, frac, Some(status));
       });
     }
@@ -561,7 +561,7 @@ pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -589,10 +589,7 @@ pub fn inspect_image(image_id: String, cx: &mut App) {
     let config_cmd = config.cmd;
     let config_workdir = config.working_dir;
     let config_entrypoint = config.entrypoint;
-    let config_exposed_ports: Vec<String> = config
-      .exposed_ports
-      .map(|p| p.keys().cloned().collect())
-      .unwrap_or_default();
+    let config_exposed_ports: Vec<String> = config.exposed_ports.unwrap_or_default();
 
     // Parse environment variables
     let config_env: Vec<(String, String)> = config
@@ -663,7 +660,7 @@ pub fn inspect_image(image_id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

@@ -302,7 +302,7 @@ impl ProcessView {
     let poll_interval = self.poll_interval;
     cx.spawn(async move |this, cx| {
       loop {
-        gpui::Timer::after(poll_interval).await;
+        smol::Timer::after(poll_interval).await;
 
         let should_continue = this
           .update(cx, |this, cx| {

@@ -44,7 +44,7 @@ pub fn refresh_secrets(cx: &mut App) {
           s.secrets_state = LoadState::Error(e.to_string());
         }
       });
-    })
+    });
   })
   .detach();
 }
@@ -73,7 +73,7 @@ pub fn get_secret_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -106,7 +106,7 @@ pub fn apply_secret_yaml(name: String, namespace: String, yaml: String, cx: &mut
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -139,7 +139,7 @@ pub fn create_secret(name: String, namespace: String, entries: Vec<(String, Stri
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -174,7 +174,7 @@ pub fn delete_secret(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -203,7 +203,7 @@ pub fn load_secret_entries(name: String, namespace: String, cx: &mut App) {
           entries,
         });
       });
-    })
+    });
   })
   .detach();
 }

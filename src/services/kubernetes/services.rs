@@ -54,7 +54,7 @@ pub fn refresh_services(cx: &mut App) {
           state.set_services_error(error_msg);
         }
       });
-    })
+    });
   })
   .detach();
 }
@@ -92,7 +92,7 @@ pub fn delete_service(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -123,7 +123,7 @@ pub fn get_service_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -157,7 +157,7 @@ pub fn apply_service_yaml(name: String, namespace: String, yaml: String, cx: &mu
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -191,7 +191,7 @@ pub fn create_service(options: crate::kubernetes::CreateServiceOptions, cx: &mut
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

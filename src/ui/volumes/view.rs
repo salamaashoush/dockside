@@ -1,5 +1,5 @@
 use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{input::InputState, theme::ActiveTheme};
+use gpui_component::{input::EditorState, theme::ActiveTheme};
 
 use crate::docker::VolumeInfo;
 use crate::services;
@@ -16,7 +16,7 @@ pub struct VolumesView {
   // View-specific state (not selection - that's in global DockerState)
   active_tab: usize,
   volume_tab_state: VolumeTabState,
-  file_content_editor: Option<Entity<InputState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   last_synced_file_content: String,
 }
 
@@ -172,9 +172,8 @@ impl VolumesView {
 
     // Create file content editor with detected language
     self.file_content_editor = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor(language)
+      EditorState::new(window, cx)
+        .language(language)
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)
@@ -212,9 +211,8 @@ impl VolumesView {
       // Create file content editor in case symlink points to a file
       let language = detect_language_from_path(&path);
       let file_editor = cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor(language)
+        EditorState::new(window, cx)
+          .language(language)
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

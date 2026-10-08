@@ -6,7 +6,7 @@ use gpui_component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Input, InputState, Textarea, TextareaState},
   theme::ActiveTheme,
   v_flex,
 };
@@ -18,7 +18,21 @@ use crate::ui::components::{form_field, form_section};
 /// remains stateful across re-renders.
 pub struct KvFormEntry {
   pub key: Entity<InputState>,
-  pub value: Entity<InputState>,
+  pub value: KvValue,
+}
+
+pub enum KvValue {
+  Line(Entity<InputState>),
+  Multiline(Entity<TextareaState>),
+}
+
+impl KvValue {
+  fn text(&self, cx: &App) -> String {
+    match self {
+      Self::Line(state) => state.read(cx).text().to_string(),
+      Self::Multiline(state) => state.read(cx).text().to_string(),
+    }
+  }
 }
 
 /// Backing state for a `(name, namespace, entries)` create form.
@@ -60,9 +74,9 @@ impl KvFormState {
   pub fn add_row(&mut self, window: &mut Window, cx: &mut App) {
     let key = cx.new(|cx| InputState::new(window, cx).placeholder("key"));
     let value = if self.value_multiline {
-      cx.new(|cx| InputState::new(window, cx).multi_line(true).placeholder("value"))
+      KvValue::Multiline(cx.new(|cx| TextareaState::new(window, cx).placeholder("value")))
     } else {
-      cx.new(|cx| InputState::new(window, cx).placeholder("value"))
+      KvValue::Line(cx.new(|cx| InputState::new(window, cx).placeholder("value")))
     };
     self.entries.push(KvFormEntry { key, value });
   }
@@ -92,7 +106,7 @@ impl KvFormState {
         if k.trim().is_empty() {
           return None;
         }
-        let v = e.value.read(cx).text().to_string();
+        let v = e.value.text(cx);
         Some((k, v))
       })
       .collect()
@@ -162,7 +176,10 @@ where
             .flex_shrink_0()
             .child(Input::new(&entry.key).w_full().small()),
         )
-        .child(div().flex_1().child(Input::new(&entry.value).w_full().small()))
+        .child(div().flex_1().child(match &entry.value {
+          KvValue::Line(state) => Input::new(state).w_full().small().into_any_element(),
+          KvValue::Multiline(state) => Textarea::new(state).w_full().small().into_any_element(),
+        }))
         .child(
           div().w(px(28.)).flex_shrink_0().child(
             Button::new(SharedString::from(format!("kv-remove-{idx}")))

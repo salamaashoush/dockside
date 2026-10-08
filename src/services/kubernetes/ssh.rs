@@ -206,7 +206,7 @@ pub fn provision_node(target: HostEntry, control_plane: HostEntry, role: String,
 
   cx.spawn(async move |cx| {
     let result = work.await.unwrap_or_else(|e| Err(format!("{e}")));
-    let _ = cx.update(|cx| match result {
+    cx.update(|cx| match result {
       Ok(()) => {
         complete_task(cx, task_id);
         dispatcher(cx).update(cx, |_, cx| {

@@ -27,7 +27,7 @@ impl AssetSource for Assets {
     }
 
     // Fall back to gpui-component assets
-    gpui_component_assets::Assets
+    gpui_kit_assets::Assets
       .load(path)
       .map_err(|_| anyhow!("could not find asset at path \"{path}\""))
   }
@@ -38,7 +38,7 @@ impl AssetSource for Assets {
       .filter_map(|p| p.starts_with(path).then(|| p.into()))
       .collect();
 
-    if let Ok(component_assets) = gpui_component_assets::Assets.list(path) {
+    if let Ok(component_assets) = gpui_kit_assets::Assets.list(path) {
       for asset in component_assets {
         if !result.contains(&asset) {
           result.push(asset);

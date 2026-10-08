@@ -10,7 +10,7 @@ use gpui_component::{
   Disableable, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState, Input, InputState},
   label::Label,
   scroll::ScrollableElement,
   switch::Switch,
@@ -68,7 +68,7 @@ pub struct HostDialog {
   initialized: bool,
 
   // Daemon.json editor
-  daemon_json_editor: Option<Entity<InputState>>,
+  daemon_json_editor: Option<Entity<EditorState>>,
   daemon_json_content: String,
   daemon_json_loading: bool,
   daemon_json_error: Option<String>,
@@ -105,9 +105,8 @@ impl HostDialog {
     // Create the editor with initial content
     let content_for_editor = initial_content.clone();
     let daemon_json_editor = cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("json")
+      EditorState::new(window, cx)
+        .language("json")
         .line_number(true)
         .default_value(content_for_editor)
     });
@@ -476,7 +475,7 @@ impl HostDialog {
     let editor_view = if let Some(ref editor) = self.daemon_json_editor {
       div()
         .h(px(350.))
-        .child(Input::new(editor).w_full().h_full())
+        .child(Editor::new(editor).w_full().h_full())
         .into_any_element()
     } else {
       div()

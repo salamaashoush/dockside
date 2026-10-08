@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bollard::Docker;
+use bollard::models::{EventMessage, EventMessageTypeEnum};
 use bollard::query_parameters::EventsOptions;
-use bollard::secret::{EventMessage, EventMessageTypeEnum};
 use futures::StreamExt;
 use tokio::sync::RwLock;
 

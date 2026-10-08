@@ -37,7 +37,7 @@ pub fn refresh_daemonsets(cx: &mut App) {
         Ok(Err(e)) => s.daemonsets_state = LoadState::Error(e.to_string()),
         Err(e) => s.daemonsets_state = LoadState::Error(e.to_string()),
       });
-    })
+    });
   })
   .detach();
 }
@@ -70,7 +70,7 @@ pub fn delete_daemonset(name: String, namespace: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -104,7 +104,7 @@ pub fn get_daemonset_yaml(name: String, namespace: String, cx: &mut App) {
           yaml,
         });
       });
-    })
+    });
   })
   .detach();
 }
@@ -137,7 +137,7 @@ pub fn apply_daemonset_yaml(name: String, namespace: String, yaml: String, cx: &
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

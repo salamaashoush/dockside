@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use super::DockerClient;
@@ -19,7 +20,6 @@ pub struct ImageInfo {
   pub repo_digests: Vec<String>,
   pub created: Option<DateTime<Utc>>,
   pub size: i64,
-  pub virtual_size: Option<i64>,
   pub labels: HashMap<String, String>,
   pub architecture: Option<String>,
   pub os: Option<String>,
@@ -58,13 +58,26 @@ pub struct PullProgressEvent {
 
 fn format_push_event(info: &bollard::models::PushImageInfo) -> String {
   let status = info.status.clone().unwrap_or_default();
-  let progress = info.progress.clone().unwrap_or_default();
   let mut out = status;
-  if !progress.is_empty() {
+  if let Some(detail) = &info.progress_detail
+    && let (Some(current), Some(total)) = (detail.current, detail.total)
+    && total > 0
+  {
     if !out.is_empty() {
       out.push(' ');
     }
-    out.push_str(&progress);
+    let _ = write!(
+      out,
+      "{} / {}",
+      bytesize::ByteSize::b(current.unsigned_abs()),
+      bytesize::ByteSize::b(total.unsigned_abs())
+    );
+  }
+  if let Some(err) = info.error_detail.as_ref().and_then(|e| e.message.as_deref()) {
+    if !out.is_empty() {
+      out.push_str(": ");
+    }
+    out.push_str(err);
   }
   out
 }
@@ -141,7 +154,6 @@ impl DockerClient {
         repo_digests: image.repo_digests,
         created,
         size: image.size,
-        virtual_size: image.virtual_size,
         labels: image.labels,
         architecture: None,
         os: None,
@@ -155,7 +167,15 @@ impl DockerClient {
   pub async fn remove_image(&self, id: &str, force: bool) -> Result<()> {
     let docker = self.client()?;
     docker
-      .remove_image(id, Some(RemoveImageOptions { force, noprune: false }), None)
+      .remove_image(
+        id,
+        Some(RemoveImageOptions {
+          force,
+          noprune: false,
+          ..Default::default()
+        }),
+        None,
+      )
       .await?;
     Ok(())
   }
@@ -176,7 +196,6 @@ impl DockerClient {
       repo_digests: inspect.repo_digests.unwrap_or_default(),
       created,
       size: inspect.size.unwrap_or(0),
-      virtual_size: inspect.virtual_size,
       labels: inspect.config.and_then(|c| c.labels).unwrap_or_default(),
       architecture: inspect.architecture,
       os: inspect.os,
@@ -297,7 +316,7 @@ impl DockerClient {
         Ok(info) => {
           let stream_text = info.stream.unwrap_or_default();
           let status = info.status.unwrap_or_default();
-          let error = info.error.unwrap_or_default();
+          let error = info.error_detail.and_then(|e| e.message).unwrap_or_default();
           on_progress(BuildProgressEvent {
             stream: stream_text,
             status,
@@ -488,7 +507,6 @@ mod tests {
       repo_digests: vec![],
       created: None,
       size: 0,
-      virtual_size: None,
       labels: HashMap::new(),
       architecture: None,
       os: None,
@@ -519,7 +537,6 @@ mod tests {
       repo_digests: vec![],
       created: None,
       size: 0,
-      virtual_size: None,
       labels: HashMap::new(),
       architecture: None,
       os: None,
@@ -542,7 +559,6 @@ mod tests {
       repo_digests: vec![],
       created: None,
       size: 1024 * 1024 * 150, // 150 MiB
-      virtual_size: None,
       labels: HashMap::new(),
       architecture: None,
       os: None,
@@ -570,7 +586,6 @@ mod tests {
       repo_digests: vec!["alpine@sha256:abc...".to_string()],
       created: None,
       size: 5 * 1024 * 1024, // 5 MiB
-      virtual_size: Some(10 * 1024 * 1024),
       labels: HashMap::from([("maintainer".to_string(), "test@example.com".to_string())]),
       architecture: Some("amd64".to_string()),
       os: Some("linux".to_string()),

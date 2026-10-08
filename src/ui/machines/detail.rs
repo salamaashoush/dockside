@@ -3,7 +3,7 @@ use gpui_component::{
   Icon, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
   theme::ActiveTheme,
@@ -75,8 +75,8 @@ pub struct MachineDetail {
   machine_state: Option<MachineTabState>,
   terminal_view: Option<Entity<TerminalView>>,
   process_view: Option<Entity<ProcessView>>,
-  logs_editor: Option<Entity<InputState>>,
-  file_content_editor: Option<Entity<InputState>>,
+  logs_editor: Option<Entity<EditorState>>,
+  file_content_editor: Option<Entity<EditorState>>,
   on_tab_change: Option<TabChangeCallback>,
   on_navigate_path: Option<FileNavigateCallback>,
   on_refresh_logs: Option<RefreshCallback>,
@@ -135,12 +135,12 @@ impl MachineDetail {
     self
   }
 
-  pub fn logs_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn logs_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.logs_editor = editor;
     self
   }
 
-  pub fn file_content_editor(mut self, editor: Option<Entity<InputState>>) -> Self {
+  pub fn file_content_editor(mut self, editor: Option<Entity<EditorState>>) -> Self {
     self.file_content_editor = editor;
     self
   }
@@ -1180,7 +1180,7 @@ impl MachineDetail {
           div()
             .flex_1()
             .min_h_0()
-            .child(Input::new(editor).size_full().appearance(false)),
+            .child(Editor::new(editor).size_full().appearance(false)),
         );
     }
 

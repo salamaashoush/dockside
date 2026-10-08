@@ -1,11 +1,13 @@
 use std::time::Duration;
 
-use gpui::{App, Context, Entity, Render, Styled, Timer, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   theme::ActiveTheme,
 };
+use smol::Timer;
 
 use super::detail::DeploymentDetail;
 use super::list::{DeploymentList, DeploymentListEvent};
@@ -143,7 +145,7 @@ impl DeploymentsView {
     cx.spawn(async move |_this, cx| {
       loop {
         Timer::after(Duration::from_secs(refresh_interval)).await;
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
           services::refresh_machines(cx);
           services::refresh_deployments(cx);
         });
@@ -180,7 +182,7 @@ impl DeploymentsView {
         .title("Scale Deployment")
         .min_w(px(350.))
         .child(dialog_entity.clone())
-        .footer(move |_dialog_state, _, _window, _cx| {
+        .footer(DialogFooter::new().children({
           let dialog_for_scale = dialog_clone.clone();
 
           vec![
@@ -199,7 +201,7 @@ impl DeploymentsView {
               })
               .into_any_element(),
           ]
-        })
+        }))
     });
   }
 }

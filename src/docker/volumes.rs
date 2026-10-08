@@ -314,7 +314,7 @@ impl DockerClient {
     let docker = self.client()?;
     let labels_map: HashMap<String, String> = labels.into_iter().collect();
 
-    let config = bollard::models::VolumeCreateOptions {
+    let config = bollard::models::VolumeCreateRequest {
       name: Some(name.to_string()),
       driver: Some(driver.to_string()),
       labels: Some(labels_map),

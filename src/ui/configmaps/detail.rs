@@ -5,7 +5,7 @@ use gpui_component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  input::{Input, InputState},
+  input::{Editor, EditorState, Textarea, TextareaState},
   menu::{DropdownMenu, PopupMenuItem},
   scroll::ScrollableElement,
   tab::{Tab, TabBar},
@@ -23,12 +23,12 @@ pub struct ConfigMapDetail {
   item: Option<ConfigMapInfo>,
   active_tab: ConfigMapDetailTab,
   yaml_content: String,
-  yaml_editor: Option<Entity<InputState>>,
+  yaml_editor: Option<Entity<EditorState>>,
   last_synced_yaml: String,
   /// Original entry contents loaded from cluster.
   entries: Vec<(String, String)>,
   /// Per-key editor states for the Data tab.
-  entry_editors: HashMap<String, Entity<InputState>>,
+  entry_editors: HashMap<String, Entity<TextareaState>>,
   events_loaded: bool,
 }
 
@@ -239,7 +239,7 @@ impl ConfigMapDetail {
       } else {
         let value = v.clone();
         let editor = cx.new(|cx| {
-          let mut state = InputState::new(window, cx).multi_line(true).soft_wrap(true);
+          let mut state = TextareaState::new(window, cx).soft_wrap(true);
           state.set_value(value, window, cx);
           state
         });
@@ -343,7 +343,7 @@ impl ConfigMapDetail {
               ),
           )
           .child(div().w_full().when_some(editor_opt, |el, editor| {
-            el.child(Input::new(&editor).w_full().appearance(true))
+            el.child(Textarea::new(&editor).w_full().appearance(true))
           })),
       );
     }
@@ -423,7 +423,7 @@ impl ConfigMapDetail {
         div()
           .flex_1()
           .min_h_0()
-          .child(Input::new(editor).size_full().appearance(false)),
+          .child(Editor::new(editor).size_full().appearance(false)),
       );
     }
 
@@ -565,9 +565,8 @@ impl Render for ConfigMapDetail {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     if self.yaml_editor.is_none() && self.item.is_some() {
       self.yaml_editor = Some(cx.new(|cx| {
-        InputState::new(window, cx)
-          .multi_line(true)
-          .code_editor("yaml")
+        EditorState::new(window, cx)
+          .language("yaml")
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

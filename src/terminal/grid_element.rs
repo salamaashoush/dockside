@@ -18,8 +18,8 @@ use std::panic;
 
 use gpui::{
   App, Bounds, Element, ElementId, Font, FontFeatures, FontStyle, FontWeight, GlobalElementId, Hsla,
-  InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, Style, TextRun, Window, fill, hsla,
-  point, px, relative, size,
+  InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, Style, TextAlign, TextRun, Window,
+  fill, hsla, point, px, relative, size,
 };
 
 use super::TerminalContent;
@@ -435,7 +435,7 @@ impl Element for TerminalGrid {
         window
           .text_system()
           .shape_line(tr.text.clone(), self.font_size, std::slice::from_ref(&tr.run), None);
-      let _ = shaped.paint(tr.origin, layout.line_height, window, cx);
+      let _ = shaped.paint(tr.origin, layout.line_height, TextAlign::Left, None, window, cx);
     }
 
     // 4. Search match overlay — painted under selection so a match the

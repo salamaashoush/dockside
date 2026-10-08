@@ -115,7 +115,7 @@ pub fn compose_up(project_name: String, working_dir: Option<String>, config_file
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -161,7 +161,7 @@ pub fn compose_down(project_name: String, working_dir: Option<String>, config_fi
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -279,7 +279,7 @@ pub fn compose_watch(
           });
         });
       }
-    })
+    });
   })
   .detach();
 
@@ -340,7 +340,7 @@ pub fn compose_restart(project_name: String, working_dir: Option<String>, config
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

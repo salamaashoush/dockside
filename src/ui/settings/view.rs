@@ -2,8 +2,9 @@ use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::
 use gpui_component::{
   Disableable, Icon, IconName, IndexPath, Sizable, WindowExt,
   button::{Button, ButtonVariants},
+  dialog::DialogFooter,
   h_flex,
-  input::{Input, InputEvent, InputState},
+  input::{Editor, EditorState, Input, InputEvent, InputState},
   scroll::ScrollableElement,
   select::{Select, SelectItem, SelectState},
   switch::Switch,
@@ -23,7 +24,7 @@ use crate::ui::components::{form_field, form_section};
 // Select item wrappers
 // ============================================================================
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ThemeOption {
   theme: ThemeName,
   label: SharedString,
@@ -49,7 +50,7 @@ impl SelectItem for ThemeOption {
   }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct EditorOption {
   editor: ExternalEditor,
   label: SharedString,
@@ -75,7 +76,7 @@ impl SelectItem for EditorOption {
   }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct CursorStyleOption {
   style: TerminalCursorStyle,
   label: SharedString,
@@ -1443,9 +1444,8 @@ impl SettingsView {
   fn open_template_editor(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
     let template_content = ColimaClient::read_template().unwrap_or_default();
     let template_input = cx.new(|cx| {
-      InputState::new(window, cx)
-        .multi_line(true)
-        .code_editor("yaml")
+      EditorState::new(window, cx)
+        .language("yaml")
         .line_number(true)
         .default_value(template_content)
     });
@@ -1465,9 +1465,9 @@ impl SettingsView {
                 .text_color(colors.muted_foreground)
                 .child("Used as the default config when creating new Colima VMs."),
             )
-            .child(div().h(px(400.)).child(Input::new(&template_input).w_full().h_full())),
+            .child(div().h(px(400.)).child(Editor::new(&template_input).w_full().h_full())),
         )
-        .footer(move |_, _, _, _| {
+        .footer(DialogFooter::new().children({
           let template_for_save = template_clone.clone();
           vec![
             Button::new("cancel-template")
@@ -1487,7 +1487,7 @@ impl SettingsView {
                 window.close_dialog(cx);
               }),
           ]
-        })
+        }))
     });
   }
 
@@ -1552,7 +1552,7 @@ impl SettingsView {
               )
             }),
         )
-        .footer(move |_, _, _, _| {
+        .footer(DialogFooter::new().children({
           let cmd = cmd_for_button.clone();
           let mut buttons = vec![
             Button::new("close-dialog")
@@ -1574,7 +1574,7 @@ impl SettingsView {
             );
           }
           buttons
-        })
+        }))
     });
   }
 }

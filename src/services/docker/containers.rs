@@ -84,7 +84,7 @@ pub fn start_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -130,7 +130,7 @@ pub fn stop_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -176,7 +176,7 @@ pub fn restart_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -222,7 +222,7 @@ pub fn delete_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -268,7 +268,7 @@ pub fn pause_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -314,7 +314,7 @@ pub fn unpause_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -360,7 +360,7 @@ pub fn kill_container(id: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -406,7 +406,7 @@ pub fn rename_container(id: String, new_name: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -461,7 +461,7 @@ pub fn commit_container(
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -505,7 +505,7 @@ pub fn cp_to_container(id: String, src_path: std::path::PathBuf, dest_path: Stri
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -549,7 +549,7 @@ pub fn cp_from_container(id: String, src_path: String, dest_dir: std::path::Path
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -594,7 +594,7 @@ pub fn export_container(id: String, output_path: String, cx: &mut App) {
           });
         });
       }
-    })
+    });
   })
   .detach();
 }
@@ -652,7 +652,7 @@ pub fn refresh_containers(cx: &mut App) {
         state.set_containers(containers);
         cx.emit(StateChanged::ContainersUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -755,7 +755,7 @@ pub fn create_container(options: crate::ui::containers::CreateContainerOptions, 
           });
         });
       }
-    })
+    });
   })
   .detach();
 }

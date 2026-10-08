@@ -54,7 +54,7 @@ pub fn refresh_kube_contexts(cx: &mut App) {
         s.set_kube_contexts(contexts);
         cx.emit(StateChanged::KubeContextsUpdated);
       });
-    })
+    });
   })
   .detach();
 }
@@ -132,7 +132,7 @@ pub fn add_cluster(spec: NewCluster, cx: &mut App) {
         refresh_kube_contexts(cx);
       }
       Err(e) => toast_err(cx, format!("Failed to add cluster: {e}")),
-    })
+    });
   })
   .detach();
 }
@@ -149,7 +149,7 @@ pub fn import_kubeconfig_file(path: PathBuf, cx: &mut App) {
         refresh_kube_contexts(cx);
       }
       Err(e) => toast_err(cx, format!("Import failed: {e}")),
-    })
+    });
   })
   .detach();
 }
@@ -176,7 +176,7 @@ pub fn remove_kube_context(name: String, cx: &mut App) {
         refresh_kube_contexts(cx);
       }
       Err(e) => toast_err(cx, format!("Failed to remove context: {e}")),
-    })
+    });
   })
   .detach();
 }
@@ -207,7 +207,7 @@ pub fn edit_kube_context(old_name: String, new_name: String, namespace: Option<S
         refresh_kube_contexts(cx);
       }
       Err(e) => toast_err(cx, format!("Failed to edit context: {e}")),
-    })
+    });
   })
   .detach();
 }
@@ -222,7 +222,7 @@ pub fn set_current_kube_context(name: String, cx: &mut App) {
     cx.update(|cx| match result {
       Ok(()) => set_kube_context(name.clone(), cx),
       Err(e) => toast_err(cx, format!("Failed to set current context: {e}")),
-    })
+    });
   })
   .detach();
 }
@@ -239,7 +239,7 @@ pub fn test_kube_connection(name: String, cx: &mut App) {
     cx.update(|cx| match result {
       Ok(v) => toast_ok(cx, format!("'{label}' reachable — server {v}")),
       Err(e) => toast_err(cx, format!("'{label}' unreachable: {e}")),
-    })
+    });
   })
   .detach();
 }
