@@ -74,6 +74,7 @@ pub struct ContainerTabState {
   pub container_extras: Option<crate::docker::ContainerExtras>,
   /// Latest container stats sample (None if not yet loaded / unavailable).
   pub stats_latest: Option<crate::docker::ContainerStats>,
+  pub stats_rate: Option<crate::docker::StatsRate>,
   /// Rolling history (last 60 samples) for sparkline charts.
   pub stats_cpu: Vec<f64>,
   pub stats_mem_pct: Vec<f64>,
@@ -100,6 +101,7 @@ impl Default for ContainerTabState {
       file_content_error: None,
       container_extras: None,
       stats_latest: None,
+      stats_rate: None,
       stats_cpu: Vec::with_capacity(60),
       stats_mem_pct: Vec::with_capacity(60),
       stats_net: Vec::with_capacity(60),
@@ -606,7 +608,7 @@ impl ContainerDetail {
         .child(div().text_sm().text_color(colors.muted_foreground).child("No stats."));
     };
 
-    let cpu = state.stats_latest.as_ref().map_or(0.0, |s| s.cpu_percent);
+    let rate = state.stats_rate;
     let mem_pct = state.stats_latest.as_ref().map_or(0.0, |s| s.memory_percent);
     let mem_usage = state.stats_latest.as_ref().map_or(0, |s| s.memory_usage);
     let mem_limit = state.stats_latest.as_ref().map_or(0, |s| s.memory_limit);
@@ -666,7 +668,7 @@ impl ContainerDetail {
         "CPU",
         "stats-cpu",
         "%",
-        format!("{cpu:.1}%"),
+        rate.map_or_else(|| "—".to_string(), |r| format!("{:.1}%", r.cpu_percent)),
         String::new(),
         &state.stats_cpu,
         cpu_color,
@@ -687,18 +689,21 @@ impl ContainerDetail {
       .child(card(
         "Network",
         "stats-net",
-        "B",
-        format!("rx {} / tx {}", format_bytes(net_rx), format_bytes(net_tx)),
-        String::new(),
+        "B/s",
+        rate.map_or_else(
+          || "—".to_string(),
+          |r| crate::docker::format_rate(r.network_bytes_per_sec),
+        ),
+        format!("{} received · {} sent", format_bytes(net_rx), format_bytes(net_tx)),
         &state.stats_net,
         net_color,
       ))
       .child(card(
         "Disk I/O",
         "stats-disk",
-        "B",
-        format!("r {} / w {}", format_bytes(blk_r), format_bytes(blk_w)),
-        String::new(),
+        "B/s",
+        rate.map_or_else(|| "—".to_string(), |r| crate::docker::format_rate(r.disk_bytes_per_sec)),
+        format!("{} read · {} written", format_bytes(blk_r), format_bytes(blk_w)),
         &state.stats_disk,
         disk_color,
       ));

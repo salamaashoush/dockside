@@ -880,6 +880,7 @@ impl ContainersView {
 
   fn start_stats_poll(&mut self, container_id: String, cx: &mut Context<'_, Self>) {
     self.stats_task = None;
+    let mut sampler = crate::docker::StatsSampler::default();
     let interval = settings_state(cx).read(cx).settings.stats_refresh_interval.max(1);
     let task = cx.spawn(async move |this, cx| {
       loop {
@@ -902,18 +903,14 @@ impl ContainersView {
         let still_alive = this
           .update(cx, |this, cx| {
             if let Some(s) = stats {
-              this.container_tab_state.stats_cpu.push(s.cpu_percent);
+              let rate = sampler.sample(&s);
               this.container_tab_state.stats_mem_pct.push(s.memory_percent);
-              #[allow(clippy::cast_precision_loss)]
-              this
-                .container_tab_state
-                .stats_net
-                .push((s.network_rx + s.network_tx) as f64);
-              #[allow(clippy::cast_precision_loss)]
-              this
-                .container_tab_state
-                .stats_disk
-                .push((s.block_read + s.block_write) as f64);
+              if let Some(r) = rate {
+                this.container_tab_state.stats_cpu.push(r.cpu_percent);
+                this.container_tab_state.stats_net.push(r.network_bytes_per_sec);
+                this.container_tab_state.stats_disk.push(r.disk_bytes_per_sec);
+              }
+              this.container_tab_state.stats_rate = rate;
               for v in [
                 &mut this.container_tab_state.stats_cpu,
                 &mut this.container_tab_state.stats_mem_pct,

@@ -1,17 +1,18 @@
 // Allow precision loss for display formatting of resource statistics
 #![allow(clippy::cast_precision_loss)]
 
-use gpui::{Context, Entity, Hsla, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{Icon, h_flex, label::Label, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
+use gpui::{AnyElement, Context, Entity, Hsla, Render, Styled, Window, div, prelude::*, px};
+use gpui_component::{Icon, h_flex, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
 use smol::Timer;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use crate::assets::AppIcon;
-use crate::docker::{AggregateStats, ContainerStats};
+use crate::docker::{AggregateStats, ContainerStats, StatsRate, StatsSampler, format_bytes, format_rate};
 use crate::kubernetes::PodPhase;
 use crate::services;
-use crate::state::{DockerState, docker_state, settings_state};
+use crate::state::{CurrentView, DockerState, docker_state, settings_state};
+use crate::ui::components::{PAGE_INSET, PageHeader, empty_state, render_loading};
 
 const PER_ROW_SAMPLES: usize = 60;
 
@@ -30,6 +31,8 @@ pub struct ActivityMonitorView {
   /// `PER_ROW_SAMPLES` so the inline row sparkline matches the bottom
   /// summary cards.
   cpu_history_per: HashMap<String, VecDeque<f64>>,
+  sampler: StatsSampler,
+  rates: HashMap<String, StatsRate>,
   k8s_expanded: bool,
   machines_expanded: bool,
 }
@@ -51,6 +54,12 @@ impl ActivityMonitorView {
           ContainersUpdated, KubeContextSwitched, MachinesUpdated, NodeMetricsUpdated, NodesUpdated, PodMetricsUpdated,
           PodsUpdated,
         };
+        if matches!(event, crate::state::StateChanged::ViewChanged)
+          && _state.read(cx).current_view == CurrentView::ActivityMonitor
+        {
+          Self::refresh_stats(cx);
+          Self::refresh_runtime(cx);
+        }
         if matches!(
           event,
           ContainersUpdated
@@ -73,10 +82,18 @@ impl ActivityMonitorView {
         // Wait for configured refresh interval
         Timer::after(Duration::from_secs(refresh_interval)).await;
 
-        let _ = this.update(cx, |_this, cx| {
-          Self::refresh_stats(cx);
-          Self::refresh_runtime(cx);
-        });
+        // Off-screen this view stays idle; opening it refreshes at once.
+        let Ok(visible) = this.update(cx, |this, cx| {
+          this.docker_state.read(cx).current_view == CurrentView::ActivityMonitor
+        }) else {
+          break;
+        };
+        if visible {
+          let _ = this.update(cx, |_this, cx| {
+            Self::refresh_stats(cx);
+            Self::refresh_runtime(cx);
+          });
+        }
       }
     })
     .detach();
@@ -92,12 +109,16 @@ impl ActivityMonitorView {
       network_history: Vec::with_capacity(60),
       disk_history: Vec::with_capacity(60),
       cpu_history_per: HashMap::new(),
+      sampler: StatsSampler::default(),
+      rates: HashMap::new(),
       k8s_expanded: true,
       machines_expanded: true,
     };
 
-    Self::refresh_stats(cx);
-    Self::refresh_runtime(cx);
+    if view.docker_state.read(cx).current_view == CurrentView::ActivityMonitor {
+      Self::refresh_stats(cx);
+      Self::refresh_runtime(cx);
+    }
     view
   }
 
@@ -138,44 +159,53 @@ impl ActivityMonitorView {
       let _ = this.update(cx, |this, cx| {
         this.is_loading = false;
         if let Some(stats) = stats {
-          // Update history
-          this.cpu_history.push(stats.total_cpu_percent);
-          this.memory_history.push(stats.total_memory);
           this
-            .network_history
-            .push(stats.total_network_rx + stats.total_network_tx);
-          this.disk_history.push(stats.total_block_read + stats.total_block_write);
+            .sampler
+            .retain(|id| stats.container_stats.iter().any(|s| s.id == id));
+          this.rates = stats
+            .container_stats
+            .iter()
+            .filter_map(|s| this.sampler.sample(s).map(|r| (s.id.clone(), r)))
+            .collect();
+          let total = this.total_rate();
 
-          // Keep only last 60 samples
+          if !this.rates.is_empty() {
+            this.cpu_history.push(total.cpu_percent);
+            this.memory_history.push(stats.total_memory);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+              this.network_history.push(total.network_bytes_per_sec as u64);
+              this.disk_history.push(total.disk_bytes_per_sec as u64);
+            }
+          }
+          for history in [
+            &mut this.memory_history,
+            &mut this.network_history,
+            &mut this.disk_history,
+          ] {
+            if history.len() > 60 {
+              history.remove(0);
+            }
+          }
           if this.cpu_history.len() > 60 {
             this.cpu_history.remove(0);
-          }
-          if this.memory_history.len() > 60 {
-            this.memory_history.remove(0);
-          }
-          if this.network_history.len() > 60 {
-            this.network_history.remove(0);
-          }
-          if this.disk_history.len() > 60 {
-            this.disk_history.remove(0);
           }
 
           // Per-container CPU history: append the latest sample for
           // every container reporting stats this tick, then drop any
           // entries no longer present so containers that disappear
           // don't keep stale ring buffers around forever.
-          let mut alive: std::collections::HashSet<&str> = std::collections::HashSet::new();
-          for s in &stats.container_stats {
-            alive.insert(s.id.as_str());
+          for (id, rate) in &this.rates {
             let entry = this
               .cpu_history_per
-              .entry(s.id.clone())
+              .entry(id.clone())
               .or_insert_with(|| VecDeque::with_capacity(PER_ROW_SAMPLES));
-            entry.push_back(s.cpu_percent);
+            entry.push_back(rate.cpu_percent);
             while entry.len() > PER_ROW_SAMPLES {
               entry.pop_front();
             }
           }
+          let alive: std::collections::HashSet<&str> = stats.container_stats.iter().map(|s| s.id.as_str()).collect();
           this.cpu_history_per.retain(|id, _| alive.contains(id.as_str()));
 
           this.stats = stats;
@@ -186,277 +216,196 @@ impl ActivityMonitorView {
     .detach();
   }
 
+  fn total_rate(&self) -> StatsRate {
+    self.rates.values().fold(StatsRate::default(), |acc, r| StatsRate {
+      cpu_percent: acc.cpu_percent + r.cpu_percent,
+      network_bytes_per_sec: acc.network_bytes_per_sec + r.network_bytes_per_sec,
+      disk_bytes_per_sec: acc.disk_bytes_per_sec + r.disk_bytes_per_sec,
+    })
+  }
+
+  /// Fixed metric columns shared by the group header, the column titles
+  /// and every row so the numbers line up.
+  fn metric_cells(cpu: AnyElement, spark: AnyElement, mem: AnyElement, net: AnyElement, disk: AnyElement) -> gpui::Div {
+    let cell = |w: f32, el: AnyElement| div().w(px(w)).flex_shrink_0().flex().justify_end().child(el);
+    h_flex()
+      .flex_shrink_0()
+      .gap(px(12.))
+      .items_center()
+      .child(cell(64., cpu))
+      .child(cell(48., spark))
+      .child(cell(96., mem))
+      .child(cell(96., net))
+      .child(cell(96., disk))
+  }
+
   fn render_container_group(&self, cx: &Context<'_, Self>) -> impl IntoElement {
     let colors = &cx.theme().colors;
     let expanded = self.expanded;
-
-    // Calculate totals for the group
-    let total_cpu: f64 = self.stats.container_stats.iter().map(|s| s.cpu_percent).sum();
+    let total = self.total_rate();
     let total_memory: u64 = self.stats.container_stats.iter().map(|s| s.memory_usage).sum();
-    let total_network: u64 = self
-      .stats
-      .container_stats
-      .iter()
-      .map(|s| s.network_rx + s.network_tx)
-      .sum();
-    let total_disk: u64 = self
-      .stats
-      .container_stats
-      .iter()
-      .map(|s| s.block_read + s.block_write)
-      .sum();
+    let have_rates = !self.rates.is_empty();
+    let dash = || "—".to_string();
 
-    // Running / paused / exited counts, inlined on the group header
-    // (the same place the Kubernetes group carries its summary).
-    let (mut running, mut paused, mut exited) = (0_usize, 0_usize, 0_usize);
-    for c in &self.docker_state.read(cx).containers {
-      if c.state.is_running() {
-        running += 1;
-      } else if c.state.is_paused() {
-        paused += 1;
-      } else if matches!(
-        c.state,
-        crate::docker::ContainerState::Exited
-          | crate::docker::ContainerState::Dead
-          | crate::docker::ContainerState::Removing
-      ) {
-        exited += 1;
-      }
-    }
+    let strong = |text: String| {
+      div()
+        .text_sm()
+        .text_color(colors.foreground)
+        .child(text)
+        .into_any_element()
+    };
+    let title = |text: &'static str| {
+      div()
+        .text_xs()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(colors.muted_foreground)
+        .child(text)
+        .into_any_element()
+    };
 
-    v_flex()
-            .w_full()
-            // Group header
-            .child(
-                h_flex()
-                    .id("containers-group")
-                    .w_full()
-                    .h(px(36.))
-                    .px(px(16.))
-                    .items_center()
-                    .cursor_pointer()
-                    .hover(|el| el.bg(colors.list_hover))
-                    .on_click(cx.listener(|this, _ev, _window, cx| {
-                        this.expanded = !this.expanded;
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                Icon::new(if expanded { AppIcon::ChevronDown } else { AppIcon::ChevronRight })
-                                    .size(px(14.))
-                                    .text_color(colors.muted_foreground),
-                            )
-                            .child(
-                                Icon::new(AppIcon::Container)
-                                    .size(px(16.))
-                                    .text_color(colors.foreground),
-                            )
-                            .child(
-                                div()
-                                    .w(px(260.))
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(colors.foreground)
-                                    .child("Containers"),
-                            )
-                            .child(
-                                div()
-                                    .w(px(100.))
-                                    .text_sm()
-                                    .text_color(colors.foreground)
-                                    .text_right()
-                                    .child(format!("{total_cpu:.1}")),
-                            )
-                            .child(
-                                div()
-                                    .w(px(100.))
-                                    .text_sm()
-                                    .text_color(colors.foreground)
-                                    .text_right()
-                                    .child(format_bytes(total_memory)),
-                            )
-                            .child(
-                                div()
-                                    .w(px(100.))
-                                    .text_sm()
-                                    .text_color(colors.foreground)
-                                    .text_right()
-                                    .child(format!("{}/s", format_bytes(total_network))),
-                            )
-                            .child(
-                                div()
-                                    .w(px(100.))
-                                    .text_sm()
-                                    .text_color(colors.foreground)
-                                    .text_right()
-                                    .child(format!("{}/s", format_bytes(total_disk))),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .pl(px(24.))
-                            .gap(px(16.))
-                            .items_center()
-                            .child(Self::count_seg("running", running, colors.success, cx))
-                            .child(Self::count_seg("paused", paused, colors.warning, cx))
-                            .child(Self::count_seg("exited", exited, colors.muted_foreground, cx)),
-                    ),
-            )
-            // Container rows (when expanded)
-            .when(expanded, |el| {
-                el.child(
-                    h_flex()
-                        .w_full()
-                        .h(px(28.))
-                        .px(px(16.))
-                        .pl(px(56.))
-                        .items_center()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .w(px(268.))
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(colors.muted_foreground)
-                                        .child("Name"),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(60.))
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(colors.muted_foreground)
-                                        .text_right()
-                                        .child("CPU %"),
-                                )
-                                .child(div().w(px(40.)).ml(px(4.)))
-                                .child(
-                                    div()
-                                        .w(px(100.))
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(colors.muted_foreground)
-                                        .text_right()
-                                        .child("Memory"),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(100.))
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(colors.muted_foreground)
-                                        .text_right()
-                                        .child("Network"),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(100.))
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(colors.muted_foreground)
-                                        .text_right()
-                                        .child("Disk"),
-                                ),
-                        ),
-                )
-                .children(
-                    self.stats
-                        .container_stats
-                        .iter()
-                        .map(|stats| {
-                            let series: Vec<f64> = self
-                                .cpu_history_per
-                                .get(&stats.id)
-                                .map(|q| q.iter().copied().collect::<Vec<_>>())
-                                .unwrap_or_default();
-                            Self::render_container_row(stats, series, cx)
-                        }),
-                )
-            })
+    let header = h_flex()
+      .id("containers-group")
+      .w_full()
+      .h(px(36.))
+      .px(px(PAGE_INSET))
+      .gap(px(8.))
+      .items_center()
+      .cursor_pointer()
+      .hover(|el| el.bg(colors.list_hover))
+      .on_click(cx.listener(|this, _ev, _window, cx| {
+        this.expanded = !this.expanded;
+        cx.notify();
+      }))
+      .child(
+        Icon::new(if expanded {
+          AppIcon::ChevronDown
+        } else {
+          AppIcon::ChevronRight
+        })
+        .size(px(14.))
+        .text_color(colors.muted_foreground),
+      )
+      .child(
+        Icon::new(AppIcon::Container)
+          .size(px(16.))
+          .text_color(colors.foreground),
+      )
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .text_sm()
+          .font_weight(gpui::FontWeight::MEDIUM)
+          .text_color(colors.foreground)
+          .child(format!("Containers ({})", self.stats.container_stats.len())),
+      )
+      .child(Self::metric_cells(
+        strong(if have_rates {
+          format!("{:.1}%", total.cpu_percent)
+        } else {
+          dash()
+        }),
+        div().into_any_element(),
+        strong(format_bytes(total_memory)),
+        strong(if have_rates {
+          format_rate(total.network_bytes_per_sec)
+        } else {
+          dash()
+        }),
+        strong(if have_rates {
+          format_rate(total.disk_bytes_per_sec)
+        } else {
+          dash()
+        }),
+      ));
+
+    let column_titles = h_flex()
+      .w_full()
+      .h(px(28.))
+      .pl(px(PAGE_INSET + 46.))
+      .pr(px(PAGE_INSET))
+      .gap(px(8.))
+      .items_center()
+      .child(div().flex_1().child(title("Name")))
+      .child(Self::metric_cells(
+        title("CPU"),
+        div().into_any_element(),
+        title("Memory"),
+        title("Network"),
+        title("Disk I/O"),
+      ));
+
+    v_flex().w_full().child(header).when(expanded, |el| {
+      el.child(column_titles)
+        .children(self.stats.container_stats.iter().map(|stats| {
+          let series: Vec<f64> = self
+            .cpu_history_per
+            .get(&stats.id)
+            .map(|q| q.iter().copied().collect::<Vec<_>>())
+            .unwrap_or_default();
+          Self::render_container_row(stats, self.rates.get(&stats.id).copied(), series, cx)
+        }))
+    })
   }
 
-  fn render_container_row(stats: &ContainerStats, cpu_series: Vec<f64>, cx: &Context<'_, Self>) -> impl IntoElement {
+  fn render_container_row(
+    stats: &ContainerStats,
+    rate: Option<StatsRate>,
+    cpu_series: Vec<f64>,
+    cx: &Context<'_, Self>,
+  ) -> impl IntoElement {
     let colors = &cx.theme().colors;
     let name = if stats.name.is_empty() {
       stats.id.chars().take(12).collect::<String>()
     } else {
       stats.name.clone()
     };
+    let value = |text: String| {
+      div()
+        .text_sm()
+        .text_color(colors.secondary_foreground)
+        .child(text)
+        .into_any_element()
+    };
+    let dash = || "—".to_string();
+    let tooltip_text = sparkline_summary("CPU", &cpu_series, "%");
+    let spark = div()
+      .id(gpui::SharedString::from(format!("cpu-spark-{}", stats.id)))
+      .w(px(48.))
+      .h(px(18.))
+      .child(crate::ui::components::Sparkline::new(cpu_series, colors.link).max(100.0))
+      .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
+      .into_any_element();
 
     h_flex()
-            .id(gpui::SharedString::from(format!("container-row-{}", stats.id)))
-            .w_full()
-            .h(px(32.))
-            .px(px(16.))
-            .pl(px(56.)) // Indent for child rows
-            .items_center()
-            .hover(|el| el.bg(colors.list_hover))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .items_center()
-                    .child(
-                        div()
-                            .w(px(268.))
-                            .text_sm()
-                            .text_color(colors.foreground)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .w(px(60.))
-                            .text_sm()
-                            .text_color(colors.secondary_foreground)
-                            .text_right()
-                            .child(format!("{:.1}", stats.cpu_percent)),
-                    )
-                    .child({
-                        let tooltip_text = sparkline_summary("CPU", &cpu_series, "%");
-                        div()
-                            .id(gpui::SharedString::from(format!("cpu-spark-{}", stats.id)))
-                            .w(px(40.))
-                            .h(px(20.))
-                            .ml(px(4.))
-                            .child(crate::ui::components::Sparkline::new(cpu_series, colors.link).max(100.0))
-                            .tooltip(move |window, cx| {
-                                gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx)
-                            })
-                    })
-                    .child(
-                        div()
-                            .w(px(100.))
-                            .text_sm()
-                            .text_color(colors.secondary_foreground)
-                            .text_right()
-                            .child(stats.display_memory()),
-                    )
-                    .child(
-                        div()
-                            .w(px(100.))
-                            .text_sm()
-                            .text_color(colors.secondary_foreground)
-                            .text_right()
-                            .child(stats.display_network_rx()),
-                    )
-                    .child(
-                        div()
-                            .w(px(100.))
-                            .text_sm()
-                            .text_color(colors.secondary_foreground)
-                            .text_right()
-                            .child(stats.display_block_read()),
-                    ),
-            )
+      .id(gpui::SharedString::from(format!("container-row-{}", stats.id)))
+      .w_full()
+      .h(px(32.))
+      .pl(px(PAGE_INSET + 46.))
+      .pr(px(PAGE_INSET))
+      .gap(px(8.))
+      .items_center()
+      .hover(|el| el.bg(colors.list_hover))
+      .on_click({
+        let id = stats.id.clone();
+        move |_, _, cx| services::open_container(&id, cx)
+      })
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .text_sm()
+          .text_color(colors.foreground)
+          .truncate()
+          .child(name),
+      )
+      .child(Self::metric_cells(
+        value(rate.map_or_else(dash, |r| format!("{:.1}%", r.cpu_percent))),
+        spark,
+        value(stats.display_memory()),
+        value(rate.map_or_else(dash, |r| format_rate(r.network_bytes_per_sec))),
+        value(rate.map_or_else(dash, |r| format_rate(r.disk_bytes_per_sec))),
+      ))
   }
 
   fn render_summary_section(&self, cx: &Context<'_, Self>) -> impl IntoElement {
@@ -472,8 +421,8 @@ impl ActivityMonitorView {
       .child(
         // Total CPU
         Self::render_summary_card(
-          "Total CPU:",
-          format!("{:.1}%", self.stats.total_cpu_percent),
+          "CPU",
+          format!("{:.1}%", self.total_rate().cpu_percent),
           "summary-cpu",
           &self.cpu_history,
           "%",
@@ -484,7 +433,7 @@ impl ActivityMonitorView {
       .child(
         // Memory
         Self::render_summary_card(
-          "Memory:",
+          "Memory",
           self.stats.display_total_memory(),
           "summary-mem",
           &self.memory_history.iter().map(|&v| v as f64).collect::<Vec<_>>(),
@@ -496,8 +445,8 @@ impl ActivityMonitorView {
       .child(
         // Network
         Self::render_summary_card(
-          "Network:",
-          self.stats.display_total_network(),
+          "Network",
+          format_rate(self.total_rate().network_bytes_per_sec),
           "summary-net",
           &self.network_history.iter().map(|&v| v as f64).collect::<Vec<_>>(),
           "B/s",
@@ -508,8 +457,8 @@ impl ActivityMonitorView {
       .child(
         // Disk
         Self::render_summary_card(
-          "Disk:",
-          self.stats.display_total_disk(),
+          "Disk I/O",
+          format_rate(self.total_rate().disk_bytes_per_sec),
           "summary-disk",
           &self.disk_history.iter().map(|&v| v as f64).collect::<Vec<_>>(),
           "B/s",
@@ -540,12 +489,14 @@ impl ActivityMonitorView {
         h_flex()
           .w_full()
           .justify_between()
+          .child(div().text_xs().text_color(colors.muted_foreground).child(label))
           .child(
-            Label::new(label)
+            div()
+              .text_sm()
+              .font_weight(gpui::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
-              .font_weight(gpui::FontWeight::MEDIUM),
-          )
-          .child(Label::new(value).text_color(colors.muted_foreground)),
+              .child(value),
+          ),
       )
       .child(Self::render_mini_chart(chart_id, label, history, unit, color))
   }
@@ -569,39 +520,16 @@ impl ActivityMonitorView {
       .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
   }
 
-  fn render_empty(cx: &Context<'_, Self>) -> impl IntoElement {
-    let colors = &cx.theme().colors;
-
-    div().flex_1().flex().items_center().justify_center().child(
-      v_flex()
-        .items_center()
-        .gap(px(16.))
-        .child(
-          Icon::new(AppIcon::Container)
-            .size(px(48.))
-            .text_color(colors.muted_foreground),
-        )
-        .child(div().text_color(colors.muted_foreground).child("No running containers")),
+  fn render_empty(cx: &Context<'_, Self>) -> gpui::Div {
+    empty_state(
+      Icon::new(AppIcon::Container),
+      "No running containers",
+      "Start a container to see its CPU, memory, network and disk usage here.",
+      Vec::new(),
+      cx,
     )
-  }
-
-  /// Inline `<count> <label>` segment: colored number, muted label.
-  /// Used to carry status counts on a group header.
-  fn count_seg(label: &'static str, count: usize, color: Hsla, cx: &Context<'_, Self>) -> impl IntoElement {
-    let colors = &cx.theme().colors;
-    h_flex()
-      .gap(px(6.))
-      .items_center()
-      .child(
-        div()
-          .min_w(px(20.))
-          .text_sm()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(if count > 0 { color } else { colors.muted_foreground })
-          .text_right()
-          .child(count.to_string()),
-      )
-      .child(div().text_sm().text_color(colors.muted_foreground).child(label))
+    .h_auto()
+    .py(px(48.))
   }
 
   /// Collapsible group header styled exactly like the Containers
@@ -686,7 +614,7 @@ impl ActivityMonitorView {
       let cb = state.pod_usage(&b.namespace, &b.name).map_or(0.0, |(c, _)| c);
       cb.total_cmp(&ca)
     });
-    let pod_rows: Vec<gpui::AnyElement> = pods
+    let pod_rows: Vec<AnyElement> = pods
       .iter()
       .map(|p| {
         let usage = state.pod_usage(&p.namespace, &p.name);
@@ -760,7 +688,7 @@ impl ActivityMonitorView {
       .collect();
 
     // Nodes: Ready/NotReady + node-level usage from metrics-server.
-    let node_rows: Vec<gpui::AnyElement> =
+    let node_rows: Vec<AnyElement> =
       state
         .nodes
         .iter()
@@ -888,7 +816,7 @@ impl ActivityMonitorView {
     let running = machines.iter().filter(|m| m.is_running()).count();
     let summary = format!("{} running · {} total", running, machines.len());
 
-    let rows: Vec<gpui::AnyElement> = machines
+    let rows: Vec<AnyElement> = machines
       .iter()
       .map(|m| {
         let up = m.is_running();
@@ -1015,22 +943,6 @@ fn fmt_mem_raw(s: &str) -> String {
   format_bytes(s.parse::<u64>().unwrap_or(0))
 }
 
-fn format_bytes(bytes: u64) -> String {
-  const KB: u64 = 1024;
-  const MB: u64 = KB * 1024;
-  const GB: u64 = MB * 1024;
-
-  if bytes >= GB {
-    format!("{:.1} GB", bytes as f64 / GB as f64)
-  } else if bytes >= MB {
-    format!("{:.1} MB", bytes as f64 / MB as f64)
-  } else if bytes >= KB {
-    format!("{:.0} KB", bytes as f64 / KB as f64)
-  } else {
-    format!("{bytes} B")
-  }
-}
-
 impl Render for ActivityMonitorView {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let colors = &cx.theme().colors;
@@ -1039,45 +951,46 @@ impl Render for ActivityMonitorView {
     let show_k8s = settings.kubernetes_enabled;
     let show_machines = settings.colima_enabled;
 
-    div()
-            .size_full()
-            .bg(colors.background)
-            .flex()
-            .flex_col()
-            // Title bar
-            .child(
-                h_flex()
-                    .w_full()
-                    .h(px(56.))
-                    .flex_shrink_0()
-                    .px(px(20.))
-                    .gap(px(16.))
-                    .items_center()
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .child(
-                        Label::new("Activity Monitor")
-                            .text_color(colors.foreground)
-                            .font_weight(gpui::FontWeight::SEMIBOLD),
-                    ),
-            )
-            // Content area
-            .child(
-                div()
-                    .id("activity-scroll")
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scrollbar()
-                    .when(has_containers, |el| {
-                        el.child(self.render_container_group(cx))
-                    })
-                    .when(!has_containers, |el| {
-                        el.child(Self::render_empty(cx))
-                    })
-                    .when(show_k8s, |el| el.child(self.render_k8s_group(cx)))
-                    .when(show_machines, |el| el.child(self.render_machines_group(cx))),
-            )
-            // Summary section at bottom
-            .child(self.render_summary_section(cx))
+    let (mut running, mut paused, mut stopped) = (0_usize, 0_usize, 0_usize);
+    for c in &self.docker_state.read(cx).containers {
+      if c.state.is_running() {
+        running += 1;
+      } else if c.state.is_paused() {
+        paused += 1;
+      } else {
+        stopped += 1;
+      }
+    }
+    let mut subtitle = format!("{running} running");
+    if paused > 0 {
+      subtitle.push_str(&format!(" · {paused} paused"));
+    }
+    if stopped > 0 {
+      subtitle.push_str(&format!(" · {stopped} stopped"));
+    }
+
+    let containers_section = if self.is_loading {
+      render_loading("stats", cx).into_any_element()
+    } else if has_containers {
+      self.render_container_group(cx).into_any_element()
+    } else {
+      Self::render_empty(cx).into_any_element()
+    };
+
+    v_flex()
+      .size_full()
+      .bg(colors.background)
+      .child(PageHeader::new("Activity Monitor").subtitle(subtitle))
+      .child(
+        div()
+          .id("activity-scroll")
+          .flex_1()
+          .min_h(px(0.))
+          .overflow_y_scrollbar()
+          .child(containers_section)
+          .when(show_k8s, |el| el.child(self.render_k8s_group(cx)))
+          .when(show_machines, |el| el.child(self.render_machines_group(cx))),
+      )
+      .child(self.render_summary_section(cx))
   }
 }
