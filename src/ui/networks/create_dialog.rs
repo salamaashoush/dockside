@@ -158,7 +158,7 @@ mod tests {
   #[test]
   fn test_create_network_options_default() {
     let options = CreateNetworkOptions::default();
-    assert!(options.name.is_empty());
+    assert_eq!(options.name, "");
     assert!(!options.enable_ipv6);
     assert!(options.subnet.is_none());
   }

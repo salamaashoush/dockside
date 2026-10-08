@@ -140,13 +140,13 @@ mod tests {
   #[test]
   fn test_prune_result_default() {
     let result = PruneResult::default();
-    assert!(result.containers_deleted.is_empty());
-    assert!(result.images_deleted.is_empty());
-    assert!(result.volumes_deleted.is_empty());
-    assert!(result.networks_deleted.is_empty());
-    assert!(result.pods_deleted.is_empty());
-    assert!(result.deployments_deleted.is_empty());
-    assert!(result.services_deleted.is_empty());
+    assert_eq!(result.containers_deleted, Vec::<String>::new());
+    assert_eq!(result.images_deleted, Vec::<String>::new());
+    assert_eq!(result.volumes_deleted, Vec::<String>::new());
+    assert_eq!(result.networks_deleted, Vec::<String>::new());
+    assert_eq!(result.pods_deleted, Vec::<String>::new());
+    assert_eq!(result.deployments_deleted, Vec::<String>::new());
+    assert_eq!(result.services_deleted, Vec::<String>::new());
     assert_eq!(result.space_reclaimed, 0);
   }
 

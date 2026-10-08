@@ -96,7 +96,7 @@ mod tests {
     // Should have paths on Unix-like systems
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-      assert!(!paths.is_empty());
+      assert_ne!(paths.len(), 0);
     }
     // On Windows, may be empty (uses PATH lookup)
     let _ = paths;
@@ -179,6 +179,6 @@ mod tests {
   fn test_platform_detection() {
     let platform = Platform::detect();
     // Should return a valid platform
-    assert!(!platform.display_name().is_empty());
+    assert_ne!(platform.display_name(), "");
   }
 }

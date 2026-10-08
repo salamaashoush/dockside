@@ -243,7 +243,7 @@ mod tests {
   #[test]
   fn test_pull_image_options_default() {
     let options = PullImageOptions::default();
-    assert!(options.image.is_empty());
+    assert_eq!(options.image, "");
     assert_eq!(options.platform, PullPlatform::Default);
   }
 

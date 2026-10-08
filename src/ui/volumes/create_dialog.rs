@@ -332,7 +332,7 @@ mod tests {
   #[test]
   fn test_volume_driver_all() {
     let drivers = VolumeDriver::all();
-    assert!(!drivers.is_empty());
+    assert_ne!(drivers, Vec::<VolumeDriver>::new());
     assert!(drivers.contains(&VolumeDriver::Local));
   }
 
@@ -344,9 +344,9 @@ mod tests {
   #[test]
   fn test_create_volume_options_default() {
     let options = CreateVolumeOptions::default();
-    assert!(options.name.is_empty());
+    assert_eq!(options.name, "");
     assert_eq!(options.driver, VolumeDriver::Local);
-    assert!(options.labels.is_empty());
+    assert_eq!(options.labels, Vec::<(String, String)>::new());
   }
 
   #[test]
@@ -370,7 +370,7 @@ mod tests {
     dialog.read_with(cx, |dialog, _| {
       assert!(dialog.name_input.is_none()); // Not initialized until render
       assert!(dialog.driver_select.is_none());
-      assert!(dialog.labels.is_empty());
+      assert_eq!(dialog.labels, Vec::<(String, String)>::new());
     });
   }
 

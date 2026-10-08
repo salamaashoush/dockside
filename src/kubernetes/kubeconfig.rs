@@ -555,7 +555,7 @@ custom-vendor-key: keep-me
 
     kc.remove_context("alpha").unwrap();
     let (ctxs, _) = kc.list();
-    assert!(ctxs.is_empty());
+    assert_eq!(ctxs, Vec::<ContextEntry>::new());
     assert!(f.with_extension("dockside.bak").exists(), "backup written");
     std::fs::remove_dir_all(&dir).ok();
   }

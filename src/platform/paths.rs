@@ -236,7 +236,7 @@ mod tests {
     let paths = get_binary_search_paths();
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-      assert!(!paths.is_empty());
+      assert_ne!(paths.len(), 0);
       // Should contain /usr/bin or /usr/local/bin
       assert!(paths.iter().any(|p| p.contains("/usr")));
     }
@@ -249,7 +249,7 @@ mod tests {
     let additions = get_path_additions();
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-      assert!(!additions.is_empty());
+      assert_ne!(additions, "");
       assert!(additions.contains("/usr"));
     }
     // On Windows, empty is acceptable
@@ -261,7 +261,7 @@ mod tests {
     // This may or may not return Some depending on whether Docker is installed
     let socket = get_default_docker_socket();
     if let Some(path) = socket {
-      assert!(!path.is_empty());
+      assert_ne!(path, "");
     }
   }
 }

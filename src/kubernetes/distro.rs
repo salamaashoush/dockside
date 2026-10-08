@@ -138,7 +138,7 @@ pub fn join_guide(nodes: &[NodeInfo], server: &str) -> JoinGuide {
       distro,
       title: "Add a worker to this k3s cluster".into(),
       steps: vec![
-        format!("On a k3s server node, get the join token:\n  sudo cat /var/lib/rancher/k3s/server/node-token"),
+        "On a k3s server node, get the join token:\n  sudo cat /var/lib/rancher/k3s/server/node-token".to_string(),
         "On the new machine, run the command below (substitute <TOKEN>).".into(),
         "The node registers automatically and appears here within ~30s.".into(),
       ],

@@ -1025,8 +1025,8 @@ mod tests {
   fn test_kubernetes_config_default() {
     let k8s = KubernetesConfig::default();
     assert!(!k8s.enabled);
-    assert!(k8s.version.is_empty());
-    assert!(k8s.k3s_args.is_empty());
+    assert_eq!(k8s.version, "");
+    assert_eq!(k8s.k3s_args, Vec::<String>::new());
     // Port defaults to 0 in struct, serde uses default_k8s_port (6443) during deserialization
     assert_eq!(k8s.port, 0);
   }
@@ -1038,7 +1038,7 @@ mod tests {
     assert_eq!(net.mode, NetworkMode::Shared);
     assert_eq!(net.interface, "en0");
     assert!(!net.preferred_route);
-    assert!(net.dns.is_empty());
+    assert_eq!(net.dns, Vec::<String>::new());
     assert!(net.dns_hosts.contains_key("host.docker.internal"));
     assert!(!net.host_addresses);
   }
@@ -1051,7 +1051,7 @@ mod tests {
     assert_eq!(config.disk, 100);
     assert_eq!(config.arch, VmArch::Host);
     assert_eq!(config.runtime, VmRuntime::Docker);
-    assert!(config.hostname.is_empty());
+    assert_eq!(config.hostname, "");
     assert!(config.auto_activate);
     assert!(!config.forward_agent);
     assert_eq!(config.vm_type, VmType::Qemu);
@@ -1062,11 +1062,11 @@ mod tests {
     assert_eq!(config.mount_type, MountType::Sshfs);
     assert!(!config.mount_inotify);
     assert_eq!(config.cpu_type, "host");
-    assert!(config.provision.is_empty());
+    assert_eq!(config.provision, Vec::<ProvisionScript>::new());
     assert!(config.ssh_config);
     assert_eq!(config.ssh_port, 0);
-    assert!(config.mounts.is_empty());
-    assert!(config.disk_image.is_empty());
+    assert_eq!(config.mounts, Vec::<MountConfig>::new());
+    assert_eq!(config.disk_image, "");
     assert_eq!(config.root_disk, 20);
     assert!(config.env.is_empty());
   }

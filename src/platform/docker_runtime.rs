@@ -361,6 +361,6 @@ mod tests {
   fn test_default_for_platform() {
     let runtime = DockerRuntime::default_for_platform();
     // Should return a valid runtime for the current platform
-    assert!(!runtime.display_name().is_empty());
+    assert_ne!(runtime.display_name(), "");
   }
 }
