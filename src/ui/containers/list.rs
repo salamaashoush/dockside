@@ -1,22 +1,41 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   checkbox::Checkbox,
   h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
-  v_flex,
 };
 
 use crate::assets::AppIcon;
-use crate::docker::ContainerInfo;
+use crate::docker::{ContainerInfo, ContainerState};
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_error, render_loading};
+use crate::ui::components::{
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_line, render_error, render_loading, row_action,
+  search_bar, section_label, status_badge, toolbar_button,
+};
+
+const COMPOSE_PROJECT_LABEL: &str = "com.docker.compose.project";
+
+pub fn container_tone(state: ContainerState) -> Tone {
+  match state {
+    ContainerState::Running => Tone::Success,
+    ContainerState::Paused => Tone::Warning,
+    ContainerState::Restarting | ContainerState::Removing => Tone::Info,
+    ContainerState::Dead => Tone::Danger,
+    ContainerState::Exited | ContainerState::Created | ContainerState::Unknown => Tone::Neutral,
+  }
+}
+
+/// A run of containers sharing a compose project (`None` = standalone).
+struct ContainerGroup {
+  project: Option<String>,
+  containers: Vec<ContainerInfo>,
+}
 
 /// Container list events emitted to parent
 pub enum ContainerListEvent {
@@ -56,13 +75,71 @@ impl ContainerListDelegate {
   pub fn set_search_query(&mut self, query: String) {
     self.search_query = query;
   }
+
+  /// Compose projects first (alphabetical), standalone containers last.
+  /// Within a group running containers sort ahead of stopped ones.
+  fn groups(&self, cx: &App) -> Vec<ContainerGroup> {
+    let mut by_project: std::collections::BTreeMap<String, Vec<ContainerInfo>> = std::collections::BTreeMap::new();
+    let mut standalone = Vec::new();
+    for c in self.filtered_containers(cx) {
+      match c.labels.get(COMPOSE_PROJECT_LABEL) {
+        Some(project) => by_project.entry(project.clone()).or_default().push(c),
+        None => standalone.push(c),
+      }
+    }
+    let sort = |v: &mut Vec<ContainerInfo>| {
+      v.sort_by(|a, b| b.state.is_running().cmp(&a.state.is_running()).then_with(|| a.name.cmp(&b.name)));
+    };
+    let mut groups: Vec<ContainerGroup> = by_project
+      .into_iter()
+      .map(|(project, mut containers)| {
+        sort(&mut containers);
+        ContainerGroup {
+          project: Some(project),
+          containers,
+        }
+      })
+      .collect();
+    if !standalone.is_empty() {
+      sort(&mut standalone);
+      groups.push(ContainerGroup {
+        project: None,
+        containers: standalone,
+      });
+    }
+    groups
+  }
+
+  fn container_at(&self, ix: IndexPath, cx: &App) -> Option<ContainerInfo> {
+    self.groups(cx).into_iter().nth(ix.section)?.containers.into_iter().nth(ix.row)
+  }
 }
 
 impl ListDelegate for ContainerListDelegate {
   type Item = ListItem;
 
-  fn items_count(&self, _section: usize, cx: &App) -> usize {
-    self.filtered_containers(cx).len()
+  fn sections_count(&self, cx: &App) -> usize {
+    self.groups(cx).len()
+  }
+
+  fn items_count(&self, section: usize, cx: &App) -> usize {
+    self.groups(cx).get(section).map_or(0, |g| g.containers.len())
+  }
+
+  fn render_section_header(
+    &mut self,
+    section: usize,
+    _window: &mut Window,
+    cx: &mut Context<'_, ListState<Self>>,
+  ) -> Option<impl IntoElement> {
+    let groups = self.groups(cx);
+    // A lone standalone group needs no heading.
+    if groups.len() == 1 && groups[0].project.is_none() {
+      return None;
+    }
+    let group = groups.get(section)?;
+    let label = group.project.clone().unwrap_or_else(|| "Standalone".to_string());
+    Some(section_label(label, Some(group.containers.len()), cx))
   }
 
   fn render_item(
@@ -71,9 +148,7 @@ impl ListDelegate for ContainerListDelegate {
     _window: &mut Window,
     cx: &mut Context<'_, ListState<Self>>,
   ) -> Option<Self::Item> {
-    let containers = self.filtered_containers(cx);
-    let container = containers.get(ix.row)?;
-    let colors = &cx.theme().colors;
+    let container = &self.container_at(ix, cx)?;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
@@ -81,25 +156,14 @@ impl ListDelegate for ContainerListDelegate {
     let is_running = container.state.is_running();
     let container_id = container.id.clone();
 
-    let icon_bg = if is_running {
-      colors.primary
-    } else {
-      colors.muted_foreground
-    };
-
-    let subtitle = container.image.clone();
-    let status_color = if is_running {
-      colors.success
-    } else {
-      colors.muted_foreground
-    };
+    let tone = container_tone(container.state);
 
     // Three-dot menu button
     let id = container_id.clone();
     let container_name = container.name.clone();
     let running = is_running;
     let paused = container.state.is_paused();
-    let row = ix.row;
+    let row = SharedString::from(format!("c-{container_id}"));
     let pin_favorite = crate::state::FavoriteRef::Container {
       id: container_id.clone(),
       name: container.name.clone(),
@@ -107,7 +171,7 @@ impl ListDelegate for ContainerListDelegate {
     let pinned = services::is_favorite(&pin_favorite, cx);
     let domain_url = services::container_url(cx, &container_id);
 
-    let menu_button = Button::new(("menu", row))
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -310,73 +374,71 @@ impl ListDelegate for ContainerListDelegate {
     // the menu closure can mutate it without holding a list-entity ref.
     let checked = self.docker_state.read(cx).is_bulk_container_selected(&container_id);
     let cb_id = container_id.clone();
-    let checkbox = Checkbox::new(("container-cb", row))
+    let checkbox = Checkbox::new(SharedString::from(format!("{row}-cb")))
       .checked(checked)
       .on_click(move |_, _, cx| {
         services::toggle_container_bulk_selection(&cb_id, cx);
       });
 
-    // Build item content with menu button INSIDE (not as suffix which gets hidden)
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(8.))
-          .child(div().flex_shrink_0().child(checkbox))
-          .child(
-            div()
-              .size(px(24.))
-              .rounded(px(4.))
-              .bg(icon_bg)
-              .flex()
-              .items_center()
-              .justify_center()
-              .flex_shrink_0()
-              .child(
-                Icon::new(AppIcon::Container)
-                  .size(px(14.))
-                  .text_color(colors.background),
-              ),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap(px(2.))
-              .child(
-                div()
-                  .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(container.name.clone()),
-              )
-              .child(
-                div()
-                  .text_xs()
-                  .text_color(status_color)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(subtitle),
-              ),
-          ),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let ports: Vec<(String, Option<String>)> = {
+      let mut seen = std::collections::BTreeSet::new();
+      container
+        .ports
+        .iter()
+        .filter_map(|p| p.public_port.map(|public| (public, p.private_port, p.protocol.clone())))
+        .filter(|(public, _, _)| seen.insert(*public))
+        .map(|(public, private, proto)| {
+          let label = format!("{public}:{private}");
+          let url = (proto == "tcp").then(|| format!("http://localhost:{public}"));
+          (label, url)
+        })
+        .collect()
+    };
 
-    let item = ListItem::new(("container", ix.row))
-      .py(px(4.))
-      .rounded(px(6.))
-      .overflow_hidden()
+    let quick_action = if is_running {
+      let id = container_id.clone();
+      row_action(SharedString::from(format!("{row}-stop")), Icon::new(AppIcon::Stop), "Stop")
+        .on_click(move |_, _, cx| {
+          cx.stop_propagation();
+          services::stop_container(id.clone(), cx);
+        })
+    } else if paused {
+      let id = container_id.clone();
+      row_action(SharedString::from(format!("{row}-resume")), Icon::new(AppIcon::Play), "Resume")
+        .on_click(move |_, _, cx| {
+          cx.stop_propagation();
+          services::unpause_container(id.clone(), cx);
+        })
+    } else {
+      let id = container_id.clone();
+      row_action(SharedString::from(format!("{row}-start")), Icon::new(AppIcon::Play), "Start")
+        .on_click(move |_, _, cx| {
+          cx.stop_propagation();
+          services::start_container(id.clone(), cx);
+        })
+    };
+
+    let mut row_el = ResourceRow::new(container.name.clone())
+      .leading(div().flex_shrink_0().child(checkbox))
+      .leading(icon_tile(Icon::new(AppIcon::Container), tone, cx))
+      .meta(meta_line([container.image.clone(), container.status.clone()], cx));
+    for (i, (label, url)) in ports.into_iter().enumerate().take(3) {
+      row_el = match url {
+        Some(url) => row_el.title_suffix(link_chip(SharedString::from(format!("{row}-port-{i}")), label, url, cx)),
+        None => row_el.title_suffix(crate::ui::components::meta_chip(label, cx)),
+      };
+    }
+    let row_el = row_el
+      .trailing(status_badge(container.state.to_string(), tone, cx))
+      .trailing(quick_action)
+      .trailing(menu_button);
+
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -415,10 +477,8 @@ impl ContainerList {
     // Subscribe to list events
     cx.subscribe(&list_state, |_this, state, event: &ListEvent, cx| match event {
       ListEvent::Select(ix) | ListEvent::Confirm(ix) => {
-        let delegate = state.read(cx).delegate();
-        let filtered = delegate.filtered_containers(cx);
-        if let Some(container) = filtered.get(ix.row) {
-          cx.emit(ContainerListEvent::Selected(Box::new(container.clone())));
+        if let Some(container) = state.read(cx).delegate().container_at(*ix, cx) {
+          cx.emit(ContainerListEvent::Selected(Box::new(container)));
         }
       }
       ListEvent::Cancel => {}
@@ -482,110 +542,40 @@ impl ContainerList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Container)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Containers"),
-      )
-      .child(
-        v_flex()
-          .w_full()
-          .items_center()
-          .gap(px(8.))
-          .mt(px(24.))
-          .child(
-            div()
-              .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(colors.secondary_foreground)
-              .child("Get started with an example"),
-          )
-          .child(
-            h_flex()
-              .items_center()
-              .gap(px(4.))
-              .child(
-                div()
-                  .px(px(12.))
-                  .py(px(8.))
-                  .rounded(px(6.))
-                  .bg(colors.sidebar)
-                  .font_family("monospace")
-                  .text_sm()
-                  .text_color(colors.muted_foreground)
-                  .child("docker run -d nginx"),
-              )
-              .child(
-                Button::new("copy-example")
-                  .icon(IconName::Copy)
-                  .ghost()
-                  .xsmall()
-                  .on_click(|_ev, _window, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker run -d nginx".to_string()));
-                  }),
-              ),
-          ),
-      )
+    empty_state(
+      Icon::new(AppIcon::Container),
+      "No containers yet",
+      "Run a container from an image, or start a compose project. Containers you create from the CLI show up here too.",
+      vec![
+        Button::new("empty-create")
+          .label("Run a container")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_container_dialog(window, cx))
+          .into_any_element(),
+        Button::new("empty-copy")
+          .label("Copy docker run -d nginx")
+          .icon(IconName::Copy)
+          .ghost()
+          .small()
+          .on_click(|_, _, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker run -d nginx".to_string()));
+          })
+          .into_any_element(),
+      ],
+      cx,
+    )
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No containers match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No containers match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -626,50 +616,22 @@ impl Render for ContainerList {
       self.sync_search_query(cx);
     }
 
-    // Toolbar
-    let toolbar = h_flex()
-      .h(px(52.))
-      .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
-      .items_center()
-      .justify_between()
-      .flex_shrink_0()
-      .child(
-        v_flex()
-          .child(Label::new("Containers"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+    let toolbar = PageHeader::new("Containers")
+      .subtitle(subtitle)
+      .action(
+        toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+          |this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          },
+        )),
       )
-      .child(
-        h_flex()
-          .items_center()
-          .gap(px(8.))
-          .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
-                this.toggle_search(window, cx);
-              })),
-          )
-          .child(
-            Button::new("container-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _window, _cx| {
-                menu.item(
-                  PopupMenuItem::new("Create")
-                    .icon(Icon::new(AppIcon::Plus))
-                    .on_click(|_, window, cx| {
-                      crate::ui::dialogs::open_create_container_dialog(window, cx);
-                    }),
-                )
-              }),
-          ),
+      .action(
+        Button::new("container-create")
+          .label("Run")
+          .icon(Icon::new(AppIcon::Plus))
+          .primary()
+          .small()
+          .on_click(|_, window, cx| crate::ui::dialogs::open_create_container_dialog(window, cx)),
       );
 
     // Bulk selection toolbar — visible when ≥1 container ticked.
@@ -739,41 +701,22 @@ impl Render for ContainerList {
         )
     });
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &containers_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("containers", cx),
@@ -794,7 +737,7 @@ impl Render for ContainerList {
         } else if containers_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div().size_full().px(px(8.)).py(px(4.)).child(List::new(&self.list_state))
         }
       }
     };
