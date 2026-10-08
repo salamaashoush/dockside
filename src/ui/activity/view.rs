@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, Entity, Hsla, Render, Styled, Window, div, prelu
 use gpui_component::{Icon, h_flex, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
 use smol::Timer;
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use crate::assets::AppIcon;
@@ -49,13 +50,13 @@ impl ActivityMonitorView {
     // just react and re-render the new context's numbers).
     cx.subscribe(
       &docker_state_entity,
-      |_this, _state, event: &crate::state::StateChanged, cx| {
+      |_this, state, event: &crate::state::StateChanged, cx| {
         use crate::state::StateChanged::{
           ContainersUpdated, KubeContextSwitched, MachinesUpdated, NodeMetricsUpdated, NodesUpdated, PodMetricsUpdated,
           PodsUpdated,
         };
         if matches!(event, crate::state::StateChanged::ViewChanged)
-          && _state.read(cx).current_view == CurrentView::ActivityMonitor
+          && state.read(cx).current_view == CurrentView::ActivityMonitor
         {
           Self::refresh_stats(cx);
           Self::refresh_runtime(cx);
@@ -963,10 +964,10 @@ impl Render for ActivityMonitorView {
     }
     let mut subtitle = format!("{running} running");
     if paused > 0 {
-      subtitle.push_str(&format!(" · {paused} paused"));
+      let _ = write!(subtitle, " · {paused} paused");
     }
     if stopped > 0 {
-      subtitle.push_str(&format!(" · {stopped} stopped"));
+      let _ = write!(subtitle, " · {stopped} stopped");
     }
 
     let containers_section = if self.is_loading {
