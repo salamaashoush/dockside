@@ -232,7 +232,7 @@ impl DashboardView {
     let theme = cx.theme();
     let colors = theme.colors;
     let state = self.docker_state.read(cx);
-    let host = state.host().cloned();
+    let host = state.docker_info.clone();
     let machines_total = state.machines.len();
     let active_machine = state.active_machine.clone();
     let k8s_available = state.k8s_available;

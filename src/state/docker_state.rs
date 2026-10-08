@@ -593,6 +593,10 @@ pub struct DockerState {
   pub machines: Vec<Machine>,
   /// Currently active machine for Docker operations
   pub active_machine: Option<MachineId>,
+  /// Engine info of the daemon the client is connected to; `None` while
+  /// disconnected. On macOS the daemon lives in a VM, so this is the only
+  /// place its version and OS are recorded.
+  pub docker_info: Option<crate::docker::DockerHostInfo>,
 
   // Docker Data
   pub containers: Vec<ContainerInfo>,
@@ -674,6 +678,7 @@ impl DockerState {
     Self {
       machines: Vec::new(),
       active_machine: None,
+      docker_info: None,
       containers: Vec::new(),
       images: Vec::new(),
       volumes: Vec::new(),

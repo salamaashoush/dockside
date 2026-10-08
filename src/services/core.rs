@@ -7,6 +7,7 @@ use tokio::sync::RwLock;
 use crate::colima::MachineId;
 use crate::docker::DockerClient;
 use crate::platform::DockerRuntime;
+use crate::services::Tokio;
 use crate::state::{StateChanged, docker_state};
 
 /// Shared Docker client - initialized once in `load_initial_data`
@@ -77,20 +78,27 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
 
   let machine_id_clone = machine_id.clone();
 
-  cx.spawn(async move |cx| {
-    // Create and connect to the new runtime
+  // bollard drives its socket on tokio, so connecting has to happen on
+  // the tokio runtime rather than on a gpui executor.
+  let connect = Tokio::spawn(cx, async move {
     let mut new_client = DockerClient::new(runtime);
-    let connected = new_client.connect().await.is_ok();
+    if new_client.connect().await.is_err() {
+      return None;
+    }
+    let info = new_client.get_system_info().await.ok();
+    let mut guard = client_handle.write().await;
+    *guard = Some(new_client);
+    Some(info)
+  });
 
-    if connected {
-      // Update the shared client
-      let mut guard = client_handle.write().await;
-      *guard = Some(new_client);
-      drop(guard);
+  cx.spawn(async move |cx| {
+    let connected = connect.await.ok().flatten();
 
+    if let Some(docker_info) = connected {
       // Update state with the new active machine
       cx.update(|cx| {
         state.update(cx, |state, cx| {
+          state.docker_info = docker_info;
           state.set_active(machine_id_clone.clone());
           cx.emit(StateChanged::RuntimeSwitched {
             machine_id: machine_id_clone,
@@ -101,7 +109,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
             message: "Runtime switched successfully".to_string(),
           });
         });
-      })
+      });
     } else {
       cx.update(|cx| {
         disp.update(cx, |_, cx| {
@@ -109,7 +117,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
             error: "Failed to connect to Docker runtime".to_string(),
           });
         });
-      })
+      });
     }
   })
   .detach();

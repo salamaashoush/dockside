@@ -104,10 +104,11 @@ pub fn load_initial_data(cx: &mut App) {
       // via WSL2 docker, custom remote sockets). On macOS the Docker
       // daemon lives inside a Colima VM so this is None and the VM
       // shows up under the Colima section instead.
+      let docker_info = docker.get_system_info().await.ok();
       let host_machine: Option<Machine> = if cfg!(target_os = "macos") {
         None
       } else {
-        docker.get_system_info().await.ok().map(Machine::Host)
+        docker_info.clone().map(Machine::Host)
       };
 
       let containers = docker.list_containers(true).await.unwrap_or_default();
@@ -122,22 +123,23 @@ pub fn load_initial_data(cx: &mut App) {
       }
       machines.extend(vms.into_iter().map(Machine::Colima));
 
-      (machines, containers, images, volumes, networks)
+      (machines, docker_info, containers, images, volumes, networks)
     } else {
       // No Docker connection - just return Colima VMs without host
       let machines: Vec<Machine> = vms.into_iter().map(Machine::Colima).collect();
-      (machines, vec![], vec![], vec![], vec![])
+      (machines, None, vec![], vec![], vec![], vec![])
     }
   });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
-    let (machines, containers, images, volumes, networks) = result.unwrap_or_default();
+    let (machines, docker_info, containers, images, volumes, networks) = result.unwrap_or_default();
 
     cx.update(|cx| {
       state.update(cx, |state, cx| {
         // Set machines directly (includes Host + Colima VMs)
         state.set_machines(machines);
+        state.docker_info = docker_info;
         state.set_containers(containers);
         state.set_images(images);
         state.set_volumes(volumes);
@@ -150,7 +152,7 @@ pub fn load_initial_data(cx: &mut App) {
         cx.emit(StateChanged::NetworksUpdated);
         cx.emit(StateChanged::Loading);
       });
-    })
+    });
   })
   .detach();
 }
