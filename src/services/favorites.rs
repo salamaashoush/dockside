@@ -31,17 +31,7 @@ pub fn is_favorite(item: &FavoriteRef, cx: &App) -> bool {
 pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
   let state = docker_state(cx);
   match item {
-    FavoriteRef::Container { id, .. } => {
-      let info = state.read(cx).containers.iter().find(|c| c.id == *id).cloned();
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Containers);
-        if let Some(c) = info {
-          s.set_selection(Selection::Container(c));
-        }
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
+    FavoriteRef::Container { id, .. } => super::open_container(id, cx),
     FavoriteRef::Image { id, .. } => {
       let info = state.read(cx).images.iter().find(|i| i.id == *id).cloned();
       state.update(cx, |s, cx| {

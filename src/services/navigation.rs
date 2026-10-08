@@ -4,8 +4,8 @@ use gpui::App;
 
 use crate::colima::MachineId;
 use crate::state::{
-  ContainerDetailTab, CurrentView, DeploymentDetailTab, MachineDetailTab, PodDetailTab, ServiceDetailTab, StateChanged,
-  docker_state, settings_state,
+  ContainerDetailTab, CurrentView, DeploymentDetailTab, MachineDetailTab, PodDetailTab, Selection, ServiceDetailTab,
+  StateChanged, docker_state, settings_state,
 };
 
 /// Set the current view
@@ -23,6 +23,20 @@ pub fn set_view(view: CurrentView, cx: &mut App) {
         tracing::warn!("Failed to persist last view: {e}");
       }
     }
+  });
+}
+
+/// Switch to Containers with `id` selected so its detail pane opens.
+pub fn open_container(id: &str, cx: &mut App) {
+  let state = docker_state(cx);
+  let info = state.read(cx).containers.iter().find(|c| c.id == id).cloned();
+  state.update(cx, |s, cx| {
+    s.set_view(CurrentView::Containers);
+    if let Some(c) = info {
+      s.set_selection(Selection::Container(c));
+    }
+    cx.emit(StateChanged::ViewChanged);
+    cx.emit(StateChanged::SelectionChanged);
   });
 }
 
@@ -200,7 +214,7 @@ pub fn open_statefulset_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::StatefulSets);
-    state.set_selection(crate::state::Selection::StatefulSet {
+    state.set_selection(Selection::StatefulSet {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -217,7 +231,7 @@ pub fn open_daemonset_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::DaemonSets);
-    state.set_selection(crate::state::Selection::DaemonSet {
+    state.set_selection(Selection::DaemonSet {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -234,7 +248,7 @@ pub fn open_job_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::Jobs);
-    state.set_selection(crate::state::Selection::Job {
+    state.set_selection(Selection::Job {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -251,7 +265,7 @@ pub fn open_cronjob_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::CronJobs);
-    state.set_selection(crate::state::Selection::CronJob {
+    state.set_selection(Selection::CronJob {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -268,7 +282,7 @@ pub fn open_ingress_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::Ingresses);
-    state.set_selection(crate::state::Selection::Ingress {
+    state.set_selection(Selection::Ingress {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -285,7 +299,7 @@ pub fn open_pvc_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::Pvcs);
-    state.set_selection(crate::state::Selection::Pvc {
+    state.set_selection(Selection::Pvc {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -302,7 +316,7 @@ pub fn open_secret_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::Secrets);
-    state.set_selection(crate::state::Selection::Secret {
+    state.set_selection(Selection::Secret {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -319,7 +333,7 @@ pub fn open_configmap_yaml(name: String, namespace: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::ConfigMaps);
-    state.set_selection(crate::state::Selection::ConfigMap {
+    state.set_selection(Selection::ConfigMap {
       name: name.clone(),
       namespace: namespace.clone(),
     });
@@ -336,7 +350,7 @@ pub fn open_node_yaml(name: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
     state.set_view(CurrentView::Cluster);
-    state.set_selection(crate::state::Selection::Node(name.clone()));
+    state.set_selection(Selection::Node(name.clone()));
     cx.emit(StateChanged::ViewChanged);
     cx.emit(StateChanged::SelectionChanged);
     cx.emit(StateChanged::NodeTabRequest {
