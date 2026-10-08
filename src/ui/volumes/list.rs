@@ -334,14 +334,17 @@ impl VolumeList {
     )
   }
 
-  fn calculate_total_size(&self, cx: &App) -> String {
+  /// Sum of known volume sizes; `None` when the daemon reported none
+  /// (the list endpoint omits usage data).
+  fn calculate_total_size(&self, cx: &App) -> Option<String> {
     let state = self.docker_state.read(cx);
-    let total: i64 = state
+    let sizes: Vec<i64> = state
       .volumes
       .iter()
       .filter_map(|v| v.usage_data.as_ref().map(|u| u.size))
-      .sum();
-    bytesize::ByteSize(u64::try_from(total).unwrap_or(0)).to_string()
+      .filter(|size| *size >= 0)
+      .collect();
+    (!sizes.is_empty()).then(|| bytesize::ByteSize(u64::try_from(sizes.iter().sum::<i64>()).unwrap_or(0)).to_string())
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
@@ -381,10 +384,16 @@ impl Render for VolumeList {
       LoadState::NotLoaded | LoadState::Loading => "Loading...".to_string(),
       LoadState::Error(_) => "Error loading".to_string(),
       LoadState::Loaded => {
-        if is_filtering {
-          format!("{filtered_count} of {total_count} ({total_size} total)")
+        let count = if is_filtering {
+          format!("{filtered_count} of {total_count} volumes")
+        } else if total_count == 1 {
+          "1 volume".to_string()
         } else {
-          format!("{total_size} total")
+          format!("{total_count} volumes")
+        };
+        match total_size {
+          Some(size) => format!("{count} · {size}"),
+          None => count,
         }
       }
     };

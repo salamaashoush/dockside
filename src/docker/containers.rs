@@ -280,8 +280,11 @@ impl DockerClient {
           // Only named volumes are useful as cross-references on the
           // Volumes view. Bind / tmpfs mounts go into the source path
           // directly and aren't tied to a Volume object.
-          let kind = m.typ.map(|t| format!("{t:?}")).unwrap_or_default().to_lowercase();
-          if kind == "volume" { m.name } else { None }
+          if m.typ.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("volume")) {
+            m.name
+          } else {
+            None
+          }
         })
         .collect();
 
