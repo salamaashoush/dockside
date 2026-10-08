@@ -1,18 +1,23 @@
-use gpui::{Context, Render, Styled, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, Context, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::{
-  Disableable, Sizable,
+  Disableable, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  label::Label,
   scroll::ScrollableElement,
   switch::Switch,
   theme::ActiveTheme,
   v_flex,
 };
 
-use crate::docker::PruneResult;
+use crate::assets::AppIcon;
+use crate::docker::{DiskUsageSummary, PruneResult};
 use crate::services;
-use crate::ui::components::form_section;
+use crate::state::{GlobalDockerState, StateChanged, settings_state};
+use crate::ui::components::{PageHeader, setting_group, setting_row, toolbar_button};
+
+fn bytes(n: i64) -> String {
+  bytesize::ByteSize(u64::try_from(n).unwrap_or(0)).to_string()
+}
 
 /// Options for prune operation
 #[derive(Debug, Clone, Default)]
@@ -59,7 +64,7 @@ pub struct PruneResultDisplay {
 pub struct PruneView {
   options: PruneOptions,
   result_display: PruneResultDisplay,
-  disk_usage: Option<crate::docker::DiskUsageSummary>,
+  disk_usage: Option<DiskUsageSummary>,
 }
 
 impl PruneView {
@@ -69,6 +74,19 @@ impl PruneView {
       result_display: PruneResultDisplay::default(),
       disk_usage: None,
     };
+    // Built at app start, usually before Docker connects; refresh once the
+    // resource lists land and after anything that changes disk usage.
+    if let Some(state) = cx.try_global::<GlobalDockerState>().map(|g| g.0.clone()) {
+      cx.subscribe(&state, |_this, _state, event: &StateChanged, cx| {
+        if matches!(
+          event,
+          StateChanged::ContainersUpdated | StateChanged::ImagesUpdated | StateChanged::VolumesUpdated
+        ) {
+          Self::refresh_disk_usage(cx);
+        }
+      })
+      .detach();
+    }
     Self::refresh_disk_usage(cx);
     view
   }
@@ -128,67 +146,81 @@ impl PruneView {
     }
   }
 
-  fn render_disk_usage(&self, cx: &Context<'_, Self>) -> Option<impl IntoElement> {
+  fn render_disk_usage(u: &DiskUsageSummary, cx: &App) -> gpui::Div {
     let colors = cx.theme().colors;
-    self.disk_usage.as_ref().map(|u| {
-      let line = |label: &'static str, count: usize, size: i64, reclaimable: i64| {
-        h_flex()
-          .w_full()
-          .py(px(3.))
-          .gap(px(8.))
-          .items_baseline()
-          .child(
-            div()
-              .w(px(110.))
-              .flex_shrink_0()
-              .text_xs()
-              .whitespace_nowrap()
-              .text_color(colors.muted_foreground)
-              .child(label),
-          )
-          .child(
-            div()
-              .flex_1()
-              .min_w_0()
-              .text_xs()
-              .text_color(colors.foreground)
-              .child(format!(
-                "{count} · {} · {} reclaimable",
-                bytesize::ByteSize(u64::try_from(size).unwrap_or(0)),
-                bytesize::ByteSize(u64::try_from(reclaimable).unwrap_or(0))
-              )),
-          )
-      };
-
+    let tile = |label: &'static str, count: usize, size: i64, reclaimable: i64| {
       v_flex()
-        .w_full()
-        .child(line("Images", u.images_count, u.images_size, u.images_reclaimable))
-        .child(line(
-          "Containers",
-          u.containers_count,
-          u.containers_size,
-          u.containers_reclaimable,
-        ))
-        .child(line(
-          "Local volumes",
-          u.volumes_count,
-          u.volumes_size,
-          u.volumes_reclaimable,
-        ))
-        .child(line(
-          "Build cache",
-          u.build_cache_count,
-          u.build_cache_size,
-          u.build_cache_reclaimable,
-        ))
-    })
+        .flex_1()
+        .min_w_0()
+        .p(px(14.))
+        .gap(px(4.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.sidebar.opacity(0.5))
+        .child(div().text_xs().text_color(colors.muted_foreground).child(label))
+        .child(
+          div()
+            .text_lg()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(if reclaimable > 0 {
+              colors.foreground
+            } else {
+              colors.muted_foreground
+            })
+            .child(bytes(reclaimable)),
+        )
+        .child(
+          div()
+            .text_xs()
+            .text_color(colors.muted_foreground)
+            .child(format!("reclaimable of {} · {count} total", bytes(size))),
+        )
+    };
+    h_flex()
+      .w_full()
+      .gap(px(12.))
+      .child(tile("Images", u.images_count, u.images_size, u.images_reclaimable))
+      .child(tile(
+        "Containers",
+        u.containers_count,
+        u.containers_size,
+        u.containers_reclaimable,
+      ))
+      .child(tile("Volumes", u.volumes_count, u.volumes_size, u.volumes_reclaimable))
+      .child(tile(
+        "Build cache",
+        u.build_cache_count,
+        u.build_cache_size,
+        u.build_cache_reclaimable,
+      ))
   }
 
-  fn render_result(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+  /// Estimated bytes the current selection would free, when known.
+  fn selected_reclaimable(&self) -> Option<i64> {
+    let u = self.disk_usage.as_ref()?;
+    let o = &self.options;
+    let mut total = 0;
+    if o.prune_containers {
+      total += u.containers_reclaimable;
+    }
+    if o.prune_images {
+      total += u.images_reclaimable;
+    }
+    if o.prune_volumes {
+      total += u.volumes_reclaimable;
+    }
+    if o.prune_build_cache {
+      total += u.build_cache_reclaimable;
+    }
+    Some(total)
+  }
+
+  fn render_result(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
     let colors = cx.theme().colors;
     let display = &self.result_display;
 
-    if display.is_loading {
+    let el = if display.is_loading {
       div()
         .w_full()
         .py(px(8.))
@@ -255,294 +287,267 @@ impl PruneView {
         )
         .child(div().text_sm().text_color(colors.secondary_foreground).child(summary))
     } else {
-      div()
-    }
+      return None;
+    };
+    Some(el)
   }
 }
 
 impl Render for PruneView {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let colors = cx.theme().colors;
-    let o = &self.options;
+    let o = self.options.clone();
     let can_prune = !o.is_empty() && !self.result_display.is_loading;
     let is_loading = self.result_display.is_loading;
-    let disk_section = self.render_disk_usage(cx);
+    let kubernetes_enabled = settings_state(cx).read(cx).settings.kubernetes_enabled;
+    let usage = self.disk_usage.clone();
+    let reclaim = |pick: fn(&DiskUsageSummary) -> i64| usage.as_ref().map(pick).filter(|n| *n > 0).map(bytes);
 
-    // Label + description on the left, switch pinned to the far right
-    // of the full-width row.
-    let opt = |label: &'static str, desc: &'static str, on: gpui::AnyElement| {
+    let toggle = |id: &'static str, checked: bool, apply: fn(&mut PruneOptions, bool), cx: &mut Context<'_, Self>| {
+      Switch::new(id)
+        .checked(checked)
+        .on_click(cx.listener(move |this, c: &bool, _w, cx| {
+          apply(&mut this.options, *c);
+          cx.notify();
+        }))
+    };
+    let describe = |base: &'static str, size: Option<String>| -> String {
+      match size {
+        Some(size) => format!("{base} · {size} reclaimable"),
+        None => base.to_string(),
+      }
+    };
+    let warn = |text: &'static str| -> AnyElement {
       h_flex()
         .w_full()
-        .py(px(8.))
-        .gap(px(16.))
+        .pb(px(10.))
+        .gap(px(6.))
         .items_center()
-        .justify_between()
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(1.))
-            .child(div().text_sm().text_color(colors.foreground).child(label))
-            .child(div().text_xs().text_color(colors.muted_foreground).child(desc)),
-        )
-        .child(div().flex_shrink_0().child(on))
-    };
-    // Indented secondary toggle under its parent option.
-    let sub = |label: &'static str, on: gpui::AnyElement| {
-      h_flex()
-        .w_full()
-        .py(px(6.))
-        .pl(px(20.))
-        .gap(px(12.))
-        .items_center()
-        .justify_between()
-        .child(
-          div()
-            .flex_1()
-            .min_w_0()
-            .text_xs()
-            .text_color(colors.muted_foreground)
-            .child(label),
-        )
-        .child(div().flex_shrink_0().child(on))
-    };
-    let warn = |text: &'static str| {
-      div()
-        .w_full()
-        .pl(px(20.))
-        .pb(px(4.))
         .text_xs()
         .text_color(colors.danger)
+        .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
         .child(text)
+        .into_any_element()
+    };
+    let nested = |row: gpui::Div| -> AnyElement { div().pl(px(20.)).child(row).into_any_element() };
+
+    let mut docker_rows: Vec<AnyElement> = vec![
+      setting_row(
+        "Stopped containers",
+        Some(&describe(
+          "Remove every container that is not running",
+          reclaim(|u| u.containers_reclaimable),
+        )),
+        toggle("containers", o.prune_containers, |o, c| o.prune_containers = c, cx),
+        cx,
+      )
+      .into_any_element(),
+      setting_row(
+        "Unused images",
+        Some(&describe(
+          "Remove images no container uses",
+          reclaim(|u| u.images_reclaimable),
+        )),
+        toggle("images", o.prune_images, |o, c| o.prune_images = c, cx),
+        cx,
+      )
+      .into_any_element(),
+    ];
+    if o.prune_images {
+      docker_rows.push(nested(setting_row(
+        "Only dangling images",
+        Some("Keep tagged images, remove untagged layers only"),
+        toggle(
+          "dangling-only",
+          o.images_dangling_only,
+          |o, c| o.images_dangling_only = c,
+          cx,
+        ),
+        cx,
+      )));
+    }
+    docker_rows.push(
+      setting_row(
+        "Unused volumes",
+        Some(&describe(
+          "Remove volumes no container mounts",
+          reclaim(|u| u.volumes_reclaimable),
+        )),
+        toggle("volumes", o.prune_volumes, |o, c| o.prune_volumes = c, cx),
+        cx,
+      )
+      .into_any_element(),
+    );
+    if o.prune_volumes {
+      docker_rows.push(warn("Removing volumes permanently deletes the data stored in them."));
+    }
+    docker_rows.push(
+      setting_row(
+        "Unused networks",
+        Some("Remove user-defined networks with no attached containers"),
+        toggle("networks", o.prune_networks, |o, c| o.prune_networks = c, cx),
+        cx,
+      )
+      .into_any_element(),
+    );
+    docker_rows.push(
+      setting_row(
+        "Build cache",
+        Some(&describe(
+          "Remove dangling BuildKit cache",
+          reclaim(|u| u.build_cache_reclaimable),
+        )),
+        toggle(
+          "build-cache",
+          o.prune_build_cache,
+          |o, c| {
+            o.prune_build_cache = c;
+            if !c {
+              o.build_cache_all = false;
+            }
+          },
+          cx,
+        ),
+        cx,
+      )
+      .into_any_element(),
+    );
+    if o.prune_build_cache {
+      docker_rows.push(nested(setting_row(
+        "Include in-use cache",
+        Some("Remove all build cache, forcing full rebuilds"),
+        toggle("build-cache-all", o.build_cache_all, |o, c| o.build_cache_all = c, cx),
+        cx,
+      )));
+    }
+
+    let k8s_group = kubernetes_enabled.then(|| {
+      let mut rows: Vec<AnyElement> = vec![
+        setting_row(
+          "Finished pods",
+          Some("Remove completed and failed pods in the selected namespace"),
+          toggle(
+            "k8s-pods",
+            o.prune_k8s_pods,
+            |o, c| {
+              o.prune_k8s_pods = c;
+              if !c {
+                o.prune_k8s_pods_all = false;
+              }
+            },
+            cx,
+          ),
+          cx,
+        )
+        .into_any_element(),
+      ];
+      if o.prune_k8s_pods {
+        rows.push(nested(setting_row(
+          "Include running pods",
+          Some("Delete every pod, including running workloads"),
+          toggle(
+            "k8s-pods-all",
+            o.prune_k8s_pods_all,
+            |o, c| o.prune_k8s_pods_all = c,
+            cx,
+          ),
+          cx,
+        )));
+        if o.prune_k8s_pods_all {
+          rows.push(warn("This deletes all pods, including running workloads."));
+        }
+      }
+      rows.push(
+        setting_row(
+          "Deployments",
+          Some("Remove all deployments and their pods"),
+          toggle(
+            "k8s-deployments",
+            o.prune_k8s_deployments,
+            |o, c| o.prune_k8s_deployments = c,
+            cx,
+          ),
+          cx,
+        )
+        .into_any_element(),
+      );
+      if o.prune_k8s_deployments {
+        rows.push(warn("Deleting deployments also deletes their pods."));
+      }
+      rows.push(
+        setting_row(
+          "Services",
+          Some("Remove all services"),
+          toggle(
+            "k8s-services",
+            o.prune_k8s_services,
+            |o, c| o.prune_k8s_services = c,
+            cx,
+          ),
+          cx,
+        )
+        .into_any_element(),
+      );
+      setting_group("Kubernetes", rows, cx)
+    });
+
+    let prune_label = if is_loading {
+      "Pruning…".to_string()
+    } else {
+      match self.selected_reclaimable() {
+        Some(n) if n > 0 => format!("Prune {}", bytes(n)),
+        _ => "Prune".to_string(),
+      }
     };
 
-    let images_checked = o.prune_images;
-    let volumes_checked = o.prune_volumes;
-    let build_cache_checked = o.prune_build_cache;
-    let k8s_pods_checked = o.prune_k8s_pods;
-    let k8s_pods_all = o.prune_k8s_pods_all;
-    let k8s_deployments_checked = o.prune_k8s_deployments;
+    let header = PageHeader::new("Prune")
+      .subtitle("Free disk space by removing resources nothing is using")
+      .action(
+        toolbar_button(
+          "prune-refresh",
+          Icon::new(AppIcon::Refresh),
+          "Refresh disk usage",
+          false,
+        )
+        .on_click(cx.listener(|_this, _ev, _window, cx| Self::refresh_disk_usage(cx))),
+      )
+      .action(
+        Button::new("prune-run")
+          .label(prune_label)
+          .danger()
+          .small()
+          .loading(is_loading)
+          .disabled(!can_prune)
+          .on_click(cx.listener(|this, _ev, _window, cx| {
+            let options = this.get_options();
+            if options.is_empty() || this.result_display.is_loading {
+              return;
+            }
+            this.set_loading(true);
+            services::prune_docker(cx.entity(), &options, cx);
+            cx.notify();
+          })),
+      );
 
-    div()
-      .size_full()
-      .bg(colors.background)
-      .flex()
-      .flex_col()
-      // Title bar
-      .child(
-        h_flex()
-          .w_full()
-          .h(px(56.))
-          .px(px(20.))
-          .gap(px(16.))
-          .items_center()
-          .justify_between()
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            v_flex()
-              .gap(px(2.))
-              .child(
-                Label::new("Prune")
-                  .text_color(colors.foreground)
-                  .font_weight(gpui::FontWeight::SEMIBOLD),
-              )
-              .child(
-                div()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .child("Remove unused Docker and Kubernetes resources to free up disk space"),
-              ),
-          )
-          .child(
-            h_flex()
-              .gap(px(8.))
-              .items_center()
-              .child(
-                Button::new("prune-refresh")
-                  .label("Refresh")
-                  .ghost()
-                  .small()
-                  .on_click(cx.listener(|_this, _ev, _window, cx| {
-                    Self::refresh_disk_usage(cx);
-                  })),
-              )
-              .child(
-                Button::new("prune-run")
-                  .label(if is_loading { "Pruning..." } else { "Prune" })
-                  .primary()
-                  .disabled(!can_prune)
-                  .on_click(cx.listener(|this, _ev, _window, cx| {
-                    let options = this.get_options();
-                    if options.is_empty() || this.result_display.is_loading {
-                      return;
-                    }
-                    this.set_loading(true);
-                    services::prune_docker(cx.entity(), &options, cx);
-                    cx.notify();
-                  })),
-              ),
-          ),
-      )
-      // Scrollable content
-      .child(
-        div()
-          .id("prune-scroll")
-          .flex_1()
-          .overflow_y_scrollbar()
-          .px(px(20.))
-          .py(px(16.))
-          .child(
-            v_flex()
-              .w_full()
-              .when_some(disk_section, |el, section| {
-                el.child(form_section("Disk usage", cx)).child(section)
-              })
-              .child(form_section("Docker", cx))
-              .child(opt(
-                "Containers",
-                "Remove all stopped containers",
-                Switch::new("containers")
-                  .checked(o.prune_containers)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_containers = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .child(opt(
-                "Images",
-                "Remove unused images",
-                Switch::new("images")
-                  .checked(images_checked)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_images = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .when(images_checked, |el| {
-                el.child(sub(
-                  "Only dangling images (untagged)",
-                  Switch::new("dangling-only")
-                    .checked(o.images_dangling_only)
-                    .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                      this.options.images_dangling_only = *c;
-                      cx.notify();
-                    }))
-                    .into_any_element(),
-                ))
-              })
-              .child(opt(
-                "Volumes",
-                "Remove unused volumes (data loss)",
-                Switch::new("volumes")
-                  .checked(volumes_checked)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_volumes = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .when(volumes_checked, |el| {
-                el.child(warn("Removing volumes permanently deletes their data."))
-              })
-              .child(opt(
-                "Networks",
-                "Remove unused networks",
-                Switch::new("networks")
-                  .checked(o.prune_networks)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_networks = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .child(opt(
-                "Build cache",
-                "Remove BuildKit build cache",
-                Switch::new("build-cache")
-                  .checked(build_cache_checked)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_build_cache = *c;
-                    if !*c {
-                      this.options.build_cache_all = false;
-                    }
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .when(build_cache_checked, |el| {
-                el.child(sub(
-                  "Remove ALL build cache (including in-use)",
-                  Switch::new("build-cache-all")
-                    .checked(o.build_cache_all)
-                    .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                      this.options.build_cache_all = *c;
-                      cx.notify();
-                    }))
-                    .into_any_element(),
-                ))
-              })
-              .child(form_section("Kubernetes", cx))
-              .child(opt(
-                "Pods",
-                "Remove completed/failed pods",
-                Switch::new("k8s-pods")
-                  .checked(k8s_pods_checked)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_k8s_pods = *c;
-                    if !*c {
-                      this.options.prune_k8s_pods_all = false;
-                    }
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .when(k8s_pods_checked, |el| {
-                el.child(sub(
-                  "Delete ALL pods (including running)",
-                  Switch::new("k8s-pods-all")
-                    .checked(k8s_pods_all)
-                    .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                      this.options.prune_k8s_pods_all = *c;
-                      cx.notify();
-                    }))
-                    .into_any_element(),
-                ))
-              })
-              .when(k8s_pods_checked && k8s_pods_all, |el| {
-                el.child(warn("This deletes ALL pods including running workloads."))
-              })
-              .child(opt(
-                "Deployments",
-                "Remove all deployments (and their pods)",
-                Switch::new("k8s-deployments")
-                  .checked(k8s_deployments_checked)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_k8s_deployments = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .when(k8s_deployments_checked, |el| {
-                el.child(warn("Deleting deployments also deletes their pods."))
-              })
-              .child(opt(
-                "Services",
-                "Remove all services",
-                Switch::new("k8s-services")
-                  .checked(o.prune_k8s_services)
-                  .on_click(cx.listener(|this, c: &bool, _w, cx| {
-                    this.options.prune_k8s_services = *c;
-                    cx.notify();
-                  }))
-                  .into_any_element(),
-              ))
-              .child(div().h(px(8.)))
-              .child(self.render_result(cx)),
-          ),
-      )
+    v_flex().size_full().bg(colors.background).child(header).child(
+      div()
+        .id("prune-scroll")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scrollbar()
+        .child(
+          v_flex()
+            .w_full()
+            .max_w(px(960.))
+            .px(px(24.))
+            .py(px(20.))
+            .gap(px(24.))
+            .when_some(usage.as_ref(), |el, u| el.child(Self::render_disk_usage(u, cx)))
+            .children(self.render_result(cx))
+            .child(setting_group("Docker", docker_rows, cx))
+            .children(k8s_group),
+        ),
+    )
   }
 }
 
