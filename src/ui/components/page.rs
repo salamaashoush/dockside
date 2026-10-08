@@ -120,11 +120,23 @@ impl RenderOnce for PageHeader {
                   .child(self.title),
               )
               .when_some(self.subtitle, |el, sub| {
-                el.child(div().text_xs().text_color(colors.muted_foreground).truncate().child(sub))
+                el.child(
+                  div()
+                    .text_xs()
+                    .text_color(colors.muted_foreground)
+                    .truncate()
+                    .child(sub),
+                )
               }),
           ),
       )
-      .child(h_flex().flex_shrink_0().gap(px(4.)).items_center().children(self.actions))
+      .child(
+        h_flex()
+          .flex_shrink_0()
+          .gap(px(4.))
+          .items_center()
+          .children(self.actions),
+      )
   }
 }
 
@@ -228,7 +240,11 @@ where
     .filter(|s: &SharedString| !s.is_empty())
     .collect::<Vec<_>>()
     .join("  ·  ");
-  div().text_xs().text_color(colors.muted_foreground).truncate().child(text)
+  div()
+    .text_xs()
+    .text_color(colors.muted_foreground)
+    .truncate()
+    .child(text)
 }
 
 /// The body of a resource row: icon tile, title, meta line, and a
@@ -312,7 +328,13 @@ impl RenderOnce for ResourceRow {
           )
           .children(self.meta),
       )
-      .child(h_flex().flex_shrink_0().gap(px(8.)).items_center().children(self.trailing))
+      .child(
+        h_flex()
+          .flex_shrink_0()
+          .gap(px(8.))
+          .items_center()
+          .children(self.trailing),
+      )
   }
 }
 
@@ -334,7 +356,12 @@ pub fn section_label(text: impl Into<SharedString>, count: Option<usize>, cx: &A
         .child(text.into()),
     )
     .when_some(count, |el, n| {
-      el.child(div().text_xs().text_color(colors.muted_foreground.opacity(0.7)).child(n.to_string()))
+      el.child(
+        div()
+          .text_xs()
+          .text_color(colors.muted_foreground.opacity(0.7))
+          .child(n.to_string()),
+      )
     })
 }
 
@@ -452,7 +479,12 @@ pub fn empty_state(
 }
 
 /// Clickable chip that opens a URL, used for published ports.
-pub fn link_chip(id: impl Into<ElementId>, label: impl Into<SharedString>, url: String, cx: &App) -> gpui::Stateful<gpui::Div> {
+pub fn link_chip(
+  id: impl Into<ElementId>,
+  label: impl Into<SharedString>,
+  url: String,
+  cx: &App,
+) -> gpui::Stateful<gpui::Div> {
   let colors = cx.theme().colors;
   div()
     .id(id)

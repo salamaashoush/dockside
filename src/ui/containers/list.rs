@@ -15,8 +15,8 @@ use crate::docker::{ContainerInfo, ContainerState};
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
-  PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_line, render_error, render_loading, row_action,
-  search_bar, section_label, status_badge, toolbar_button,
+  PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_line, render_error, render_loading,
+  row_action, search_bar, section_label, status_badge, toolbar_button,
 };
 
 const COMPOSE_PROJECT_LABEL: &str = "com.docker.compose.project";
@@ -88,7 +88,12 @@ impl ContainerListDelegate {
       }
     }
     let sort = |v: &mut Vec<ContainerInfo>| {
-      v.sort_by(|a, b| b.state.is_running().cmp(&a.state.is_running()).then_with(|| a.name.cmp(&b.name)));
+      v.sort_by(|a, b| {
+        b.state
+          .is_running()
+          .cmp(&a.state.is_running())
+          .then_with(|| a.name.cmp(&b.name))
+      });
     };
     let mut groups: Vec<ContainerGroup> = by_project
       .into_iter()
@@ -111,7 +116,13 @@ impl ContainerListDelegate {
   }
 
   fn container_at(&self, ix: IndexPath, cx: &App) -> Option<ContainerInfo> {
-    self.groups(cx).into_iter().nth(ix.section)?.containers.into_iter().nth(ix.row)
+    self
+      .groups(cx)
+      .into_iter()
+      .nth(ix.section)?
+      .containers
+      .into_iter()
+      .nth(ix.row)
   }
 }
 
@@ -397,25 +408,37 @@ impl ListDelegate for ContainerListDelegate {
 
     let quick_action = if is_running {
       let id = container_id.clone();
-      row_action(SharedString::from(format!("{row}-stop")), Icon::new(AppIcon::Stop), "Stop")
-        .on_click(move |_, _, cx| {
-          cx.stop_propagation();
-          services::stop_container(id.clone(), cx);
-        })
+      row_action(
+        SharedString::from(format!("{row}-stop")),
+        Icon::new(AppIcon::Stop),
+        "Stop",
+      )
+      .on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        services::stop_container(id.clone(), cx);
+      })
     } else if paused {
       let id = container_id.clone();
-      row_action(SharedString::from(format!("{row}-resume")), Icon::new(AppIcon::Play), "Resume")
-        .on_click(move |_, _, cx| {
-          cx.stop_propagation();
-          services::unpause_container(id.clone(), cx);
-        })
+      row_action(
+        SharedString::from(format!("{row}-resume")),
+        Icon::new(AppIcon::Play),
+        "Resume",
+      )
+      .on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        services::unpause_container(id.clone(), cx);
+      })
     } else {
       let id = container_id.clone();
-      row_action(SharedString::from(format!("{row}-start")), Icon::new(AppIcon::Play), "Start")
-        .on_click(move |_, _, cx| {
-          cx.stop_propagation();
-          services::start_container(id.clone(), cx);
-        })
+      row_action(
+        SharedString::from(format!("{row}-start")),
+        Icon::new(AppIcon::Play),
+        "Start",
+      )
+      .on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        services::start_container(id.clone(), cx);
+      })
     };
 
     let mut row_el = ResourceRow::new(container.name.clone())
@@ -737,7 +760,11 @@ impl Render for ContainerList {
         } else if containers_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().px(px(8.)).py(px(4.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };
