@@ -1,10 +1,9 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, FontWeight, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
@@ -15,7 +14,10 @@ use crate::assets::AppIcon;
 use crate::kubernetes::NodeInfo;
 use crate::services;
 use crate::state::{DockerState, FavoriteRef, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_k8s_error, render_loading};
+use crate::ui::components::{
+  PAGE_INSET, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
+  search_bar, status_badge, toolbar_button,
+};
 
 pub enum NodeListEvent {
   Selected(NodeInfo),
@@ -59,31 +61,18 @@ impl ListDelegate for NodeListDelegate {
   ) -> Option<Self::Item> {
     let nodes = self.filtered_nodes(cx);
     let node = nodes.get(ix.row)?;
-    let colors = &cx.theme().colors;
 
     let global_selection = &self.docker_state.read(cx).selection;
     let is_selected = matches!(global_selection, Selection::Node(name) if *name == node.name);
 
-    let is_ready = node.status == "Ready";
-    let icon_bg = if !is_ready {
-      colors.danger
+    let (status, tone) = if node.status != "Ready" {
+      (node.status.clone(), Tone::Danger)
     } else if node.unschedulable {
-      colors.warning
+      ("Cordoned".to_string(), Tone::Warning)
     } else {
-      colors.success
+      (node.status.clone(), Tone::Success)
     };
-
-    let roles = if node.roles.is_empty() {
-      "worker".to_string()
-    } else {
-      node.roles.join(",")
-    };
-    let status_text = if node.unschedulable && is_ready {
-      "Ready,SchedulingDisabled".to_string()
-    } else {
-      node.status.clone()
-    };
-    let subtitle = format!("{roles} · {} · {}", node.version, node.age);
+    let row = SharedString::from(format!("node-{}", node.name));
 
     let node_name = node.name.clone();
     let unschedulable = node.unschedulable;
@@ -92,8 +81,7 @@ impl ListDelegate for NodeListDelegate {
     };
     let pinned = services::is_favorite(&pin, cx);
 
-    let row = ix.row;
-    let menu_button = Button::new(("menu", row))
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -137,74 +125,36 @@ impl ListDelegate for NodeListDelegate {
         menu
       });
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(icon_bg)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(AppIcon::Machine).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap(px(2.))
-              .child(
-                div()
-                  .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(node.name.clone()),
-              )
-              .child(
-                div()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(subtitle),
-              ),
-          )
-          .child(
-            div()
-              .flex_shrink_0()
-              .px(px(8.))
-              .py(px(2.))
-              .rounded(px(4.))
-              .bg(icon_bg.opacity(0.2))
-              .text_xs()
-              .font_weight(gpui::FontWeight::MEDIUM)
-              .text_color(icon_bg)
-              .child(status_text),
-          ),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let mut row_el = ResourceRow::new(node.name.clone())
+      .leading(icon_tile(Icon::new(AppIcon::Machine), tone, cx))
+      .meta(meta_line(
+        [
+          node.version.clone(),
+          if node.cpu_capacity.is_empty() {
+            String::new()
+          } else {
+            format!("{} CPU", node.cpu_capacity)
+          },
+          node.mem_capacity.clone(),
+          node.age.clone(),
+        ],
+        cx,
+      ));
+    if node.roles.is_empty() {
+      row_el = row_el.title_suffix(meta_chip("worker", cx));
+    }
+    for role in &node.roles {
+      row_el = row_el.title_suffix(meta_chip(role.clone(), cx));
+    }
+    let row_el = row_el.trailing(status_badge(status, tone, cx)).trailing(menu_button);
 
     Some(
-      ListItem::new(ix)
-        .py(px(6.))
-        .rounded(px(6.))
-        .overflow_hidden()
+      ListItem::new(row)
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(8.))
         .selected(is_selected)
-        .child(item_content),
+        .child(row_el),
     )
   }
 
@@ -304,41 +254,29 @@ impl NodeList {
   }
 
   fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
     let k8s_available = self.docker_state.read(cx).k8s_available;
-    let title = if k8s_available {
-      "No Nodes"
+    let (title, description) = if k8s_available {
+      (
+        "No nodes",
+        "The cluster reported no nodes. Add one to start scheduling workloads.",
+      )
     } else {
-      "Kubernetes Unavailable"
+      (
+        "Kubernetes unavailable",
+        "Nodes show up here once the cluster API is reachable.",
+      )
     };
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Machine)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child(title),
-      )
+    empty_state(Icon::new(AppIcon::Machine), title, description, Vec::new(), cx)
+  }
+
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No nodes match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -374,74 +312,76 @@ impl Render for NodeList {
     }
 
     let toolbar = h_flex()
-      .h(px(52.))
+      .h(px(44.))
       .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
+      .flex_shrink_0()
+      .px(px(PAGE_INSET))
+      .gap(px(12.))
       .items_center()
       .justify_between()
-      .flex_shrink_0()
+      .border_b_1()
+      .border_color(colors.border)
       .child(
         v_flex()
-          .child(Label::new("Nodes"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+          .min_w_0()
+          .child(
+            div()
+              .text_sm()
+              .font_weight(FontWeight::SEMIBOLD)
+              .text_color(colors.foreground)
+              .truncate()
+              .child("Nodes"),
+          )
+          .child(
+            div()
+              .text_xs()
+              .text_color(colors.muted_foreground)
+              .truncate()
+              .child(subtitle),
+          ),
       )
       .child(
         h_flex()
+          .flex_shrink_0()
+          .gap(px(4.))
           .items_center()
-          .gap(px(8.))
           .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
+            toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+              |this, _ev, window, cx| {
                 this.toggle_search(window, cx);
-              })),
+              },
+            )),
+          )
+          .child(
+            toolbar_button("nodes-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
+              .on_click(|_, _, cx| services::refresh_nodes(cx)),
           )
           .child(
             Button::new("nodes-add")
-              .icon(IconName::Plus)
-              .ghost()
-              .compact()
-              .on_click(cx.listener(|_this, _ev, window, cx| {
-                super::join_dialog::open_add_node_dialog(window, cx);
-              })),
-          )
-          .child(
-            Button::new("nodes-refresh")
-              .icon(Icon::new(AppIcon::Refresh))
-              .ghost()
-              .compact()
-              .on_click(|_, _, cx| services::refresh_nodes(cx)),
+              .label("Add")
+              .icon(Icon::new(AppIcon::Plus))
+              .primary()
+              .small()
+              .on_click(|_, window, cx| super::join_dialog::open_add_node_dialog(window, cx)),
           ),
       );
 
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
-          })),
-      )
-    } else {
-      None
-    };
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
+          }))
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &nodes_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("nodes", cx),
@@ -450,10 +390,16 @@ impl Render for NodeList {
         render_k8s_error("nodes", &msg, |_ev, _window, cx| services::refresh_nodes(cx), cx)
       }
       LoadState::Loaded => {
-        if filtered == 0 {
+        if filtered == 0 && is_filtering {
+          self.render_no_results(cx)
+        } else if filtered == 0 {
           self.render_empty(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };

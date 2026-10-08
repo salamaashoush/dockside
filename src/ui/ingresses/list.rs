@@ -1,10 +1,9 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, FontWeight, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
@@ -15,7 +14,12 @@ use crate::assets::AppIcon;
 use crate::kubernetes::IngressInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_k8s_error, render_loading};
+use crate::ui::components::{
+  PAGE_INSET, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_chip, meta_line, render_k8s_error,
+  render_loading, search_bar, toolbar_button,
+};
+
+const MAX_HOST_CHIPS: usize = 2;
 
 pub enum IngressListEvent {
   Selected(IngressInfo),
@@ -73,7 +77,6 @@ impl ListDelegate for IngressListDelegate {
   ) -> Option<Self::Item> {
     let items = self.filtered(cx);
     let i = items.get(ix.row)?;
-    let colors = &cx.theme().colors;
 
     let global_selection = &self.docker_state.read(cx).selection;
     let is_selected = matches!(global_selection, Selection::Ingress { name, namespace } if *name == i.name && *namespace == i.namespace);
@@ -85,15 +88,9 @@ impl ListDelegate for IngressListDelegate {
     };
     let pinned = services::is_favorite(&pin_favorite, cx);
 
-    let icon_bg = colors.primary;
-    let subtitle = if i.hosts.is_empty() {
-      i.namespace.clone()
-    } else {
-      format!("{} • {}", i.namespace, i.hosts.join(", "))
-    };
+    let row = SharedString::from(format!("ing-{}-{}", i.namespace, i.name));
 
-    let row = ix.row;
-    let menu_button = Button::new(("menu", row))
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -133,61 +130,39 @@ impl ListDelegate for IngressListDelegate {
           }))
       });
 
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(icon_bg)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(AppIcon::Service).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap(px(2.))
-              .child(
-                div()
-                  .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(i.name.clone()),
-              )
-              .child(
-                div()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(subtitle),
-              ),
-          ),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let mut row_el = ResourceRow::new(i.name.clone())
+      .leading(icon_tile(Icon::new(AppIcon::Service), Tone::Accent, cx))
+      .meta(meta_line(
+        [i.namespace.clone(), i.addresses.join(", "), i.age.clone()],
+        cx,
+      ));
+    if let Some(class) = &i.class_name {
+      row_el = row_el.title_suffix(meta_chip(class.clone(), cx));
+    }
+    for (n, host) in i.hosts.iter().enumerate().take(MAX_HOST_CHIPS) {
+      // Wildcard hosts are patterns, not addresses a browser can open.
+      row_el = if host.contains('*') {
+        row_el.title_suffix(meta_chip(host.clone(), cx))
+      } else {
+        row_el.title_suffix(link_chip(
+          SharedString::from(format!("{row}-host-{n}")),
+          host.clone(),
+          format!("http://{host}"),
+          cx,
+        ))
+      };
+    }
+    if i.hosts.len() > MAX_HOST_CHIPS {
+      row_el = row_el.title_suffix(meta_chip(format!("+{}", i.hosts.len() - MAX_HOST_CHIPS), cx));
+    }
+    let row_el = row_el.trailing(menu_button);
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
-      .overflow_hidden()
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -286,35 +261,23 @@ impl IngressList {
   }
 
   fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Service)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Ingresses"),
-      )
+    empty_state(
+      Icon::new(AppIcon::Service),
+      "No Ingresses",
+      "Ingresses in the selected namespace show up here.",
+      Vec::new(),
+      cx,
+    )
+  }
+
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No Ingresses match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -349,78 +312,63 @@ impl Render for IngressList {
     }
 
     let toolbar = h_flex()
-      .h(px(52.))
+      .h(px(44.))
       .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
+      .flex_shrink_0()
+      .px(px(PAGE_INSET))
+      .gap(px(12.))
       .items_center()
       .justify_between()
-      .flex_shrink_0()
+      .border_b_1()
+      .border_color(colors.border)
       .child(
         v_flex()
-          .child(Label::new("Ingresses"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+          .min_w_0()
+          .child(
+            div()
+              .text_sm()
+              .font_weight(FontWeight::SEMIBOLD)
+              .text_color(colors.foreground)
+              .truncate()
+              .child("Ingresses"),
+          )
+          .child(
+            div()
+              .text_xs()
+              .text_color(colors.muted_foreground)
+              .truncate()
+              .child(subtitle),
+          ),
       )
       .child(
         h_flex()
+          .flex_shrink_0()
+          .gap(px(4.))
           .items_center()
-          .gap(px(8.))
           .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
+            toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible)
               .on_click(cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx))),
           )
           .child(
-            Button::new("ing-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _, _| {
-                menu.item(
-                  PopupMenuItem::new("Refresh")
-                    .icon(Icon::new(AppIcon::Refresh))
-                    .on_click(|_, _, cx| services::refresh_ingresses(cx)),
-                )
-              }),
+            toolbar_button("ing-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
+              .on_click(|_, _, cx| services::refresh_ingresses(cx)),
           ),
       );
 
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
-          }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx))),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| this.toggle_search(window, cx)))
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &load_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("ingresses", cx),
@@ -431,10 +379,16 @@ impl Render for IngressList {
         cx,
       ),
       LoadState::Loaded => {
-        if empty {
+        if empty && is_filtering {
+          self.render_no_results(cx)
+        } else if empty {
           Self::render_empty(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };

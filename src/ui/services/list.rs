@@ -1,10 +1,9 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, FontWeight, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   input::{Input, InputState},
-  label::Label,
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
@@ -15,7 +14,12 @@ use crate::assets::AppIcon;
 use crate::kubernetes::ServiceInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
-use crate::ui::components::{render_k8s_error, render_loading};
+use crate::ui::components::{
+  PAGE_INSET, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
+  search_bar, toolbar_button,
+};
+
+const MAX_PORT_CHIPS: usize = 3;
 
 /// Service list events emitted to parent
 pub enum ServiceListEvent {
@@ -81,7 +85,6 @@ impl ListDelegate for ServiceListDelegate {
   ) -> Option<Self::Item> {
     let services = self.filtered_services(cx);
     let service = services.get(ix.row)?;
-    let colors = &cx.theme().colors;
 
     // Use global selection as single source of truth
     let global_selection = &self.docker_state.read(cx).selection;
@@ -94,20 +97,15 @@ impl ListDelegate for ServiceListDelegate {
     };
     let pinned = services::is_favorite(&pin_favorite, cx);
 
-    let icon_bg = colors.primary;
-
-    let subtitle = format!("{} - {}", service.namespace, service.service_type);
-    let ports_display = service.ports_display();
-
     // Check if this is a system service (don't allow delete)
     let is_system_service = matches!(
       service.namespace.as_str(),
       "kube-system" | "kube-public" | "kube-node-lease"
     ) || (service.namespace == "default" && service.name == "kubernetes");
 
-    // Three-dot menu button
-    let row = ix.row;
-    let menu_button = Button::new(("menu", row))
+    let row = SharedString::from(format!("svc-{}-{}", service.namespace, service.name));
+
+    let menu_button = Button::new(SharedString::from(format!("{row}-menu")))
       .icon(IconName::Ellipsis)
       .ghost()
       .xsmall()
@@ -155,73 +153,42 @@ impl ListDelegate for ServiceListDelegate {
         menu
       });
 
-    // Build item content with menu button INSIDE
-    let item_content = h_flex()
-      .w_full()
-      .items_center()
-      .justify_between()
-      .gap(px(8.))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .items_center()
-          .gap(px(10.))
-          .child(
-            div()
-              .size(px(36.))
-              .flex_shrink_0()
-              .rounded(px(8.))
-              .bg(icon_bg)
-              .flex()
-              .items_center()
-              .justify_center()
-              .child(Icon::new(AppIcon::Service).text_color(colors.background)),
-          )
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap(px(2.))
-              .child(
-                div()
-                  .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(service.name.clone()),
-              )
-              .child(
-                div()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .text_ellipsis()
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .child(subtitle),
-              )
-              .when(!ports_display.is_empty(), |el| {
-                el.child(
-                  div()
-                    .text_xs()
-                    .text_color(colors.success)
-                    .text_ellipsis()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(ports_display),
-                )
-              }),
-          ),
-      )
-      .child(div().flex_shrink_0().child(menu_button));
+    let cluster_ip = match service.cluster_ip.as_deref() {
+      Some("None") => "headless".to_string(),
+      Some(ip) => ip.to_string(),
+      None => String::new(),
+    };
 
-    let item = ListItem::new(ix)
-      .py(px(6.))
-      .rounded(px(6.))
-      .overflow_hidden()
+    let mut row_el = ResourceRow::new(service.name.clone())
+      .leading(icon_tile(Icon::new(AppIcon::Service), Tone::Accent, cx))
+      .meta(meta_line(
+        [
+          service.namespace.clone(),
+          cluster_ip,
+          service.external_ips.join(", "),
+          service.age.clone(),
+        ],
+        cx,
+      ))
+      .title_suffix(meta_chip(service.service_type.clone(), cx));
+    for port in service.ports.iter().take(MAX_PORT_CHIPS) {
+      let label = match port.node_port {
+        Some(node_port) => format!("{}:{}/{}", port.port, node_port, port.protocol),
+        None => format!("{}/{}", port.port, port.protocol),
+      };
+      row_el = row_el.title_suffix(meta_chip(label, cx));
+    }
+    if service.ports.len() > MAX_PORT_CHIPS {
+      row_el = row_el.title_suffix(meta_chip(format!("+{}", service.ports.len() - MAX_PORT_CHIPS), cx));
+    }
+    let row_el = row_el.trailing(menu_button);
+
+    let item = ListItem::new(row)
+      .px(px(8.))
+      .py(px(2.))
+      .rounded(px(8.))
       .selected(is_selected)
-      .child(item_content);
+      .child(row_el);
 
     Some(item)
   }
@@ -332,8 +299,36 @@ impl ServiceList {
   }
 
   fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
+
+    if state.k8s_available {
+      return empty_state(
+        Icon::new(AppIcon::Service),
+        "No services",
+        "Services in the selected namespace show up here. Create one here or expose a workload with kubectl.",
+        vec![
+          Button::new("empty-create")
+            .label("Create service")
+            .icon(Icon::new(AppIcon::Plus))
+            .primary()
+            .small()
+            .on_click(|_, window, cx| crate::ui::dialogs::open_create_service_dialog(window, cx))
+            .into_any_element(),
+          Button::new("copy-example")
+            .label("Copy kubectl expose")
+            .icon(IconName::Copy)
+            .ghost()
+            .small()
+            .on_click(|_ev, _window, cx| {
+              cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                "kubectl expose pod nginx --type=NodePort --port=80".to_string(),
+              ));
+            })
+            .into_any_element(),
+        ],
+        cx,
+      );
+    }
 
     // Check if there's a running VM without K8s that we can enable K8s on
     let running_vm_without_k8s = state
@@ -347,158 +342,53 @@ impl ServiceList {
       .find(|vm| vm.status.is_running() && vm.kubernetes)
       .map(|vm| vm.name.clone());
 
-    let (title, show_example) = if state.k8s_available {
-      ("No Services", true)
+    let (message, action) = if let Some(vm_name) = running_vm_without_k8s {
+      (
+        "Kubernetes is not enabled on the current machine.",
+        Some(
+          Button::new("enable-k8s")
+            .label(format!("Enable Kubernetes on '{vm_name}'"))
+            .primary()
+            .small()
+            .on_click(move |_ev, _window, cx| {
+              services::enable_kubernetes(vm_name.clone(), cx);
+            }),
+        ),
+      )
+    } else if let Some(vm_name) = running_vm_with_k8s {
+      (
+        "The Kubernetes API is not responding.",
+        Some(
+          Button::new("restart-k8s")
+            .label(format!("Restart '{vm_name}'"))
+            .primary()
+            .small()
+            .on_click(move |_ev, _window, cx| {
+              services::restart_machine(vm_name.clone(), cx);
+            }),
+        ),
+      )
     } else {
-      ("Kubernetes Unavailable", false)
+      ("Start a Colima VM with Kubernetes enabled.", None)
     };
 
-    v_flex()
-      .flex_1()
-      .w_full()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(
-            Icon::new(AppIcon::Service)
-              .size(px(32.))
-              .text_color(colors.muted_foreground),
-          ),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child(title),
-      )
-      .when(show_example, |el| {
-        el.child(
-          v_flex()
-            .w_full()
-            .items_center()
-            .gap(px(8.))
-            .mt(px(24.))
-            .child(
-              div()
-                .text_sm()
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(colors.secondary_foreground)
-                .child("Get started with an example"),
-            )
-            .child(
-              h_flex()
-                .items_center()
-                .gap(px(4.))
-                .child(
-                  div()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded(px(6.))
-                    .bg(colors.sidebar)
-                    .font_family("monospace")
-                    .text_sm()
-                    .text_color(colors.muted_foreground)
-                    .child("kubectl expose pod nginx --type=NodePort --port=80"),
-                )
-                .child(
-                  Button::new("copy-example")
-                    .icon(IconName::Copy)
-                    .ghost()
-                    .xsmall()
-                    .on_click(|_ev, _window, cx| {
-                      cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                        "kubectl expose pod nginx --type=NodePort --port=80".to_string(),
-                      ));
-                    }),
-                ),
-            ),
-        )
-      })
-      .when(!show_example, |el| {
-        let message = if running_vm_without_k8s.is_some() {
-          "Kubernetes is not enabled on the current machine"
-        } else if running_vm_with_k8s.is_some() {
-          "Kubernetes API is not responding"
-        } else {
-          "Start a Colima VM with Kubernetes enabled"
-        };
-
-        el.child(
-          v_flex()
-            .items_center()
-            .gap(px(12.))
-            .child(div().text_sm().text_color(colors.muted_foreground).child(message))
-            .when_some(running_vm_without_k8s.clone(), |el, vm_name| {
-              el.child(
-                Button::new("enable-k8s")
-                  .label(format!("Enable Kubernetes on '{vm_name}'"))
-                  .primary()
-                  .on_click(move |_ev, _window, cx| {
-                    services::enable_kubernetes(vm_name.clone(), cx);
-                  }),
-              )
-            })
-            .when(
-              running_vm_without_k8s.is_none() && running_vm_with_k8s.is_some(),
-              |el| {
-                let vm_name = running_vm_with_k8s.clone().unwrap();
-                el.child(
-                  Button::new("restart-k8s")
-                    .label(format!("Restart '{vm_name}'"))
-                    .primary()
-                    .on_click(move |_ev, _window, cx| {
-                      services::restart_machine(vm_name.clone(), cx);
-                    }),
-                )
-              },
-            ),
-        )
-      })
+    empty_state(
+      Icon::new(AppIcon::Service),
+      "Kubernetes unavailable",
+      message,
+      action.into_iter().map(IntoElement::into_any_element).collect(),
+      cx,
+    )
   }
 
   fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-    let colors = &cx.theme().colors;
-
-    v_flex()
-      .flex_1()
-      .flex()
-      .items_center()
-      .justify_center()
-      .gap(px(16.))
-      .py(px(48.))
-      .child(
-        div()
-          .size(px(64.))
-          .rounded(px(12.))
-          .bg(colors.sidebar)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::new(AppIcon::Search).text_color(colors.muted_foreground)),
-      )
-      .child(
-        div()
-          .text_xl()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
-          .text_color(colors.secondary_foreground)
-          .child("No Results"),
-      )
-      .child(
-        div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child(format!("No services match \"{}\"", self.search_query)),
-      )
+    empty_state(
+      Icon::new(AppIcon::Search),
+      "No matches",
+      format!("No services match \"{}\".", self.search_query),
+      Vec::new(),
+      cx,
+    )
   }
 }
 
@@ -534,96 +424,77 @@ impl Render for ServiceList {
       self.sync_search_query(cx);
     }
 
-    // Toolbar
     let toolbar = h_flex()
-      .h(px(52.))
+      .h(px(44.))
       .w_full()
-      .px(px(16.))
-      .border_b_1()
-      .border_color(colors.border)
+      .flex_shrink_0()
+      .px(px(PAGE_INSET))
+      .gap(px(12.))
       .items_center()
       .justify_between()
-      .flex_shrink_0()
+      .border_b_1()
+      .border_color(colors.border)
       .child(
         v_flex()
-          .child(Label::new("Services"))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(subtitle)),
+          .min_w_0()
+          .child(
+            div()
+              .text_sm()
+              .font_weight(FontWeight::SEMIBOLD)
+              .text_color(colors.foreground)
+              .truncate()
+              .child("Services"),
+          )
+          .child(
+            div()
+              .text_xs()
+              .text_color(colors.muted_foreground)
+              .truncate()
+              .child(subtitle),
+          ),
       )
       .child(
         h_flex()
+          .flex_shrink_0()
+          .gap(px(4.))
           .items_center()
-          .gap(px(8.))
           .child(
-            Button::new("search")
-              .icon(Icon::new(AppIcon::Search))
-              .when(search_visible, Button::primary)
-              .when(!search_visible, ButtonVariants::ghost)
-              .compact()
-              .on_click(cx.listener(|this, _ev, window, cx| {
+            toolbar_button("search", Icon::new(AppIcon::Search), "Search", search_visible).on_click(cx.listener(
+              |this, _ev, window, cx| {
                 this.toggle_search(window, cx);
-              })),
+              },
+            )),
           )
           .child(
-            Button::new("service-toolbar-actions")
-              .icon(IconName::Ellipsis)
-              .ghost()
-              .compact()
-              .dropdown_menu(|menu, _window, _cx| {
-                menu
-                  .item(
-                    PopupMenuItem::new("Create")
-                      .icon(Icon::new(AppIcon::Plus))
-                      .on_click(|_, window, cx| {
-                        crate::ui::dialogs::open_create_service_dialog(window, cx);
-                      }),
-                  )
-                  .separator()
-                  .item(
-                    PopupMenuItem::new("Refresh")
-                      .icon(Icon::new(AppIcon::Refresh))
-                      .on_click(|_, _, cx| {
-                        services::refresh_services(cx);
-                      }),
-                  )
-              }),
+            toolbar_button("services-refresh", Icon::new(AppIcon::Refresh), "Refresh", false)
+              .on_click(|_, _, cx| services::refresh_services(cx)),
+          )
+          .child(
+            Button::new("service-create")
+              .label("Create")
+              .icon(Icon::new(AppIcon::Plus))
+              .primary()
+              .small()
+              .on_click(|_, window, cx| crate::ui::dialogs::open_create_service_dialog(window, cx)),
           ),
       );
 
-    // Search bar
-    let search_bar = if search_visible {
-      Some(
-        h_flex()
-          .w_full()
-          .h(px(40.))
-          .px(px(12.))
-          .gap(px(8.))
-          .items_center()
-          .bg(colors.sidebar)
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            Icon::new(AppIcon::Search)
-              .size(px(16.))
-              .text_color(colors.muted_foreground),
-          )
-          .child(div().flex_1().when_some(self.search_input.clone(), |el, input| {
-            el.child(Input::new(&input).small().w_full())
+    let search_bar = search_visible.then(|| {
+      let clear = (!self.search_query.is_empty()).then(|| {
+        Button::new("clear-search")
+          .icon(IconName::Close)
+          .ghost()
+          .xsmall()
+          .on_click(cx.listener(|this, _ev, window, cx| {
+            this.toggle_search(window, cx);
           }))
-          .when(!self.search_query.is_empty(), |el| {
-            el.child(
-              Button::new("clear-search")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(|this, _ev, window, cx| {
-                  this.toggle_search(window, cx);
-                })),
-            )
-          }),
-      )
-    } else {
-      None
-    };
+      });
+      let input = self
+        .search_input
+        .clone()
+        .map(|input| Input::new(&input).small().appearance(false).w_full());
+      search_bar(div().children(input), clear, cx)
+    });
 
     let content: gpui::Div = match &services_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("services", cx),
@@ -644,7 +515,11 @@ impl Render for ServiceList {
         } else if services_empty && is_filtering {
           self.render_no_results(cx)
         } else {
-          div().size_full().p(px(8.)).child(List::new(&self.list_state))
+          div()
+            .size_full()
+            .px(px(8.))
+            .py(px(4.))
+            .child(List::new(&self.list_state))
         }
       }
     };
