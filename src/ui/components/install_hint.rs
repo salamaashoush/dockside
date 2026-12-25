@@ -9,7 +9,7 @@ use gpui_kit::component::{
   Icon, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  theme::{ActiveTheme, ThemeColor},
+  theme::ActiveTheme,
   v_flex,
 };
 use gpui_kit::{App, ParentElement, Styled, px};
@@ -34,7 +34,7 @@ fn render_command_row(id: usize, command: &str, cx: &App) -> gpui_kit::Div {
         .rounded(px(4.))
         .border_1()
         .border_color(colors.border)
-        .font_family("monospace")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
         .text_color(colors.foreground)
         .overflow_hidden()
@@ -108,7 +108,7 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui_kit::Div {
       .child(
         gpui_kit::div()
           .text_xs()
-          .font_family("monospace")
+          .font_family(cx.theme().mono_font_family.clone())
           .text_color(colors.link)
           .child(docs.clone()),
       )
@@ -127,7 +127,8 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui_kit::Div {
 
 /// Generic dressed-up error panel for non-install failures (e.g. trivy
 /// returning a non-zero exit code on a junk image).
-pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpui_kit::Div {
+pub fn render_error_panel(headline: &str, err: &str, cx: &App) -> gpui_kit::Div {
+  let colors = &cx.theme().colors;
   let err_owned = err.to_string();
   let err_clone = err_owned.clone();
   let card = v_flex()
@@ -159,7 +160,7 @@ pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpu
     .child(
       gpui_kit::div()
         .text_xs()
-        .font_family("monospace")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_color(colors.muted_foreground)
         .child(err_owned),
     )

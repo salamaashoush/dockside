@@ -531,7 +531,7 @@ impl ContainerDetail {
                   div()
                     .flex_1()
                     .text_xs()
-                    .font_family("monospace")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(colors.foreground)
                     .child(trimmed),
                 ),
@@ -572,7 +572,7 @@ impl ContainerDetail {
                 div()
                   .flex_1()
                   .text_xs()
-                  .font_family("monospace")
+                  .font_family(cx.theme().mono_font_family.clone())
                   .text_color(colors.foreground)
                   .child(title),
               )
@@ -961,7 +961,7 @@ impl ContainerDetail {
         .overflow_y_scrollbar()
         .bg(colors.sidebar)
         .p(px(12.))
-        .font_family("monospace")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
         .text_color(colors.foreground)
         .child(inspect_content),

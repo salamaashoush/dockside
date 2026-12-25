@@ -1,10 +1,10 @@
 //! Image operations
 
 use crate::services::finish_operation;
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 
-use crate::services::{complete_task, fail_task, start_task, with_docker};
-use crate::state::{ImageInspectData, StateChanged, docker_state};
+use crate::services::{ask_docker, complete_task, fail_task, start_task, with_docker};
+use crate::state::{ImageDetails, ImageScan, StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
@@ -115,118 +115,82 @@ pub fn build_image(
   );
 }
 
-/// Scan every local image with Trivy sequentially, marking each
-/// image's `scan_loading` / `scan` / `scan_error` state through the
-/// existing `StateChanged::ImageScan*` pipeline so the detail tab
-/// updates live as we walk the list. A single global task ticks
-/// through the progress bar (1/N) so the user can monitor without
-/// per-image notifications.
+fn set_scan(image_id: &str, scan: ImageScan, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.image_scans.insert(image_id.to_string(), scan);
+    cx.emit(StateChanged::ImageDetailsUpdated);
+  });
+}
+
+/// Scan one image and keep the result.
+fn run_scan(image_id: String, image_ref: String, cx: &mut App) -> Task<()> {
+  set_scan(&image_id, ImageScan::Running, cx);
+  let scan = ask_docker(cx, move |docker| async move {
+    let host = docker.docker_host();
+    tokio::task::spawn_blocking(move || dockside_core::docker::scan_image(&image_ref, &host)).await?
+  });
+  cx.spawn(async move |cx| {
+    let scan = match scan.await {
+      Ok(summary) => ImageScan::Done(summary),
+      Err(err) => ImageScan::Failed(err.to_string()),
+    };
+    cx.update(|cx| set_scan(&image_id, scan, cx));
+  })
+}
+
+pub fn scan_image(image_id: String, image_ref: String, cx: &mut App) {
+  run_scan(image_id, image_ref, cx).detach();
+}
+
+/// Scan every image, one after another because each scan is heavy.
 pub fn scan_all_images(cx: &mut App) {
   let images = docker_state(cx).read(cx).images.clone();
   if images.is_empty() {
     return;
   }
-  let task_id = start_task(cx, format!("Scanning {} images...", images.len()));
   let total = images.len();
-  let state = docker_state(cx);
-  let disp = dispatcher(cx);
+  let task_id = start_task(cx, format!("Scanning {total} images..."));
 
   cx.spawn(async move |cx| {
-    for (idx, img) in images.iter().enumerate() {
-      let image_id = img.id.clone();
-      let image_ref = img.repo_tags.first().cloned().unwrap_or_else(|| img.id.clone());
-      let display = img
-        .repo_tags
-        .first()
-        .cloned()
-        .unwrap_or_else(|| img.short_id().to_string());
-
-      // Mark this image as in-flight so the detail panel shows the
-      // running spinner if the user has it open.
-      cx.update(|cx| {
-        state.update(cx, |_, cx| {
-          cx.emit(StateChanged::ImageScanStarted {
-            image_id: image_id.clone(),
-          });
-        });
-      });
-
-      let result = cx
-        .background_executor()
-        .spawn(async move { dockside_core::docker::scan_image(&image_ref) })
-        .await;
-
-      cx.update(|cx| {
-        let state = docker_state(cx);
-        match result {
-          Ok(summary) => state.update(cx, |_, cx| {
-            cx.emit(StateChanged::ImageScanCompleted {
-              image_id: image_id.clone(),
-              summary,
-            });
-          }),
-          Err(e) => state.update(cx, |_, cx| {
-            cx.emit(StateChanged::ImageScanFailed {
-              image_id: image_id.clone(),
-              error: e.to_string(),
-            });
-          }),
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let frac = (idx + 1) as f32 / total as f32;
+    for (done, image) in images.into_iter().enumerate() {
+      let reference = image.repo_tags.first().unwrap_or(&image.id).clone();
+      let scan = cx.update(|cx| {
+        #[allow(clippy::cast_precision_loss, reason = "a fraction of a progress bar")]
+        let fraction = done as f32 / total as f32;
         crate::services::task_manager::set_task_progress(
           cx,
           task_id,
-          frac,
-          Some(format!("{}/{}: {display}", idx + 1, total)),
+          fraction,
+          Some(format!("{}/{total}: {reference}", done + 1)),
         );
+        run_scan(image.id.clone(), reference, cx)
       });
+      scan.await;
+      let is_missing = cx.update(|cx| {
+        matches!(
+          docker_state(cx).read(cx).image_scans.get(&image.id),
+          Some(ImageScan::Failed(error)) if error == dockside_core::docker::ERR_TRIVY_NOT_INSTALLED
+        )
+      });
+      if is_missing {
+        cx.update(|cx| {
+          fail_task(cx, task_id, "Trivy is not installed".to_string());
+          dispatcher(cx).update(cx, |_, cx| {
+            cx.emit(DispatcherEvent::TaskFailed {
+              error: "Trivy is not installed. An image's Vulnerabilities tab shows how to get it.".to_string(),
+            });
+          });
+        });
+        return;
+      }
     }
-
     cx.update(|cx| {
       complete_task(cx, task_id);
-      disp.update(cx, |_, cx| {
+      dispatcher(cx).update(cx, |_, cx| {
         cx.emit(DispatcherEvent::TaskCompleted {
           message: format!("Scanned {total} images"),
         });
       });
-    });
-  })
-  .detach();
-}
-
-/// Scan an image with Trivy in the background and emit progress events.
-pub fn scan_image(image_id: String, image_ref: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_, cx| {
-    cx.emit(StateChanged::ImageScanStarted {
-      image_id: image_id.clone(),
-    });
-  });
-
-  cx.spawn(async move |cx| {
-    let result = cx
-      .background_executor()
-      .spawn(async move {
-        // Trivy is a blocking subprocess; run on the executor's
-        // background pool so we don't block any async runtime.
-        dockside_core::docker::scan_image(&image_ref)
-      })
-      .await;
-
-    cx.update(|cx| {
-      let state = docker_state(cx);
-      match result {
-        Ok(summary) => state.update(cx, |_, cx| {
-          cx.emit(StateChanged::ImageScanCompleted { image_id, summary });
-        }),
-        Err(e) => state.update(cx, |_, cx| {
-          cx.emit(StateChanged::ImageScanFailed {
-            image_id,
-            error: e.to_string(),
-          });
-        }),
-      }
     });
   })
   .detach();
@@ -314,6 +278,7 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
 /// list is refreshed on success.
 pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
   let task_id = start_task(cx, format!("Loading {}...", src.display()));
+  let src_label = src.display().to_string();
 
   let tokio_task = with_docker(cx, move |docker| async move {
     docker
@@ -328,7 +293,7 @@ pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
     task_id,
     tokio_task,
     "Image loaded",
-    "Failed to load {}",
+    format!("Failed to load {src_label}"),
     |(), cx| {
       refresh_images(cx);
     },
@@ -383,97 +348,45 @@ pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
   finish_operation(cx, task_id, tokio_task, success, failure, |(), cx| refresh_images(cx));
 }
 
+/// Load what the list doesn't say about an image, once.
 pub fn inspect_image(image_id: String, cx: &mut App) {
-  let state = docker_state(cx);
-  let image_id_clone = image_id.clone();
-
-  let tokio_task = with_docker(cx, move |docker| async move {
-    // Get image inspect
-    let _image = docker.image_inspect(&image_id).await?;
-
-    // Get full inspect data from bollard
-    let bollard_docker = docker.client()?;
-    let inspect = bollard_docker
-      .inspect_image(&image_id, None::<bollard::query_parameters::InspectImageOptions>)
+  if docker_state(cx).read(cx).image_details.contains_key(&image_id) {
+    return;
+  }
+  let id = image_id.clone();
+  let details = ask_docker(cx, move |docker| async move {
+    let inspect = docker
+      .client()?
+      .inspect_image(&id, None::<bollard::query_parameters::InspectImageOptions>)
       .await?;
-
-    // Parse config
     let config = inspect.config.unwrap_or_default();
-    let config_cmd = config.cmd;
-    let config_workdir = config.working_dir;
-    let config_entrypoint = config.entrypoint;
-    let config_exposed_ports: Vec<String> = config.exposed_ports.unwrap_or_default();
-
-    // Parse environment variables
-    let config_env: Vec<(String, String)> = config
-      .env
-      .unwrap_or_default()
-      .into_iter()
-      .filter_map(|e| {
-        let parts: Vec<&str> = e.splitn(2, '=').collect();
-        if parts.len() == 2 {
-          Some((parts[0].to_string(), parts[1].to_string()))
-        } else {
-          None
-        }
-      })
-      .collect();
-
-    // Image history (per-layer breakdown).
-    let history = docker.image_history(&image_id).await.unwrap_or_default();
-
-    Ok::<_, anyhow::Error>((
-      config_cmd,
-      config_workdir,
-      config_env,
-      config_entrypoint,
-      config_exposed_ports,
-      history,
-      image_id,
-    ))
+    Ok(ImageDetails {
+      platform: inspect
+        .os
+        .zip(inspect.architecture)
+        .map(|(os, architecture)| format!("{os}/{architecture}")),
+      config_cmd: config.cmd,
+      config_workdir: config.working_dir,
+      config_entrypoint: config.entrypoint,
+      config_exposed_ports: config.exposed_ports.unwrap_or_default(),
+      config_env: config
+        .env
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.split_once('='))
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect(),
+      history: docker.image_history(&id).await?,
+    })
   });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| {
-      if let Ok(Ok((
-        config_cmd,
-        config_workdir,
-        config_env,
-        config_entrypoint,
-        config_exposed_ports,
-        history,
-        _image_id,
-      ))) = result
-      {
-        // Get containers using this image
-        let docker_state_entity = docker_state(cx);
-        let containers = docker_state_entity.read(cx).containers.clone();
-        let used_by: Vec<String> = containers
-          .iter()
-          .filter(|c| c.image_id == image_id_clone)
-          .map(|c| c.name.clone())
-          .collect();
-
-        state.update(cx, |_state, cx| {
-          cx.emit(StateChanged::ImageInspectLoaded {
-            image_id: image_id_clone,
-            data: ImageInspectData {
-              config_cmd,
-              config_workdir,
-              config_env,
-              config_entrypoint,
-              config_exposed_ports,
-              used_by,
-              history,
-              scan: None,
-              scan_loading: false,
-              scan_error: None,
-            },
-          });
-        });
-      }
-    });
+  cx.spawn(async move |cx| match details.await {
+    Ok(details) => cx.update(|cx| {
+      docker_state(cx).update(cx, |state, cx| {
+        state.image_details.insert(image_id, details);
+        cx.emit(StateChanged::ImageDetailsUpdated);
+      });
+    }),
+    Err(err) => tracing::warn!("Failed to inspect image {image_id}: {err:#}"),
   })
   .detach();
 }

@@ -576,7 +576,7 @@ impl MachineDetail {
                   div()
                     .max_w(px(300.))
                     .text_xs()
-                    .font_family("monospace")
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(colors.foreground)
                     .overflow_hidden()
                     .text_ellipsis()
@@ -693,7 +693,7 @@ impl MachineDetail {
             .child(
               div()
                 .text_sm()
-                .font_family("monospace")
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_color(colors.primary)
                 .child(key.to_string()),
             )
@@ -768,7 +768,7 @@ impl MachineDetail {
           .child(
             div()
               .text_xs()
-              .font_family("monospace")
+              .font_family(cx.theme().mono_font_family.clone())
               .text_color(colors.foreground)
               .whitespace_nowrap()
               .overflow_x_hidden()
@@ -1223,7 +1223,7 @@ impl MachineDetail {
             .overflow_y_scrollbar()
             .bg(colors.sidebar)
             .p(px(12.))
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
             .text_color(colors.foreground)
             .child(logs_content),

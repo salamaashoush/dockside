@@ -340,7 +340,7 @@ impl ComposeView {
         .max_h(px(360.))
         .overflow_y_scrollbar()
         .p(px(12.))
-        .font_family("monospace")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_xs()
         .text_color(colors.foreground)
         .child(text)

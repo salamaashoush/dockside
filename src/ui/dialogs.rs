@@ -17,14 +17,14 @@ use gpui_kit::{App, AppContext, IntoElement, ParentElement, Styled, Window, div,
 use crate::services;
 use crate::ui::components::{KvCreateDialog, KvResourceKind};
 use crate::ui::containers::CreateContainerDialog;
+use crate::ui::docker::build_image::BuildImageDialog;
 use crate::ui::docker::create_network::CreateNetworkDialog;
 use crate::ui::docker::create_volume::CreateVolumeDialog;
-use crate::ui::images::LintReportDialog;
-use crate::ui::images::build_dialog::BuildImageDialog;
-use crate::ui::images::pull_dialog::PullImageDialog;
-use crate::ui::images::push_dialog::PushImageDialog;
-use crate::ui::images::registry_dialog::RegistryBrowserDialog;
-use crate::ui::images::tag_dialog::TagImageDialog;
+use crate::ui::docker::lint_report::LintReportDialog;
+use crate::ui::docker::pull_image::PullImageDialog;
+use crate::ui::docker::push_image::PushImageDialog;
+use crate::ui::docker::registry::RegistryBrowserDialog;
+use crate::ui::docker::tag_image::TagImageDialog;
 use crate::ui::k8s::create_deployment::CreateDeploymentDialog;
 use crate::ui::k8s::create_service::CreateServiceDialog;
 use crate::ui::machines::MachineDialog;
@@ -426,7 +426,12 @@ pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, c
 
 /// Opens the Create Container dialog with Create and Run buttons configured
 pub fn open_create_container_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(CreateContainerDialog::new);
+  open_create_container_dialog_for("", window, cx);
+}
+
+/// The same dialog with the image filled in.
+pub fn open_create_container_dialog_for(image: &str, window: &mut Window, cx: &mut App) {
+  let dialog_entity = cx.new(|cx| CreateContainerDialog::new(image.to_string(), cx));
 
   window.open_dialog(cx, move |dialog, _window, _cx| {
     let dialog_clone = dialog_entity.clone();

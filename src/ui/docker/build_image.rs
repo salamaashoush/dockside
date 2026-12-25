@@ -17,7 +17,7 @@ use gpui_kit::{
 use smol::Timer;
 use std::time::Duration;
 
-use super::pull_dialog::PullPlatform;
+use super::pull_image::PullPlatform;
 use crate::ui::components::{render_error_panel, render_install_hint};
 use dockside_core::docker::{ERR_HADOLINT_NOT_INSTALLED, LintReport, hadolint_install_hint};
 
@@ -290,7 +290,7 @@ impl Render for BuildImageDialog {
           Some(Err(err)) if err == ERR_HADOLINT_NOT_INSTALLED => {
             Some(div().w_full().child(render_install_hint(&hadolint_install_hint(), cx)))
           }
-          Some(Err(err)) => Some(div().w_full().child(render_error_panel("Lint failed", err, &colors))),
+          Some(Err(err)) => Some(div().w_full().child(render_error_panel("Lint failed", err, cx))),
           Some(Ok(report)) => {
             let path = self
               .lint_dockerfile_path

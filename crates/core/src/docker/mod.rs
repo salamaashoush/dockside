@@ -21,3 +21,13 @@ pub use stats::*;
 pub use system::*;
 pub use volumes::*;
 pub use watch::DockerChange;
+
+/// The contents of a file, for sending without holding all of it in memory.
+fn file_chunks(file: tokio::fs::File) -> impl futures::Stream<Item = std::io::Result<bytes::Bytes>> + Send + 'static {
+  use tokio::io::AsyncReadExt as _;
+  futures::stream::try_unfold(file, |mut file| async move {
+    let mut chunk = bytes::BytesMut::with_capacity(64 * 1024);
+    let read = file.read_buf(&mut chunk).await?;
+    Ok((read > 0).then(|| (chunk.freeze(), file)))
+  })
+}

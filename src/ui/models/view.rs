@@ -265,7 +265,7 @@ impl Render for ModelsView {
             .p(px(12.))
             .rounded(px(6.))
             .bg(colors.sidebar)
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .text_xs()
             .text_color(colors.foreground)
             .whitespace_normal()

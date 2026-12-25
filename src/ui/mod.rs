@@ -10,7 +10,6 @@ pub mod destructive;
 pub mod dialogs;
 pub mod docker;
 pub mod global_search;
-pub mod images;
 pub mod k8s;
 pub mod machines;
 pub mod models;

@@ -12,6 +12,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::DockerClient;
+use crate::process::{find_binary, stream_command};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageInfo {
@@ -54,6 +55,21 @@ pub struct PullProgressEvent {
   pub status: String,
   pub current: Option<i64>,
   pub total: Option<i64>,
+}
+
+/// The repository and the tag to pull. Nothing after the last slash is a port,
+/// so a colon there always starts a tag, even one made of digits.
+fn split_reference(image: &str) -> (&str, Option<&str>) {
+  // A digest names one exact image, so it takes no tag.
+  if image.contains('@') {
+    return (image, None);
+  }
+  let name = image.rfind('/').map_or(0, |slash| slash + 1);
+  match image[name..].rfind(':') {
+    Some(colon) => (&image[..name + colon], Some(&image[name + colon + 1..])),
+    // Without a tag the engine would pull every tag there is.
+    None => (image, Some("latest")),
+  }
 }
 
 fn format_push_event(info: &bollard::models::PushImageInfo) -> String {
@@ -242,9 +258,47 @@ impl DockerClient {
     )
   }
 
-  /// Build an image from a context directory + Dockerfile. The context
-  /// is tar-bundled in the background, then the bollard build stream is
-  /// driven and each event is delivered to `on_progress`.
+  #[allow(clippy::too_many_arguments, reason = "each is one option of a build")]
+  fn cli_build(
+    &self,
+    context_dir: &Path,
+    dockerfile: &str,
+    tag: &str,
+    build_args: &[(String, String)],
+    target: Option<&str>,
+    platform: Option<&str>,
+    no_cache: bool,
+    pull: bool,
+  ) -> tokio::process::Command {
+    let mut build = tokio::process::Command::from(self.cli());
+    build
+      .args(["build", "--tag", tag, "--file"])
+      .arg(context_dir.join(dockerfile));
+    for (name, value) in build_args {
+      build.arg("--build-arg").arg(format!("{name}={value}"));
+    }
+    if let Some(target) = target {
+      build.args(["--target", target]);
+    }
+    if let Some(platform) = platform {
+      build.args(["--platform", platform]);
+    }
+    if no_cache {
+      build.arg("--no-cache");
+    }
+    if pull {
+      build.arg("--pull");
+    }
+    build.env("BUILDKIT_PROGRESS", "plain").arg(context_dir);
+    build
+  }
+
+  /// Build an image from a context directory + Dockerfile, delivering output
+  /// to `on_progress`.
+  ///
+  /// The `docker` command does it when there is one: it knows `BuildKit`,
+  /// `.dockerignore` and registry logins. Otherwise the context is sent to
+  /// the engine whole.
   ///
   /// `context_dir` is the build root (everything under it is shipped).
   /// `dockerfile` is relative to the context (e.g. `Dockerfile`).
@@ -264,6 +318,25 @@ impl DockerClient {
   where
     F: FnMut(BuildProgressEvent) + Send,
   {
+    if find_binary("docker").is_some() {
+      let mut build = self.cli_build(
+        context_dir,
+        dockerfile,
+        tag,
+        &build_args,
+        target,
+        platform,
+        no_cache,
+        pull,
+      );
+      return stream_command(&mut build, |line| {
+        on_progress(BuildProgressEvent {
+          stream: line,
+          ..Default::default()
+        });
+      })
+      .await;
+    }
     let docker = self.client()?;
 
     // Tar the build context. Bollard expects the request body to be a
@@ -381,15 +454,27 @@ impl DockerClient {
     use tokio::io::AsyncWriteExt;
     let docker = self.client()?;
     let mut stream = docker.export_image(image_ref, None::<bollard::query_parameters::ExportImageOptions>);
-    let mut file = tokio::fs::File::create(dest).await?;
+    // Named as incomplete until it isn't.
+    let mut partial = dest.as_os_str().to_owned();
+    partial.push(".part");
+    let mut file = tokio::fs::File::create(&partial).await?;
     let mut total: u64 = 0;
-    while let Some(chunk) = stream.next().await {
-      let bytes = chunk.map_err(|e| anyhow::anyhow!("export_image: {e}"))?;
-      file.write_all(&bytes).await?;
-      total += bytes.len() as u64;
-      on_progress(total);
+    let written = async {
+      while let Some(chunk) = stream.next().await {
+        let bytes = chunk?;
+        file.write_all(&bytes).await?;
+        total += bytes.len() as u64;
+        on_progress(total);
+      }
+      file.flush().await?;
+      tokio::fs::rename(&partial, dest).await?;
+      anyhow::Ok(())
     }
-    file.flush().await?;
+    .await;
+    if let Err(err) = written {
+      tokio::fs::remove_file(&partial).await.ok();
+      return Err(err);
+    }
     Ok(total)
   }
 
@@ -401,9 +486,8 @@ impl DockerClient {
     F: FnMut(String) + Send,
   {
     let docker = self.client()?;
-    let bytes = tokio::fs::read(src).await?;
     let opts = ImportImageOptionsBuilder::default().build();
-    let body = bollard::body_full(bytes::Bytes::from(bytes));
+    let body = bollard::body_try_stream(super::file_chunks(tokio::fs::File::open(src).await?));
     let mut stream = docker.import_image(opts, body, None);
     while let Some(result) = stream.next().await {
       match result {
@@ -437,21 +521,11 @@ impl DockerClient {
   {
     let docker = self.client()?;
 
-    // Parse image name into repository and tag
-    let (repo, tag) = if let Some(pos) = image.rfind(':') {
-      let after_colon = &image[pos + 1..];
-      if after_colon.contains('/') || after_colon.parse::<u16>().is_ok() {
-        (image, "latest")
-      } else {
-        (&image[..pos], after_colon)
-      }
-    } else {
-      (image, "latest")
-    };
+    let (repo, tag) = split_reference(image);
 
     let options = CreateImageOptions {
       from_image: Some(repo.to_string()),
-      tag: Some(tag.to_string()),
+      tag: tag.map(ToString::to_string),
       platform: platform.map(String::from).unwrap_or_default(),
       ..Default::default()
     };
@@ -498,6 +572,20 @@ impl DockerClient {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn numeric_tags_are_not_ports() {
+    for (image, expected) in [
+      ("postgres:18", ("postgres", Some("18"))),
+      ("postgres", ("postgres", Some("latest"))),
+      ("localhost:5000/app", ("localhost:5000/app", Some("latest"))),
+      ("localhost:5000/app:2", ("localhost:5000/app", Some("2"))),
+      ("ghcr.io/acme/app:v1.2", ("ghcr.io/acme/app", Some("v1.2"))),
+      ("app@sha256:abc", ("app@sha256:abc", None)),
+    ] {
+      assert_eq!(split_reference(image), expected, "{image}");
+    }
+  }
 
   #[test]
   fn test_image_info_short_id() {

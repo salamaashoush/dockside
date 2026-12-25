@@ -191,22 +191,24 @@ pub enum Selection {
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
 
-/// Image inspect data for detailed view
+/// What inspecting an image adds to its entry in the list.
 #[derive(Clone, Debug, Default)]
-pub struct ImageInspectData {
+pub struct ImageDetails {
+  pub platform: Option<String>,
   pub config_cmd: Option<Vec<String>>,
   pub config_workdir: Option<String>,
   pub config_env: Vec<(String, String)>,
   pub config_entrypoint: Option<Vec<String>>,
   pub config_exposed_ports: Vec<String>,
-  pub used_by: Vec<String>,
   pub history: Vec<dockside_core::docker::ImageHistoryEntry>,
-  /// Latest Trivy scan result. `None` until the user triggers a scan.
-  pub scan: Option<dockside_core::docker::ScanSummary>,
-  /// Set while a scan is running so the UI can show a spinner.
-  pub scan_loading: bool,
-  /// Last scan error, if any.
-  pub scan_error: Option<String>,
+}
+
+/// The latest vulnerability scan of an image.
+#[derive(Clone, Debug)]
+pub enum ImageScan {
+  Running,
+  Done(dockside_core::docker::ScanSummary),
+  Failed(String),
 }
 
 /// Event emitted when docker state changes
@@ -227,21 +229,8 @@ pub enum StateChanged {
   ViewChanged,
   SelectionChanged,
   Loading,
-  ImageInspectLoaded {
-    image_id: String,
-    data: ImageInspectData,
-  },
-  ImageScanStarted {
-    image_id: String,
-  },
-  ImageScanCompleted {
-    image_id: String,
-    summary: dockside_core::docker::ScanSummary,
-  },
-  ImageScanFailed {
-    image_id: String,
-    error: String,
-  },
+  /// The details or the scan of an image changed.
+  ImageDetailsUpdated,
   /// Request to open a machine with a specific tab
   MachineTabRequest {
     machine_id: MachineId,
@@ -326,6 +315,9 @@ pub struct DockerState {
   // Docker Data
   pub containers: Vec<ContainerInfo>,
   pub images: Vec<ImageInfo>,
+  /// By image ID, which names the contents, so an entry stays true.
+  pub image_details: std::collections::HashMap<String, ImageDetails>,
+  pub image_scans: std::collections::HashMap<String, ImageScan>,
   pub volumes: Vec<VolumeInfo>,
   pub networks: Vec<NetworkInfo>,
 
@@ -409,6 +401,8 @@ impl DockerState {
       docker_error: None,
       containers: Vec::new(),
       images: Vec::new(),
+      image_details: std::collections::HashMap::new(),
+      image_scans: std::collections::HashMap::new(),
       volumes: Vec::new(),
       networks: Vec::new(),
       pods: Vec::new(),

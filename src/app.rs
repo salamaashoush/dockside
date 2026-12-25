@@ -36,7 +36,6 @@ use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::docker::DockerPage;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
-use crate::ui::images::ImagesView;
 use crate::ui::k8s::{ClusterGroup, GroupTab};
 use crate::ui::machines::MachinesView;
 use crate::ui::models::ModelsView;
@@ -45,7 +44,7 @@ use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::SetupDialog;
 use dockside_core::colima::MachineId;
-use dockside_core::docker::{NetworkInfo, VolumeInfo};
+use dockside_core::docker::{ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, K8sKind, PodInfo, PvcInfo,
   SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -62,7 +61,7 @@ pub struct DocksideApp {
   containers_view: Entity<ContainersView>,
   compose_view: Entity<ComposeView>,
   volumes_view: Entity<DockerPage<VolumeInfo>>,
-  images_view: Entity<ImagesView>,
+  images_view: Entity<DockerPage<ImageInfo>>,
   networks_view: Entity<DockerPage<NetworkInfo>>,
   activity_view: Entity<ActivityMonitorView>,
   settings_view: Entity<SettingsView>,
@@ -152,7 +151,7 @@ impl DocksideApp {
     let containers_view = cx.new(|cx| ContainersView::new(window, cx));
     let compose_view = cx.new(|cx| ComposeView::new(window, cx));
     let volumes_view = cx.new(|cx| DockerPage::new("Volumes", window, cx));
-    let images_view = cx.new(|cx| ImagesView::new(window, cx));
+    let images_view = cx.new(|cx| DockerPage::new("Images", window, cx));
     let networks_view = cx.new(|cx| DockerPage::new("Networks", window, cx));
     let activity_view = cx.new(|cx| ActivityMonitorView::new(window, cx));
     let settings_view = cx.new(SettingsView::new);

@@ -4,6 +4,7 @@
 //! JSON output. We deliberately don't ship either — if they aren't installed
 //! the UI shows a platform-aware install hint.
 
+use crate::process::find_binary;
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -83,25 +84,19 @@ pub fn trivy_install_hint() -> InstallHint {
   }
 }
 
-/// True when `trivy` is on PATH.
-pub fn trivy_available() -> bool {
-  Command::new("trivy")
-    .arg("--version")
-    .output()
-    .is_ok_and(|o| o.status.success())
-}
-
 /// Sentinel error string the UI matches on to render the structured
 /// install-hint widget instead of a raw error blob.
 pub const ERR_TRIVY_NOT_INSTALLED: &str = "TRIVY_NOT_INSTALLED";
 
-/// Run `trivy image --format json --quiet <id>` and parse the result.
-pub fn scan_image(image_ref: &str) -> Result<ScanSummary> {
-  if !trivy_available() {
-    return Err(anyhow!(ERR_TRIVY_NOT_INSTALLED));
-  }
-  let output = Command::new("trivy")
-    .args(["image", "--format", "json", "--quiet", "--scanners", "vuln", image_ref])
+/// Check an image for known vulnerabilities. `docker_host` is the engine that
+/// has it; without that Trivy would look in the default one, and failing that
+/// scan whatever a registry has under the same name.
+pub fn scan_image(image_ref: &str, docker_host: &str) -> Result<ScanSummary> {
+  let trivy = find_binary("trivy").ok_or_else(|| anyhow!(ERR_TRIVY_NOT_INSTALLED))?;
+  let output = Command::new(trivy)
+    .args(["image", "--image-src", "docker", "--format", "json", "--quiet"])
+    .args(["--scanners", "vuln", image_ref])
+    .env("DOCKER_HOST", docker_host)
     .output()
     .map_err(|e| anyhow!("Failed to invoke trivy: {e}"))?;
 
@@ -202,14 +197,6 @@ pub fn hadolint_install_hint() -> InstallHint {
   }
 }
 
-/// True when `hadolint` is on PATH.
-pub fn hadolint_available() -> bool {
-  Command::new("hadolint")
-    .arg("--version")
-    .output()
-    .is_ok_and(|o| o.status.success())
-}
-
 /// Sentinel error string the UI matches on to render the structured
 /// install-hint widget instead of a raw error blob.
 pub const ERR_HADOLINT_NOT_INSTALLED: &str = "HADOLINT_NOT_INSTALLED";
@@ -235,10 +222,8 @@ pub struct LintReport {
 
 /// Run `hadolint --format json <path>` and parse the result.
 pub fn lint_dockerfile(path: &Path) -> Result<LintReport> {
-  if !hadolint_available() {
-    return Err(anyhow!(ERR_HADOLINT_NOT_INSTALLED));
-  }
-  let output = Command::new("hadolint")
+  let hadolint = find_binary("hadolint").ok_or_else(|| anyhow!(ERR_HADOLINT_NOT_INSTALLED))?;
+  let output = Command::new(hadolint)
     .args(["--format", "json", "--no-fail"])
     .arg(path)
     .output()

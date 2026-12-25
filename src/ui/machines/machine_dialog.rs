@@ -1217,7 +1217,7 @@ impl MachineDialog {
               .rounded(px(4.))
               .bg(colors.sidebar)
               .text_xs()
-              .font_family("monospace")
+              .font_family(cx.theme().mono_font_family.clone())
               .text_color(foreground_color)
               .overflow_hidden()
               .child(script_preview),

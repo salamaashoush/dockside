@@ -1050,7 +1050,7 @@ impl SettingsView {
     let mono = move |s: SharedString| {
       div()
         .text_sm()
-        .font_family("monospace")
+        .font_family(cx.theme().mono_font_family.clone())
         .text_color(colors.foreground)
         .child(s)
     };
@@ -1288,7 +1288,7 @@ impl SettingsView {
                 div()
                   .flex_shrink_0()
                   .text_sm()
-                  .font_family("monospace")
+                  .font_family(cx.theme().mono_font_family.clone())
                   .text_color(colors.muted_foreground)
                   .child(target),
               ),
@@ -1598,7 +1598,7 @@ impl SettingsView {
                   .child(
                     div()
                       .text_sm()
-                      .font_family("monospace")
+                      .font_family(cx.theme().mono_font_family.clone())
                       .text_color(colors.foreground)
                       .child(install_cmd_for_copy.clone()),
                   ),

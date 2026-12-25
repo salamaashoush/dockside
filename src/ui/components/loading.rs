@@ -187,7 +187,7 @@ fn render_setup_panel(
                 .border_1()
                 .border_color(colors.border)
                 .rounded(px(4.))
-                .font_family("monospace")
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_xs()
                 .text_color(colors.foreground)
                 .overflow_hidden()

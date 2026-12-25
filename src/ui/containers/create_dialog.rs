@@ -219,6 +219,7 @@ pub struct CreateContainerDialog {
   active_tab: usize,
 
   // Input states - created lazily
+  initial_image: String,
   image_input: Option<Entity<InputState>>,
   name_input: Option<Entity<InputState>>,
   command_input: Option<Entity<InputState>>,
@@ -272,12 +273,13 @@ pub struct CreateContainerDialog {
 }
 
 impl CreateContainerDialog {
-  pub fn new(cx: &mut Context<'_, Self>) -> Self {
+  pub fn new(image: String, cx: &mut Context<'_, Self>) -> Self {
     let focus_handle = cx.focus_handle();
 
     Self {
       focus_handle,
       active_tab: 0,
+      initial_image: image,
       image_input: None,
       name_input: None,
       command_input: None,
@@ -319,7 +321,12 @@ impl CreateContainerDialog {
 
   fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
     if self.image_input.is_none() {
-      self.image_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("e.g. nginx:latest")));
+      let image = self.initial_image.clone();
+      self.image_input = Some(cx.new(|cx| {
+        InputState::new(window, cx)
+          .placeholder("e.g. nginx:latest")
+          .default_value(image)
+      }));
     }
 
     if self.name_input.is_none() {
@@ -1193,7 +1200,7 @@ impl CreateContainerDialog {
             div()
               .flex_1()
               .text_xs()
-              .font_family("monospace")
+              .font_family(cx.theme().mono_font_family.clone())
               .text_color(colors.foreground)
               .child(entry),
           )

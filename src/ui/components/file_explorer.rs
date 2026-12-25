@@ -481,7 +481,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       .child(
         div()
           .text_xs()
-          .font_family("monospace")
+          .font_family(cx.theme().mono_font_family.clone())
           .text_color(colors.muted_foreground.opacity(0.7))
           .max_w(px(520.))
           .text_center()
@@ -606,7 +606,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .child(
                 div()
                   .text_xs()
-                  .font_family("monospace")
+                  .font_family(cx.theme().mono_font_family.clone())
                   .text_color(colors.muted_foreground.opacity(0.7))
                   .text_center()
                   .child(error),
@@ -632,7 +632,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .min_h_0()
               .overflow_y_scrollbar()
               .p(px(12.))
-              .font_family("monospace")
+              .font_family(cx.theme().mono_font_family.clone())
               .text_xs()
               .text_color(colors.foreground)
               .child(content),

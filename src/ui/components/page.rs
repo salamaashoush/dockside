@@ -26,7 +26,6 @@ pub enum Tone {
   Warning,
   Danger,
   Info,
-  Accent,
   #[default]
   Neutral,
 }
@@ -39,7 +38,6 @@ impl Tone {
       Self::Warning => colors.warning,
       Self::Danger => colors.danger,
       Self::Info => colors.info,
-      Self::Accent => colors.primary,
       Self::Neutral => colors.muted_foreground,
     }
   }

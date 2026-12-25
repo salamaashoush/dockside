@@ -14,7 +14,6 @@ use flate2::write::GzEncoder;
 use futures::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncReadExt as _;
 
 use super::DockerClient;
 use crate::files::FileEntry;
@@ -361,18 +360,13 @@ impl DockerClient {
     let id = self
       .create_helper(None, vec![format!("{volume}:{MOUNT}")], &["true"])
       .await?;
-    let chunks = futures::stream::try_unfold(file, |mut file| async move {
-      let mut chunk = bytes::BytesMut::with_capacity(64 * 1024);
-      let read = file.read_buf(&mut chunk).await?;
-      Ok::<_, std::io::Error>((read > 0).then(|| (chunk.freeze(), file)))
-    });
     let options = UploadToContainerOptions {
       path: MOUNT.to_string(),
       ..Default::default()
     };
     let result = self
       .client()?
-      .upload_to_container(&id, Some(options), bollard::body_try_stream(chunks))
+      .upload_to_container(&id, Some(options), bollard::body_try_stream(super::file_chunks(file)))
       .await;
     self.remove_helper(&id).await.ok();
     result.with_context(|| format!("Unpacking {}", archive.display()))

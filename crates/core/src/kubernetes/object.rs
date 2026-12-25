@@ -45,6 +45,7 @@ impl Age {
       return "Unknown".into();
     };
     match seconds {
+      s if s >= 2 * 365 * 86_400 => format!("{}y", s / (365 * 86_400)),
       s if s >= 86_400 => format!("{}d", s / 86_400),
       s if s >= 3_600 => format!("{}h", s / 3_600),
       s if s >= 60 => format!("{}m", s / 60),
@@ -204,12 +205,14 @@ mod tests {
 
   #[test]
   fn age_uses_the_largest_whole_unit() {
-    let now = Timestamp::from_second(1_000_000).unwrap();
-    let age = |seconds: i64| Age::since(Timestamp::from_second(1_000_000 - seconds).ok()).at(now);
+    let now = Timestamp::from_second(100_000_000).unwrap();
+    let age = |seconds: i64| Age::since(Timestamp::from_second(100_000_000 - seconds).ok()).at(now);
     assert_eq!(age(5), "5s");
     assert_eq!(age(150), "2m");
     assert_eq!(age(7_200), "2h");
     assert_eq!(age(3 * 86_400), "3d");
+    assert_eq!(age(700 * 86_400), "700d");
+    assert_eq!(age(1_100 * 86_400), "3y");
     assert_eq!(age(-10), "0s");
     assert_eq!(Age::default().at(now), "Unknown");
   }

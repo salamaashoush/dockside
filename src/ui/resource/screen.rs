@@ -114,6 +114,9 @@ impl<R: Resource> ResourceScreen<R> {
       .and_then(|id| R::all(cx).into_iter().find(|row| row.id() == *id));
     if previous != self.selected.as_ref().map(R::id) {
       self.leave(cx);
+      if let Some(row) = self.selected.clone() {
+        row.opened(cx);
+      }
     }
     if let Some(tab) = self.selected.clone().and_then(|row| row.take_requested_tab(cx)) {
       self.tab = tab;
@@ -191,6 +194,11 @@ impl<R: Resource> ResourceScreen<R> {
     } else {
       format!("{shown} of {}", R::NOUN.count(total))
     };
+    let count = match R::collection_note(cx) {
+      Some(note) if total > 0 => format!("{count} · {note}"),
+      _ => count,
+    };
+    let actions = R::collection_actions();
     h_flex()
       .flex_shrink_0()
       .px_4()
@@ -235,6 +243,16 @@ impl<R: Resource> ResourceScreen<R> {
             .icon(Icon::new(AppIcon::Plus))
             .small()
             .on_click(move |_, window, cx| (create.open)(window, cx)),
+        )
+      })
+      .when(!actions.is_empty(), |el| {
+        el.child(
+          Button::new("collection-actions")
+            .icon(IconName::Ellipsis)
+            .ghost()
+            .small()
+            .tooltip(format!("More for {}", R::NOUN.many))
+            .dropdown_menu(move |menu, _, _| action_menu(menu, actions.clone())),
         )
       })
   }

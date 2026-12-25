@@ -113,6 +113,28 @@ impl DockerClient {
     }
   }
 
+  /// This engine's address as other tools expect it in `DOCKER_HOST`.
+  pub fn docker_host(&self) -> String {
+    let address = self.connection_string();
+    if let Some(authority) = address.strip_prefix("http://") {
+      format!("tcp://{authority}")
+    } else if address.contains("://") {
+      address
+    } else {
+      format!("unix://{address}")
+    }
+  }
+
+  /// The `docker` command, aimed at this engine rather than at whichever
+  /// context is active in the user's shell.
+  pub fn cli(&self) -> std::process::Command {
+    let mut docker = crate::process::docker_cmd();
+    docker
+      .env("DOCKER_HOST", self.docker_host())
+      .env_remove("DOCKER_CONTEXT");
+    docker
+  }
+
   /// Get the inner Docker client
   pub fn client(&self) -> Result<&Docker> {
     self.inner.as_ref().ok_or_else(|| anyhow!("Not connected to Docker"))
@@ -151,6 +173,18 @@ impl Default for DockerClient {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn other_tools_are_given_an_address_they_understand() {
+    for (address, expected) in [
+      ("/var/run/docker.sock", "unix:///var/run/docker.sock"),
+      ("http://localhost:2375", "tcp://localhost:2375"),
+      ("tcp://localhost:2375", "tcp://localhost:2375"),
+    ] {
+      let client = DockerClient::new(DockerRuntime::custom(address));
+      assert_eq!(client.docker_host(), expected);
+    }
+  }
 
   #[test]
   fn test_docker_client_from_colima() {

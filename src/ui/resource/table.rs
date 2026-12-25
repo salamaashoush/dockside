@@ -5,7 +5,9 @@ use gpui_kit::component::{
   button::{Button, ButtonVariants},
   h_flex,
 };
-use gpui_kit::{App, Context, FontWeight, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*, px};
+use gpui_kit::{
+  AnyElement, App, Context, FontWeight, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*, px,
+};
 
 use super::{Action, Cell, ColumnSpec, Resource};
 use crate::ui::components::{Tone, link_chip, status_dot};
@@ -142,6 +144,50 @@ pub(super) fn render_status(label: SharedString, tone: Tone, cx: &App) -> impl I
     .child(div().truncate().child(label))
 }
 
+/// `row` identifies the row among those shown with it.
+pub(super) fn render_cell(cell: Cell, is_first: bool, row: &SharedString, cx: &App) -> AnyElement {
+  let theme = cx.theme();
+  let content = match cell {
+    Cell::Name(text) => div()
+      .truncate()
+      .font_weight(FontWeight::MEDIUM)
+      .child(text)
+      .into_any_element(),
+    Cell::Text(text) | Cell::Ranked(text, _) => div()
+      .truncate()
+      .text_color(theme.muted_foreground)
+      .child(text)
+      .into_any_element(),
+    Cell::Code(text) => div()
+      .truncate()
+      .font_family(theme.mono_font_family.clone())
+      .text_color(theme.muted_foreground)
+      .child(text)
+      .into_any_element(),
+    Cell::Status(label, tone) | Cell::RankedStatus(label, tone, _) => render_status(label, tone, cx).into_any_element(),
+    Cell::Link(label, url) => {
+      let id = SharedString::from(format!("{row}-{label}"));
+      h_flex()
+        .overflow_hidden()
+        .child(link_chip(id, label, url.to_string(), cx))
+        .into_any_element()
+    }
+    Cell::Links(links) => h_flex()
+      .gap_1()
+      .overflow_hidden()
+      .children(links.into_iter().map(|host| {
+        let url = format!("http://{host}");
+        link_chip(SharedString::from(format!("{row}-{host}")), host, url, cx)
+      }))
+      .into_any_element(),
+  };
+  if is_first {
+    div().pl_2().min_w_0().child(content).into_any_element()
+  } else {
+    content
+  }
+}
+
 impl<R: Resource> TableDelegate for ResourceTable<R> {
   fn columns_count(&self, _cx: &App) -> usize {
     self.columns().count() + 1
@@ -234,35 +280,7 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
         )
         .into_any_element();
     };
-    let theme = cx.theme();
-    match row.cell(spec.key, cx) {
-      Cell::Name(text) => div()
-        .when(col_ix == 0, Styled::pl_2)
-        .truncate()
-        .font_weight(FontWeight::MEDIUM)
-        .child(text)
-        .into_any_element(),
-      Cell::Text(text) | Cell::Ranked(text, _) => div()
-        .truncate()
-        .text_color(theme.muted_foreground)
-        .child(text)
-        .into_any_element(),
-      Cell::Code(text) => div()
-        .truncate()
-        .font_family(theme.mono_font_family.clone())
-        .text_color(theme.muted_foreground)
-        .child(text)
-        .into_any_element(),
-      Cell::Status(label, tone) => render_status(label, tone, cx).into_any_element(),
-      Cell::Links(links) => h_flex()
-        .gap_1()
-        .overflow_hidden()
-        .children(links.into_iter().map(|host| {
-          let url = format!("http://{host}");
-          link_chip(SharedString::from(format!("{id}-{host}")), host, url, cx)
-        }))
-        .into_any_element(),
-    }
+    render_cell(row.cell(spec.key, cx), col_ix == 0, &id, cx)
   }
 
   fn render_last_empty_col(&mut self, _: &mut Window, _: &mut Context<'_, TableState<Self>>) -> impl IntoElement {

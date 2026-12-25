@@ -148,7 +148,7 @@ impl Render for LintReportDialog {
           div()
             .w(px(60.))
             .text_xs()
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .text_color(colors.foreground)
             .child(f.line.to_string()),
         )
@@ -157,7 +157,7 @@ impl Render for LintReportDialog {
           div()
             .w(px(80.))
             .text_xs()
-            .font_family("monospace")
+            .font_family(cx.theme().mono_font_family.clone())
             .text_color(colors.foreground)
             .child(f.code.clone()),
         )

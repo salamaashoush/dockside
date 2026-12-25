@@ -8,6 +8,7 @@
 mod detail;
 mod files;
 mod panes;
+mod rows;
 mod screen;
 mod table;
 
@@ -21,6 +22,7 @@ pub use detail::{Fact, Section, message, pane_scroll, section_title};
 pub use files::{FileSource, FilesPane};
 pub(super) use panes::pane_toolbar;
 pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
+pub use rows::RowTable;
 pub use screen::ResourceScreen;
 
 use crate::assets::AppIcon;
@@ -78,6 +80,10 @@ pub enum Cell {
   /// Text whose order is not alphabetical, such as ages and sizes.
   Ranked(SharedString, i64),
   Links(Vec<SharedString>),
+  /// Text that opens a URL.
+  Link(SharedString, SharedString),
+  /// A status whose order is not alphabetical, such as a severity.
+  RankedStatus(SharedString, Tone, i64),
 }
 
 impl Cell {
@@ -93,16 +99,20 @@ impl Cell {
   /// What the filter matches and a screen reader says.
   pub fn label(&self) -> SharedString {
     match self {
-      Self::Name(text) | Self::Text(text) | Self::Code(text) | Self::Status(text, _) | Self::Ranked(text, _) => {
-        text.clone()
-      }
+      Self::Name(text)
+      | Self::Text(text)
+      | Self::Code(text)
+      | Self::Status(text, _)
+      | Self::Ranked(text, _)
+      | Self::Link(text, _)
+      | Self::RankedStatus(text, ..) => text.clone(),
       Self::Links(links) => links.join(", ").into(),
     }
   }
 
   fn cmp(&self, other: &Self) -> Ordering {
     match (self, other) {
-      (Self::Ranked(_, a), Self::Ranked(_, b)) => a.cmp(b),
+      (Self::Ranked(_, a), Self::Ranked(_, b)) | (Self::RankedStatus(.., a), Self::RankedStatus(.., b)) => a.cmp(b),
       _ => natural_cmp(&self.label(), &other.label()),
     }
   }
@@ -225,6 +235,16 @@ pub trait Resource: Clone + 'static {
   fn status(&self) -> Option<(SharedString, Tone)>;
   fn sections(&self, cx: &App) -> Vec<Section>;
   fn actions(&self, cx: &App) -> Vec<Action>;
+  /// Commands on the collection as a whole, offered beside the filter.
+  fn collection_actions() -> Vec<Action> {
+    Vec::new()
+  }
+  /// Something about the whole collection worth showing next to its count.
+  fn collection_note(_cx: &App) -> Option<String> {
+    None
+  }
+  /// The details are about to show, so load what the list doesn't have.
+  fn opened(&self, _cx: &mut App) {}
   /// Build the content of `tab`. Never called for [`DetailTab::Info`], which
   /// shows [`sections`](Self::sections).
   fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane>;

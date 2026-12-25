@@ -170,7 +170,7 @@ impl Render for RegistryBrowserDialog {
                   .child(
                     div()
                       .text_sm()
-                      .font_family("monospace")
+                      .font_family(cx.theme().mono_font_family.clone())
                       .text_color(colors.foreground)
                       .child(name),
                   )

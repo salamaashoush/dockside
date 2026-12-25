@@ -85,6 +85,56 @@ pub fn kubectl_cmd() -> Command {
   create_cmd(path)
 }
 
+/// Run a command, passing on each line it prints as it prints it. Fails when
+/// the command does, with the last thing it printed.
+pub async fn stream_command(
+  command: &mut tokio::process::Command,
+  mut on_line: impl FnMut(String) + Send,
+) -> anyhow::Result<()> {
+  use tokio::io::{AsyncBufReadExt as _, BufReader};
+
+  let mut child = command
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .kill_on_drop(true)
+    .spawn()?;
+  let mut stdout = child.stdout.take().map(|out| BufReader::new(out).lines());
+  let mut stderr = child.stderr.take().map(|err| BufReader::new(err).lines());
+  let mut last = String::new();
+  while stdout.is_some() || stderr.is_some() {
+    let line = tokio::select! {
+      Some(line) = next_line(&mut stdout), if stdout.is_some() => line,
+      Some(line) = next_line(&mut stderr), if stderr.is_some() => line,
+      else => continue,
+    };
+    if !line.trim().is_empty() {
+      last.clone_from(&line);
+    }
+    on_line(format!("{line}\n"));
+  }
+  let status = child.wait().await?;
+  if status.success() {
+    return Ok(());
+  }
+  if last.is_empty() {
+    anyhow::bail!("{status}");
+  }
+  anyhow::bail!("{last}")
+}
+
+/// The next line, or `None` once there are no more, which also clears `lines`.
+async fn next_line<R: tokio::io::AsyncBufRead + Unpin>(lines: &mut Option<tokio::io::Lines<R>>) -> Option<String> {
+  let line = match lines {
+    Some(reader) => reader.next_line().await.ok().flatten(),
+    None => None,
+  };
+  if line.is_none() {
+    *lines = None;
+  }
+  line
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -180,5 +230,20 @@ mod tests {
     let platform = Platform::detect();
     // Should return a valid platform
     assert_ne!(platform.display_name(), "");
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn output_arrives_by_line_and_failure_keeps_the_last_one() {
+    let mut lines = Vec::new();
+    let mut shell = tokio::process::Command::new("sh");
+    shell.args(["-c", "echo one; echo two"]);
+    stream_command(&mut shell, |line| lines.push(line)).await.unwrap();
+    assert_eq!(lines, ["one\n", "two\n"]);
+
+    let mut shell = tokio::process::Command::new("sh");
+    shell.args(["-c", "echo fine; sleep 0.1; echo broken >&2; exit 3"]);
+    let error = stream_command(&mut shell, |_| {}).await.unwrap_err();
+    assert_eq!(error.to_string(), "broken");
   }
 }
