@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::theme::{ActiveTheme, Colorize, Theme, ThemeConfig};
-use gpui_kit::{App, Hsla, Rgba, SharedString};
+use gpui_kit::{Anchor, App, Hsla, Rgba, SharedString};
 
 /// WCAG's minimum for text this size. Most bundled themes give secondary text
 /// less, some barely half of it.
@@ -12,6 +12,8 @@ const MIN_CONTRAST: f32 = 4.5;
 /// Correct every theme from here on, including the ones the registry applies
 /// by itself when a theme file changes.
 pub fn init(cx: &mut App) {
+  // The top right corner holds every page's toolbar buttons.
+  Theme::update(cx, |theme| theme.notification.placement = Anchor::BottomRight);
   cx.observe_global::<Theme>(correct).detach();
 }
 
