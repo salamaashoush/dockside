@@ -92,18 +92,12 @@ impl DockerClient {
       }
     };
 
-    // Verify connection with ping
-    docker
-      .ping()
-      .await
-      .map_err(|e| anyhow!("Failed to connect to Docker: {e}. {}", self.not_running_hint()))?;
-
-    // bollard pins a recent API version; an older daemon rejects every
-    // request made with it, so step down to what the daemon supports.
+    // Also shows that the engine answers. It has to be the first request: an
+    // older engine rejects any other until the API version is one it knows.
     let docker = docker
       .negotiate_version()
       .await
-      .map_err(|e| anyhow!("Failed to negotiate Docker API version: {e}"))?;
+      .map_err(|e| anyhow!("Failed to connect to Docker: {e}. {}", self.not_running_hint()))?;
 
     self.inner = Some(docker);
     Ok(())
@@ -208,5 +202,51 @@ mod tests {
 
     let client = DockerClient::native();
     assert_eq!(client.display_name(), "Docker");
+  }
+
+  /// Answers like an engine whose newest API is 1.54: only unversioned
+  /// requests and versions up to that one are accepted.
+  #[cfg(unix)]
+  async fn serve_older_engine(listener: tokio::net::UnixListener) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    loop {
+      let Ok((mut stream, _)) = listener.accept().await else {
+        return;
+      };
+      tokio::spawn(async move {
+        let mut request = vec![0; 4096];
+        let read = stream.read(&mut request).await.unwrap_or(0);
+        let request = String::from_utf8_lossy(&request[..read]).into_owned();
+        let path = request.split_whitespace().nth(1).unwrap_or_default();
+        let (status, body) = if path.contains("/v1.") && !path.contains("/v1.54/") {
+          ("400 Bad Request", r#"{"message":"client version is too new"}"#)
+        } else if path.ends_with("/version") {
+          ("200 OK", r#"{"ApiVersion":"1.54","Version":"29.0.0"}"#)
+        } else {
+          ("200 OK", "{}")
+        };
+        let response = format!(
+          "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+          body.len()
+        );
+        stream.write_all(response.as_bytes()).await.ok();
+      });
+    }
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn connects_to_an_engine_older_than_the_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("docker.sock");
+    let server = tokio::spawn(serve_older_engine(tokio::net::UnixListener::bind(&socket).unwrap()));
+
+    let mut client = DockerClient::new(DockerRuntime::Custom {
+      connection_string: socket.display().to_string(),
+    });
+    client.connect().await.unwrap();
+    assert!(client.ping().await);
+    assert_eq!(client.client().unwrap().client_version().minor_version, 54);
+    server.abort();
   }
 }

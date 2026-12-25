@@ -43,6 +43,16 @@ impl DockerRuntime {
   #[allow(dead_code)] // Used in WSL2 docker port detection (Windows-only)
   pub const DEFAULT_DOCKER_TLS_PORT: u16 = 2376;
 
+  /// An engine at an address the user gave: a socket path, or a URL in the
+  /// form `DOCKER_HOST` takes.
+  #[must_use]
+  pub fn custom(address: &str) -> Self {
+    let address = address.trim();
+    Self::Custom {
+      connection_string: address.strip_prefix("unix://").unwrap_or(address).to_string(),
+    }
+  }
+
   /// Get the connection string for this runtime
   #[must_use]
   pub fn connection_string(&self) -> String {
@@ -294,6 +304,17 @@ impl Default for DockerRuntime {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn custom_accepts_the_forms_docker_host_takes() {
+    for (address, expected) in [
+      ("unix:///var/run/docker.sock", "/var/run/docker.sock"),
+      (" /var/run/docker.sock ", "/var/run/docker.sock"),
+      ("tcp://127.0.0.1:2375", "tcp://127.0.0.1:2375"),
+    ] {
+      assert_eq!(DockerRuntime::custom(address).connection_string(), expected);
+    }
+  }
 
   #[test]
   fn test_colima_connection_string() {
