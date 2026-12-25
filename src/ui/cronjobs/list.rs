@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::CronJobInfo;
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
   row_action, search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::{Destructive, K8sKind};
 
 fn cronjob_status(cronjob: &CronJobInfo) -> (String, Tone) {
   if cronjob.suspend {
@@ -154,11 +155,16 @@ impl ListDelegate for CronJobListDelegate {
             }),
           )
           .separator()
-          .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+          .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
             let name = name.clone();
             let ns = ns.clone();
-            move |_, _, cx| {
-              services::delete_cronjob(name.clone(), ns.clone(), cx);
+            move |_, window, cx| {
+              Destructive::DeleteK8s {
+                kind: K8sKind::CronJob,
+                name: name.clone(),
+                namespace: ns.clone(),
+              }
+              .request(window, cx);
             }
           }))
       });
@@ -294,7 +300,7 @@ impl CronJobList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Pod),
       "No CronJobs",
@@ -304,7 +310,7 @@ impl CronJobList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -315,7 +321,7 @@ impl CronJobList {
   }
 }
 
-impl gpui::EventEmitter<CronJobListEvent> for CronJobList {}
+impl gpui_kit::EventEmitter<CronJobListEvent> for CronJobList {}
 
 impl Render for CronJobList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -372,7 +378,7 @@ impl Render for CronJobList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &load_state {
+    let content: gpui_kit::Div = match &load_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("cronjobs", cx),
       LoadState::Error(e) => render_k8s_error("cronjobs", &e.clone(), |_ev, _w, cx| services::refresh_cronjobs(cx), cx),
       LoadState::Loaded => {

@@ -1,5 +1,4 @@
-use gpui::{AnyElement, App, Context, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Disableable, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -8,12 +7,14 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{AnyElement, App, Context, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::{DiskUsageSummary, PruneResult};
 use crate::services;
 use crate::state::{GlobalDockerState, StateChanged, settings_state};
 use crate::ui::components::{PAGE_INSET, PageHeader, setting_group, setting_row, toolbar_button};
+use crate::ui::destructive::{Prompt, confirm};
 
 fn bytes(n: i64) -> String {
   bytesize::ByteSize(u64::try_from(n).unwrap_or(0)).to_string()
@@ -38,6 +39,30 @@ pub struct PruneOptions {
 }
 
 impl PruneOptions {
+  fn prompt(&self) -> Prompt {
+    let all_pods = self.prune_k8s_pods && self.prune_k8s_pods_all;
+    let targets: Vec<&str> = [
+      (self.prune_containers, "stopped containers"),
+      (self.prune_images && self.images_dangling_only, "untagged images"),
+      (self.prune_images && !self.images_dangling_only, "all unused images"),
+      (self.prune_volumes, "unused volumes and their data"),
+      (self.prune_networks, "unused networks"),
+      (self.prune_build_cache, "build cache"),
+      (all_pods, "all pods"),
+      (self.prune_k8s_pods && !all_pods, "finished pods"),
+      (self.prune_k8s_deployments, "deployments"),
+      (self.prune_k8s_services, "services"),
+    ]
+    .into_iter()
+    .filter_map(|(selected, name)| selected.then_some(name))
+    .collect();
+    Prompt {
+      title: "Prune unused resources?".into(),
+      consequence: format!("Permanently removes {}.", targets.join(", ")),
+      action: "Prune",
+    }
+  }
+
   pub fn is_empty(&self) -> bool {
     !self.prune_containers
       && !self.prune_images
@@ -93,7 +118,7 @@ impl PruneView {
 
   fn refresh_disk_usage(cx: &mut Context<'_, Self>) {
     // Skip when the global Tokio runtime hasn't been initialised yet
-    // (gpui::test cases that build the view without the service layer).
+    // (gpui_kit::test cases that build the view without the service layer).
     let Some(tokio_handle) = services::Tokio::try_runtime_handle() else {
       tracing::debug!("prune: skipping disk-usage refresh — Tokio not initialised");
       return;
@@ -146,7 +171,7 @@ impl PruneView {
     }
   }
 
-  fn render_disk_usage(u: &DiskUsageSummary, cx: &App) -> gpui::Div {
+  fn render_disk_usage(u: &DiskUsageSummary, cx: &App) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let tile = |label: &'static str, count: usize, size: i64, reclaimable: i64| {
       v_flex()
@@ -162,7 +187,7 @@ impl PruneView {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(if reclaimable > 0 {
               colors.foreground
             } else {
@@ -216,7 +241,7 @@ impl PruneView {
     Some(total)
   }
 
-  fn render_result(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
+  fn render_result(&self, cx: &Context<'_, Self>) -> Option<gpui_kit::Div> {
     let colors = cx.theme().colors;
     let display = &self.result_display;
 
@@ -281,7 +306,7 @@ impl PruneView {
         .child(
           div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.success)
             .child("Prune completed"),
         )
@@ -329,7 +354,7 @@ impl Render for PruneView {
         .child(text)
         .into_any_element()
     };
-    let nested = |row: gpui::Div| -> AnyElement { div().pl(px(20.)).child(row).into_any_element() };
+    let nested = |row: gpui_kit::Div| -> AnyElement { div().pl(px(20.)).child(row).into_any_element() };
 
     let mut docker_rows: Vec<AnyElement> = vec![
       setting_row(
@@ -518,14 +543,15 @@ impl Render for PruneView {
           .small()
           .loading(is_loading)
           .disabled(!can_prune)
-          .on_click(cx.listener(|this, _ev, _window, cx| {
+          .on_click(cx.listener(|this, _ev, window, cx| {
             let options = this.get_options();
             if options.is_empty() || this.result_display.is_loading {
               return;
             }
-            this.set_loading(true);
-            services::prune_docker(cx.entity(), &options, cx);
-            cx.notify();
+            let view = cx.entity();
+            confirm(options.prompt(), window, cx, move |_, cx| {
+              services::prune_docker(view.clone(), &options, cx);
+            });
           })),
       );
 
@@ -641,8 +667,8 @@ mod tests {
     assert!(display.error.is_none());
   }
 
-  #[gpui::test]
-  fn test_prune_view_creation(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_creation(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.read_with(cx, |view, _| {
@@ -654,8 +680,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_prune_view_set_loading(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_set_loading(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {
@@ -675,8 +701,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_prune_view_set_result(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_set_result(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     let result = PruneResult {
@@ -700,8 +726,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_prune_view_set_error(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_set_error(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {
@@ -718,8 +744,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_prune_view_options_mutation(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_options_mutation(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {
@@ -739,8 +765,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_prune_view_loading_clears_previous_state(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_prune_view_loading_clears_previous_state(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {

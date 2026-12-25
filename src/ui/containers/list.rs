@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   checkbox::Checkbox,
@@ -9,6 +8,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::{ContainerInfo, ContainerState};
@@ -18,6 +18,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, link_chip, meta_line, render_error, render_loading,
   row_action, search_bar, section_label, status_badge, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 const COMPOSE_PROJECT_LABEL: &str = "com.docker.compose.project";
 
@@ -226,10 +227,15 @@ impl ListDelegate for ContainerListDelegate {
                 services::pause_container(id.clone(), cx);
               }
             }))
-            .item(PopupMenuItem::new("Kill").icon(Icon::new(AppIcon::Kill)).on_click({
+            .item(PopupMenuItem::new("Kill…").icon(Icon::new(AppIcon::Kill)).on_click({
               let id = id.clone();
-              move |_, _, cx| {
-                services::kill_container(id.clone(), cx);
+              let name = name.clone();
+              move |_, window, cx| {
+                Destructive::KillContainer {
+                  id: id.clone(),
+                  name: name.clone(),
+                }
+                .request(window, cx);
               }
             }))
             .separator()
@@ -292,10 +298,15 @@ impl ListDelegate for ContainerListDelegate {
                 services::stop_container(id.clone(), cx);
               }
             }))
-            .item(PopupMenuItem::new("Kill").icon(Icon::new(AppIcon::Kill)).on_click({
+            .item(PopupMenuItem::new("Kill…").icon(Icon::new(AppIcon::Kill)).on_click({
               let id = id.clone();
-              move |_, _, cx| {
-                services::kill_container(id.clone(), cx);
+              let name = name.clone();
+              move |_, window, cx| {
+                Destructive::KillContainer {
+                  id: id.clone(),
+                  name: name.clone(),
+                }
+                .request(window, cx);
               }
             }))
             .separator()
@@ -371,10 +382,15 @@ impl ListDelegate for ContainerListDelegate {
             }
           }))
           .separator()
-          .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+          .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
             let id = id.clone();
-            move |_, _, cx| {
-              services::delete_container(id.clone(), cx);
+            let name = name.clone();
+            move |_, window, cx| {
+              Destructive::DeleteContainer {
+                id: id.clone(),
+                name: name.clone(),
+              }
+              .request(window, cx);
             }
           }));
 
@@ -564,7 +580,7 @@ impl ContainerList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Container),
       "No containers yet",
@@ -583,7 +599,7 @@ impl ContainerList {
           .ghost()
           .small()
           .on_click(|_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker run -d nginx".to_string()));
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("docker run -d nginx".to_string()));
           })
           .into_any_element(),
       ],
@@ -591,7 +607,7 @@ impl ContainerList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -602,7 +618,7 @@ impl ContainerList {
   }
 }
 
-impl gpui::EventEmitter<ContainerListEvent> for ContainerList {}
+impl gpui_kit::EventEmitter<ContainerListEvent> for ContainerList {}
 
 impl Render for ContainerList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -689,7 +705,7 @@ impl Render for ContainerList {
             .icon(IconName::Ellipsis)
             .primary()
             .xsmall()
-            .dropdown_menu(|menu, _, _| {
+            .dropdown_menu(move |menu, _, _| {
               menu
                 .item(
                   PopupMenuItem::new("Start")
@@ -714,10 +730,10 @@ impl Render for ContainerList {
                 )
                 .separator()
                 .item(
-                  PopupMenuItem::new("Delete")
+                  PopupMenuItem::new("Delete…")
                     .icon(Icon::new(AppIcon::Trash))
-                    .on_click(|_, _, cx| {
-                      services::bulk_action_containers("delete", cx);
+                    .on_click(move |_, window, cx| {
+                      Destructive::DeleteSelectedContainers { count: bulk_count }.request(window, cx);
                     }),
                 )
             }),
@@ -741,7 +757,7 @@ impl Render for ContainerList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &containers_state {
+    let content: gpui_kit::Div = match &containers_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("containers", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

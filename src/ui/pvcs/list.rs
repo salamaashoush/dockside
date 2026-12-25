@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::PvcInfo;
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
   search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::{Destructive, K8sKind};
 
 fn pvc_tone(status: &str) -> Tone {
   match status {
@@ -128,11 +129,16 @@ impl ListDelegate for PvcListDelegate {
             }),
           )
           .separator()
-          .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+          .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
             let name = name.clone();
             let ns = ns.clone();
-            move |_, _, cx| {
-              services::delete_pvc(name.clone(), ns.clone(), cx);
+            move |_, window, cx| {
+              Destructive::DeleteK8s {
+                kind: K8sKind::Pvc,
+                name: name.clone(),
+                namespace: ns.clone(),
+              }
+              .request(window, cx);
             }
           }))
       });
@@ -256,7 +262,7 @@ impl PvcList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Volume),
       "No PVCs",
@@ -266,7 +272,7 @@ impl PvcList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -277,7 +283,7 @@ impl PvcList {
   }
 }
 
-impl gpui::EventEmitter<PvcListEvent> for PvcList {}
+impl gpui_kit::EventEmitter<PvcListEvent> for PvcList {}
 
 impl Render for PvcList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -334,7 +340,7 @@ impl Render for PvcList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &load_state {
+    let content: gpui_kit::Div = match &load_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("pvcs", cx),
       LoadState::Error(e) => render_k8s_error("pvcs", &e.clone(), |_ev, _w, cx| services::refresh_pvcs(cx), cx),
       LoadState::Loaded => {

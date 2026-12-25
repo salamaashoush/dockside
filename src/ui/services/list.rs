@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::ServiceInfo;
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
   search_bar, toolbar_button,
 };
+use crate::ui::destructive::{Destructive, K8sKind};
 
 const MAX_PORT_CHIPS: usize = 3;
 
@@ -139,11 +140,16 @@ impl ListDelegate for ServiceListDelegate {
         if !is_system_service {
           menu = menu
             .separator()
-            .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+            .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
               let name = name.clone();
               let ns = ns.clone();
-              move |_, _, cx| {
-                services::delete_service(name.clone(), ns.clone(), cx);
+              move |_, window, cx| {
+                Destructive::DeleteK8s {
+                  kind: K8sKind::Service,
+                  name: name.clone(),
+                  namespace: ns.clone(),
+                }
+                .request(window, cx);
               }
             }));
         }
@@ -296,7 +302,7 @@ impl ServiceList {
     cx.notify();
   }
 
-  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let state = self.docker_state.read(cx);
 
     if state.k8s_available {
@@ -318,7 +324,7 @@ impl ServiceList {
             .ghost()
             .small()
             .on_click(|_ev, _window, cx| {
-              cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                 "kubectl expose pod nginx --type=NodePort --port=80".to_string(),
               ));
             })
@@ -379,7 +385,7 @@ impl ServiceList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -390,7 +396,7 @@ impl ServiceList {
   }
 }
 
-impl gpui::EventEmitter<ServiceListEvent> for ServiceList {}
+impl gpui_kit::EventEmitter<ServiceListEvent> for ServiceList {}
 
 impl Render for ServiceList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -462,7 +468,7 @@ impl Render for ServiceList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &services_state {
+    let content: gpui_kit::Div = match &services_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("services", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

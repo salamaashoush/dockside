@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::ImageInfo;
@@ -15,6 +15,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
   search_bar, section_label, status_badge, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 use crate::ui::dialogs::{open_push_image_dialog, open_tag_image_dialog, prompt_save_image_tarball};
 
 /// Image list events emitted to parent
@@ -132,21 +133,10 @@ impl ListDelegate for ImageListDelegate {
       image.display_name()
     };
 
-    let age_text = image.created.map_or_else(String::new, |created| {
-      let now = chrono::Utc::now();
-      let duration = now.signed_duration_since(created);
-      if duration.num_days() > 365 {
-        format!("{} years ago", duration.num_days() / 365)
-      } else if duration.num_days() > 30 {
-        format!("{} months ago", duration.num_days() / 30)
-      } else if duration.num_days() > 0 {
-        format!("{} days ago", duration.num_days())
-      } else if duration.num_hours() > 0 {
-        format!("{} hours ago", duration.num_hours())
-      } else {
-        "just now".to_string()
-      }
-    });
+    let age_text = image
+      .created
+      .map(|created| crate::time::format_age(created, jiff::Timestamp::now()))
+      .unwrap_or_default();
 
     let platform = image.architecture.as_ref().map(|arch| {
       if arch.contains("arm") || arch.contains("aarch") {
@@ -158,6 +148,7 @@ impl ListDelegate for ImageListDelegate {
 
     let row = SharedString::from(format!("img-{image_id}"));
     let id_for_menu = image_id.clone();
+    let name_for_menu = title.clone();
     let display = image.display_name();
     let image_ref = image.repo_tags.first().cloned().unwrap_or_else(|| image.id.clone());
 
@@ -172,6 +163,7 @@ impl ListDelegate for ImageListDelegate {
         let display_tag = display.clone();
         let display_push = display.clone();
         let id_delete = id_for_menu.clone();
+        let name_delete = name_for_menu.clone();
         menu
           .item(
             PopupMenuItem::new("Scan")
@@ -207,10 +199,14 @@ impl ListDelegate for ImageListDelegate {
           )
           .separator()
           .item(
-            PopupMenuItem::new("Delete")
+            PopupMenuItem::new("Delete…")
               .icon(Icon::new(AppIcon::Trash))
-              .on_click(move |_, _, cx| {
-                services::delete_image(id_delete.clone(), cx);
+              .on_click(move |_, window, cx| {
+                Destructive::DeleteImage {
+                  id: id_delete.clone(),
+                  name: name_delete.clone(),
+                }
+                .request(window, cx);
               }),
           )
       });
@@ -344,7 +340,7 @@ impl ImageList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Image),
       "No images yet",
@@ -363,7 +359,9 @@ impl ImageList {
           .ghost()
           .small()
           .on_click(|_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("docker pull nginx:latest".to_string()));
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
+              "docker pull nginx:latest".to_string(),
+            ));
           })
           .into_any_element(),
       ],
@@ -377,7 +375,7 @@ impl ImageList {
     bytesize::ByteSize(u64::try_from(total).unwrap_or(0)).to_string()
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -388,7 +386,7 @@ impl ImageList {
   }
 }
 
-impl gpui::EventEmitter<ImageListEvent> for ImageList {}
+impl gpui_kit::EventEmitter<ImageListEvent> for ImageList {}
 
 impl Render for ImageList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -498,7 +496,7 @@ impl Render for ImageList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &images_state {
+    let content: gpui_kit::Div = match &images_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("images", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

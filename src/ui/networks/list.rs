@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::NetworkInfo;
@@ -15,6 +15,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
   search_bar, section_label, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 /// Network list events emitted to parent
 pub enum NetworkListEvent {
@@ -143,13 +144,19 @@ impl ListDelegate for NetworkListDelegate {
         .xsmall()
         .dropdown_menu({
           let id = id.clone();
+          let name = network.name.clone();
           move |menu, _window, _cx| {
             let id_for_delete = id.clone();
+            let name_for_delete = name.clone();
             menu.item(
-              PopupMenuItem::new("Delete")
+              PopupMenuItem::new("Delete…")
                 .icon(Icon::new(AppIcon::Trash))
-                .on_click(move |_, _, cx| {
-                  services::delete_network(id_for_delete.clone(), cx);
+                .on_click(move |_, window, cx| {
+                  Destructive::DeleteNetwork {
+                    id: id_for_delete.clone(),
+                    name: name_for_delete.clone(),
+                  }
+                  .request(window, cx);
                 }),
             )
           }
@@ -277,7 +284,7 @@ impl NetworkList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Network),
       "No networks",
@@ -296,7 +303,7 @@ impl NetworkList {
           .ghost()
           .small()
           .on_click(|_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
               "docker network create mynetwork".to_string(),
             ));
           })
@@ -310,7 +317,7 @@ impl NetworkList {
     self.docker_state.read(cx).networks.len()
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -321,7 +328,7 @@ impl NetworkList {
   }
 }
 
-impl gpui::EventEmitter<NetworkListEvent> for NetworkList {}
+impl gpui_kit::EventEmitter<NetworkListEvent> for NetworkList {}
 
 impl Render for NetworkList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -389,7 +396,7 @@ impl Render for NetworkList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &networks_state {
+    let content: gpui_kit::Div = match &networks_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("networks", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

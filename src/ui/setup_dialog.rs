@@ -1,5 +1,4 @@
-use gpui::{App, Context, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -8,6 +7,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 use std::path::Path;
 
 use crate::platform::Platform;
@@ -368,8 +368,8 @@ impl SetupDialog {
   fn render_macos_actions(
     &self,
     cx: &Context<'_, Self>,
-    colors: &gpui_component::theme::ThemeColor,
-  ) -> gpui::AnyElement {
+    colors: &gpui_kit::component::theme::ThemeColor,
+  ) -> gpui_kit::AnyElement {
     let needs_homebrew = !self.homebrew_installed;
     let needs_docker = !self.docker_installed;
     let needs_colima = !self.colima_installed;
@@ -394,7 +394,7 @@ impl SetupDialog {
               Label::new("Install missing dependencies")
                 .text_color(colors.foreground)
                 .text_sm()
-                .font_weight(gpui::FontWeight::MEDIUM),
+                .font_weight(gpui_kit::FontWeight::MEDIUM),
             )
             .when(needs_homebrew, |el| {
               let cmd =
@@ -422,8 +422,8 @@ impl SetupDialog {
   fn render_linux_actions(
     &self,
     cx: &Context<'_, Self>,
-    colors: &gpui_component::theme::ThemeColor,
-  ) -> gpui::AnyElement {
+    colors: &gpui_kit::component::theme::ThemeColor,
+  ) -> gpui_kit::AnyElement {
     let needs_docker = !self.docker_installed;
     let docker_not_running = self.docker_installed && !self.docker_running;
 
@@ -446,7 +446,7 @@ impl SetupDialog {
                             Label::new("Install Docker")
                                 .text_color(colors.foreground)
                                 .text_sm()
-                                .font_weight(gpui::FontWeight::MEDIUM),
+                                .font_weight(gpui_kit::FontWeight::MEDIUM),
                         )
                         .child(
                             div()
@@ -483,7 +483,7 @@ impl SetupDialog {
               Label::new("Start Docker daemon")
                 .text_color(colors.foreground)
                 .text_sm()
-                .font_weight(gpui::FontWeight::MEDIUM),
+                .font_weight(gpui_kit::FontWeight::MEDIUM),
             )
             .child(Self::render_command_row(
               "copy-docker-start",
@@ -504,8 +504,8 @@ impl SetupDialog {
   fn render_windows_actions(
     &self,
     cx: &Context<'_, Self>,
-    colors: &gpui_component::theme::ThemeColor,
-  ) -> gpui::AnyElement {
+    colors: &gpui_kit::component::theme::ThemeColor,
+  ) -> gpui_kit::AnyElement {
     let needs_docker = !self.docker_installed;
     let docker_not_running = self.docker_installed && !self.docker_running;
 
@@ -528,7 +528,7 @@ impl SetupDialog {
               Label::new("Docker Setup for Windows")
                 .text_color(colors.foreground)
                 .text_sm()
-                .font_weight(gpui::FontWeight::MEDIUM),
+                .font_weight(gpui_kit::FontWeight::MEDIUM),
             )
             .child(
               div()
@@ -581,7 +581,7 @@ impl SetupDialog {
   #[cfg(any(target_os = "macos", target_os = "linux"))]
   fn render_colima_start_section(
     _cx: &Context<'_, Self>,
-    colors: &gpui_component::theme::ThemeColor,
+    colors: &gpui_kit::component::theme::ThemeColor,
   ) -> impl IntoElement {
     v_flex()
       .w_full()
@@ -590,7 +590,7 @@ impl SetupDialog {
         Label::new("Start Colima")
           .text_color(colors.foreground)
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM),
+          .font_weight(gpui_kit::FontWeight::MEDIUM),
       )
       .child(
         h_flex()
@@ -621,7 +621,7 @@ impl SetupDialog {
   #[cfg(not(any(target_os = "macos", target_os = "linux")))]
   fn render_colima_start_section(
     _cx: &Context<'_, Self>,
-    _colors: &gpui_component::theme::ThemeColor,
+    _colors: &gpui_kit::component::theme::ThemeColor,
   ) -> impl IntoElement {
     div()
   }
@@ -653,7 +653,7 @@ impl SetupDialog {
           .ghost()
           .xsmall()
           .on_click(move |_ev, _window, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd.clone()));
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.clone()));
           }),
       )
   }
@@ -687,7 +687,7 @@ impl SetupDialog {
                         Label::new("Kubernetes Issue")
                             .text_color(colors.warning)
                             .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD),
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD),
                     ),
             )
             // Show action message if any
@@ -740,11 +740,11 @@ impl SetupDialog {
                                         .gap(px(8.))
                                         .child(
                                             Button::new("reset-k8s")
-                                                .label("Reset K8s")
+                                                .label("Reset Kubernetes…")
                                                 .primary()
                                                 .small()
-                                                .on_click(move |_ev, _window, cx| {
-                                                    crate::services::reset_colima_kubernetes(cx);
+                                                .on_click(move |_ev, window, cx| {
+ crate::ui::destructive::Destructive::ResetKubernetes.request(window, cx);
                                                 }),
                                         )
                                         .child(

@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::DaemonSetInfo;
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_line, render_k8s_error, render_loading, row_action,
   search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::{Destructive, K8sKind};
 
 fn replica_tone(ready: i32, desired: i32) -> Tone {
   if desired == 0 {
@@ -147,11 +148,16 @@ impl ListDelegate for DaemonSetListDelegate {
         if !is_system {
           menu = menu
             .separator()
-            .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+            .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
               let name = name.clone();
               let ns = ns.clone();
-              move |_, _, cx| {
-                services::delete_daemonset(name.clone(), ns.clone(), cx);
+              move |_, window, cx| {
+                Destructive::DeleteK8s {
+                  kind: K8sKind::DaemonSet,
+                  name: name.clone(),
+                  namespace: ns.clone(),
+                }
+                .request(window, cx);
               }
             }));
         }
@@ -283,7 +289,7 @@ impl DaemonSetList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Deployment),
       "No DaemonSets",
@@ -293,7 +299,7 @@ impl DaemonSetList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -304,7 +310,7 @@ impl DaemonSetList {
   }
 }
 
-impl gpui::EventEmitter<DaemonSetListEvent> for DaemonSetList {}
+impl gpui_kit::EventEmitter<DaemonSetListEvent> for DaemonSetList {}
 
 impl Render for DaemonSetList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -361,7 +367,7 @@ impl Render for DaemonSetList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &load_state {
+    let content: gpui_kit::Div = match &load_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("daemonsets", cx),
       LoadState::Error(e) => render_k8s_error(
         "daemonsets",

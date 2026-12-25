@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
@@ -9,6 +8,9 @@ use gpui_component::{
   sidebar::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem},
   theme::{ActiveTheme, Theme},
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 use crate::ui::components::spinning_loader;
@@ -36,6 +38,7 @@ use crate::ui::cronjobs::CronJobsView;
 use crate::ui::daemonsets::DaemonSetsView;
 use crate::ui::dashboard::DashboardView;
 use crate::ui::deployments::DeploymentsView;
+use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
 use crate::ui::images::ImagesView;
@@ -137,6 +140,8 @@ impl DocksideApp {
     let disp = dispatcher(cx);
     cx.subscribe(&disp, |this, _disp, event: &DispatcherEvent, cx| {
       match event {
+        DispatcherEvent::TaskCompleted { .. }
+          if !crate::state::settings_state(cx).read(cx).settings.show_notifications => {}
         DispatcherEvent::TaskCompleted { message, .. } => {
           this
             .pending_notifications
@@ -372,10 +377,10 @@ impl DocksideApp {
     // Helper to render a single shortcut row
     let render_shortcut = |description: &'static str,
                            keys: &'static str,
-                           fg: gpui::Hsla,
-                           muted: gpui::Hsla,
-                           bg: gpui::Hsla,
-                           border: gpui::Hsla| {
+                           fg: gpui_kit::Hsla,
+                           muted: gpui_kit::Hsla,
+                           bg: gpui_kit::Hsla,
+                           border: gpui_kit::Hsla| {
       h_flex()
         .py(px(6.))
         .gap(px(12.))
@@ -390,7 +395,7 @@ impl DocksideApp {
             .border_color(border)
             .rounded(px(6.))
             .text_xs()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(fg)
             .child(key.trim())
         })))
@@ -399,16 +404,16 @@ impl DocksideApp {
     // Helper to render a category section
     let render_category = |name: &'static str,
                            items: &[&crate::keybindings::KeyboardShortcut],
-                           fg: gpui::Hsla,
-                           muted: gpui::Hsla,
-                           bg: gpui::Hsla,
-                           border: gpui::Hsla| {
+                           fg: gpui_kit::Hsla,
+                           muted: gpui_kit::Hsla,
+                           bg: gpui_kit::Hsla,
+                           border: gpui_kit::Hsla| {
       v_flex()
         .gap(px(4.))
         .child(
           div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(fg)
             .pb(px(8.))
             .mb(px(4.))
@@ -438,12 +443,12 @@ impl DocksideApp {
       .id("shortcuts-overlay")
       .absolute()
       .inset_0()
-      .bg(gpui::hsla(0.0, 0.0, 0.0, 0.6))
+      .bg(gpui_kit::hsla(0.0, 0.0, 0.0, 0.6))
       .flex()
       .items_center()
       .justify_center()
       .on_mouse_down(
-        gpui::MouseButton::Left,
+        gpui_kit::MouseButton::Left,
         cx.listener(|this, _ev, _window, cx| {
           this.show_shortcuts_overlay = false;
           cx.notify();
@@ -451,7 +456,7 @@ impl DocksideApp {
       )
       .child(
         div()
-          .on_mouse_down(gpui::MouseButton::Left, |_ev, _window, cx| {
+          .on_mouse_down(gpui_kit::MouseButton::Left, |_ev, _window, cx| {
             cx.stop_propagation();
           })
           .bg(background)
@@ -488,7 +493,7 @@ impl DocksideApp {
                       .child(
                         div()
                           .text_lg()
-                          .font_weight(gpui::FontWeight::SEMIBOLD)
+                          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                           .text_color(fg)
                           .child("Keyboard Shortcuts"),
                       ),
@@ -874,7 +879,7 @@ impl DocksideApp {
                 .child(
                   div()
                     .text_sm()
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(colors.foreground)
                     .child(task.description.clone()),
                 )
@@ -898,7 +903,7 @@ impl DocksideApp {
                       .h_full()
                       .rounded(px(2.))
                       .bg(colors.primary)
-                      .w(gpui::relative(progress)),
+                      .w(gpui_kit::relative(progress)),
                   ),
               )
             })
@@ -997,7 +1002,7 @@ impl DocksideApp {
 
       // Kubernetes actions
       PaletteAction::ResetKubernetes => {
-        crate::services::reset_colima_kubernetes(cx);
+        Destructive::ResetKubernetes.request(window, cx);
       }
       PaletteAction::EnableKubernetes => {
         crate::services::enable_kubernetes("default".to_string(), cx);
@@ -1261,77 +1266,16 @@ impl Render for DocksideApp {
       }))
       .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {
         let selection = this.docker_state.read(cx).selection.clone();
-        match selection {
-          Selection::Container(container) => {
-            crate::services::delete_container(container.id, cx);
-          }
-          Selection::Image(image) => {
-            crate::services::delete_image(image.id, cx);
-          }
-          Selection::Volume(name) => {
-            crate::services::delete_volume(name, cx);
-          }
-          Selection::Network(id) => {
-            crate::services::delete_network(id, cx);
-          }
-          Selection::Pod { name, namespace } => {
-            crate::services::delete_pod(name, namespace, cx);
-          }
-          Selection::Deployment { name, namespace } => {
-            crate::services::delete_deployment(name, namespace, cx);
-          }
-          Selection::Service { name, namespace } => {
-            crate::services::delete_service(name, namespace, cx);
-          }
-          Selection::StatefulSet { name, namespace } => {
-            crate::services::delete_statefulset(name, namespace, cx);
-          }
-          Selection::DaemonSet { name, namespace } => {
-            crate::services::delete_daemonset(name, namespace, cx);
-          }
-          Selection::Job { name, namespace } => {
-            crate::services::delete_job(name, namespace, cx);
-          }
-          Selection::CronJob { name, namespace } => {
-            crate::services::delete_cronjob(name, namespace, cx);
-          }
-          Selection::Ingress { name, namespace } => {
-            crate::services::delete_ingress(name, namespace, cx);
-          }
-          Selection::Pvc { name, namespace } => {
-            crate::services::delete_pvc(name, namespace, cx);
-          }
-          Selection::Secret { name, namespace } => {
-            crate::services::delete_secret(name, namespace, cx);
-          }
-          Selection::ConfigMap { name, namespace } => {
-            crate::services::delete_configmap(name, namespace, cx);
-          }
-          Selection::Node(_) => {
-            window.push_notification(
-              (
-                NotificationType::Info,
-                SharedString::from("Nodes can't be deleted from here. Use cordon/drain instead."),
-              ),
-              cx,
-            );
-          }
-          Selection::Machine(MachineId::Colima(name)) => {
-            crate::services::delete_machine(name, cx);
-          }
-          Selection::Machine(MachineId::Host) => {
-            window.push_notification(
-              (NotificationType::Info, SharedString::from("Cannot delete Host machine.")),
-              cx,
-            );
-          }
-          Selection::None => {
-            window.push_notification(
-              (NotificationType::Info, SharedString::from("Select a resource first.")),
-              cx,
-            );
-          }
+        if let Some(action) = Destructive::delete_selection(&selection) {
+          action.request(window, cx);
+          return;
         }
+        let reason = match selection {
+          Selection::Node(_) => "Nodes can't be deleted from here. Use cordon or drain instead.",
+          Selection::Machine(_) => "The host machine can't be deleted.",
+          _ => "Select a resource first.",
+        };
+        window.push_notification((NotificationType::Info, SharedString::from(reason)), cx);
       }))
       .on_action(cx.listener(|this, _: &ViewLogs, window, cx| {
         let selection = this.docker_state.read(cx).selection.clone();

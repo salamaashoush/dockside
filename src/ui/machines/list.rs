@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::colima::{Machine, MachineId};
@@ -15,6 +15,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
   row_action, search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 /// Machine list events emitted to parent
 pub enum MachineListEvent {
@@ -275,10 +276,10 @@ impl ListDelegate for MachineListDelegate {
                   });
                 }
               }))
-              .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+              .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
                 let n = n.clone();
-                move |_, _, cx| {
-                  services::delete_machine(n.clone(), cx);
+                move |_, window, cx| {
+                  Destructive::DeleteMachine { name: n.clone() }.request(window, cx);
                 }
               }));
           } else {
@@ -302,10 +303,10 @@ impl ListDelegate for MachineListDelegate {
                   });
                 }
               }))
-              .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+              .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
                 let n = n.clone();
-                move |_, _, cx| {
-                  services::delete_machine(n.clone(), cx);
+                move |_, window, cx| {
+                  Destructive::DeleteMachine { name: n.clone() }.request(window, cx);
                 }
               }));
           }
@@ -458,7 +459,7 @@ impl MachineList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Machine),
       "No machines",
@@ -478,7 +479,7 @@ impl MachineList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -489,7 +490,7 @@ impl MachineList {
   }
 }
 
-impl gpui::EventEmitter<MachineListEvent> for MachineList {}
+impl gpui_kit::EventEmitter<MachineListEvent> for MachineList {}
 
 impl Render for MachineList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -596,7 +597,7 @@ impl Render for MachineList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &machines_state {
+    let content: gpui_kit::Div = match &machines_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("machines", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Disableable, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -8,6 +7,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use std::collections::{HashMap, HashSet};
 
 use crate::assets::AppIcon;
@@ -18,6 +18,7 @@ use crate::ui::components::{
   PageHeader, Tone, empty_state, icon_tile, link_chip, meta_chip, meta_line, row_action, status_badge, status_dot,
   toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 /// Docker Compose projects view
 pub struct ComposeView {
@@ -92,7 +93,7 @@ impl ComposeView {
     cx.notify();
   }
 
-  fn render_empty(cx: &Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Compose),
       "No compose projects running",
@@ -228,10 +229,15 @@ impl ComposeView {
             })
             .separator()
             .item(
-              PopupMenuItem::new("Down (remove containers)")
+              PopupMenuItem::new("Take down…")
                 .icon(Icon::new(AppIcon::Trash))
-                .on_click(move |_, _, cx| {
-                  services::compose_down(n_down.clone(), w_down.clone(), f_down.clone(), cx);
+                .on_click(move |_, window, cx| {
+                  Destructive::ComposeDown {
+                    project: n_down.clone(),
+                    working_dir: w_down.clone(),
+                    config_files: f_down.clone(),
+                  }
+                  .request(window, cx);
                 }),
             )
         }
@@ -270,7 +276,7 @@ impl ComposeView {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .truncate()
               .child(name.clone()),
@@ -289,7 +295,7 @@ impl ComposeView {
           .child(menu),
       );
 
-    let services: Vec<gpui::AnyElement> = if is_expanded {
+    let services: Vec<gpui_kit::AnyElement> = if is_expanded {
       project
         .services
         .iter()
@@ -328,7 +334,7 @@ impl ComposeView {
   ) -> impl IntoElement {
     let colors = cx.theme().colors;
     let header_text = yaml_path.map_or_else(|| "compose YAML".to_string(), str::to_string);
-    let body: gpui::AnyElement = match yaml_content {
+    let body: gpui_kit::AnyElement = match yaml_content {
       Some(Ok(text)) => div()
         .w_full()
         .max_h(px(360.))

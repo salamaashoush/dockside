@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
   list::{List, ListDelegate, ListEvent, ListItem, ListState},
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::VolumeInfo;
@@ -15,6 +15,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_error, render_loading,
   search_bar, section_label, status_badge, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 /// Docker names anonymous volumes with a random 64-character hex id.
 fn is_anonymous(name: &str) -> bool {
@@ -170,10 +171,13 @@ impl ListDelegate for VolumeListDelegate {
             )
             .separator()
             .item(
-              PopupMenuItem::new("Delete")
+              PopupMenuItem::new("Delete…")
                 .icon(Icon::new(AppIcon::Trash))
-                .on_click(move |_, _, cx| {
-                  services::delete_volume(name_delete.clone(), cx);
+                .on_click(move |_, window, cx| {
+                  Destructive::DeleteVolume {
+                    name: name_delete.clone(),
+                  }
+                  .request(window, cx);
                 }),
             )
         }
@@ -305,7 +309,7 @@ impl VolumeList {
     cx.notify();
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Volume),
       "No volumes yet",
@@ -324,7 +328,7 @@ impl VolumeList {
           .ghost()
           .small()
           .on_click(|_, _, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
               "docker volume create mydata".to_string(),
             ));
           })
@@ -347,7 +351,7 @@ impl VolumeList {
     (!sizes.is_empty()).then(|| bytesize::ByteSize(u64::try_from(sizes.iter().sum::<i64>()).unwrap_or(0)).to_string())
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -358,7 +362,7 @@ impl VolumeList {
   }
 }
 
-impl gpui::EventEmitter<VolumeListEvent> for VolumeList {}
+impl gpui_kit::EventEmitter<VolumeListEvent> for VolumeList {}
 
 impl Render for VolumeList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -433,7 +437,7 @@ impl Render for VolumeList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &volumes_state {
+    let content: gpui_kit::Div = match &volumes_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("volumes", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

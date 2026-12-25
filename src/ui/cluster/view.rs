@@ -2,8 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -14,12 +13,14 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 use smol::Timer;
 
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DockerState, LoadState, StateChanged, docker_state, settings_state};
 use crate::ui::components::{render_k8s_error, render_k8s_header, render_loading};
+use crate::ui::destructive::Destructive;
 use crate::ui::nodes::NodesView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,7 +112,7 @@ impl ClusterView {
       )
   }
 
-  fn render_events(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_events(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let state = self.docker_state.read(cx);
     let items = state.events.clone();
@@ -290,7 +291,7 @@ impl ClusterView {
     }
   }
 
-  fn render_namespaces(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_namespaces(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let state = self.docker_state.read(cx);
     let namespaces = state.namespaces.clone();
@@ -398,13 +399,11 @@ impl ClusterView {
                 let n = name.clone();
                 move |menu, _, _| {
                   let n_for = n.clone();
-                  menu.item(
-                    PopupMenuItem::new("Delete")
-                      .icon(Icon::new(AppIcon::Trash))
-                      .on_click(move |_, _, cx| {
-                        services::delete_namespace(n_for.clone(), cx);
-                      }),
-                  )
+                  menu.item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click(
+                    move |_, window, cx| {
+                      Destructive::DeleteNamespace { name: n_for.clone() }.request(window, cx);
+                    },
+                  ))
                 }
               }),
           ),

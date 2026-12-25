@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{PodInfo, PodPhase};
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_line, render_k8s_error, render_loading, row_action,
   search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::{Destructive, K8sKind};
 
 fn pod_tone(phase: PodPhase) -> Tone {
   match phase {
@@ -192,18 +193,27 @@ impl ListDelegate for PodListDelegate {
         // Only show delete options for non-system pods
         if !is_system_pod {
           menu = menu
-            .item(PopupMenuItem::new("Delete").icon(Icon::new(AppIcon::Trash)).on_click({
+            .item(PopupMenuItem::new("Delete…").icon(Icon::new(AppIcon::Trash)).on_click({
               let name = name.clone();
               let ns = ns.clone();
-              move |_, _, cx| {
-                services::delete_pod(name.clone(), ns.clone(), cx);
+              move |_, window, cx| {
+                Destructive::DeleteK8s {
+                  kind: K8sKind::Pod,
+                  name: name.clone(),
+                  namespace: ns.clone(),
+                }
+                .request(window, cx);
               }
             }))
-            .item(PopupMenuItem::new("Force Delete").icon(IconName::Close).on_click({
+            .item(PopupMenuItem::new("Force delete…").icon(IconName::Close).on_click({
               let name = name.clone();
               let ns = ns.clone();
-              move |_, _, cx| {
-                services::force_delete_pod(name.clone(), ns.clone(), cx);
+              move |_, window, cx| {
+                Destructive::ForceDeletePod {
+                  name: name.clone(),
+                  namespace: ns.clone(),
+                }
+                .request(window, cx);
               }
             }));
         }
@@ -360,7 +370,7 @@ impl PodList {
     cx.notify();
   }
 
-  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let state = self.docker_state.read(cx);
 
     if state.k8s_available {
@@ -375,7 +385,7 @@ impl PodList {
             .ghost()
             .small()
             .on_click(|_ev, _window, cx| {
-              cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
                 "kubectl run nginx --image=nginx".to_string(),
               ));
             })
@@ -436,7 +446,7 @@ impl PodList {
     )
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -447,7 +457,7 @@ impl PodList {
   }
 }
 
-impl gpui::EventEmitter<PodListEvent> for PodList {}
+impl gpui_kit::EventEmitter<PodListEvent> for PodList {}
 
 impl Render for PodList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -520,7 +530,7 @@ impl Render for PodList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &pods_state {
+    let content: gpui_kit::Div = match &pods_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("pods", cx),
       LoadState::Error(e) => {
         let error_msg = e.clone();

@@ -1,8 +1,7 @@
 //! Clusters editor: list every kubeconfig context with provenance and
 //! manage them (add / import / rename / set-current / test / remove).
 
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable, WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
@@ -12,6 +11,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use super::dialog::{ClusterFormDialog, ImportDialog, RenameDialog};
 use crate::assets::AppIcon;
@@ -19,6 +19,7 @@ use crate::kubernetes::KubeContextInfo;
 use crate::services;
 use crate::state::{DockerState, StateChanged, docker_state};
 use crate::ui::components::{k8s_header_title, render_k8s_header};
+use crate::ui::destructive::Destructive;
 
 pub struct ClustersView {
   docker_state: Entity<DockerState>,
@@ -122,7 +123,7 @@ impl ClustersView {
     });
   }
 
-  fn render_row(i: usize, ctx: &KubeContextInfo, cx: &Context<'_, Self>) -> gpui::Div {
+  fn render_row(i: usize, ctx: &KubeContextInfo, cx: &Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let dot = if ctx.is_current {
       colors.success
@@ -174,9 +175,9 @@ impl ClustersView {
           )
           .separator()
           .item(
-            PopupMenuItem::new("Remove")
+            PopupMenuItem::new("Remove…")
               .icon(Icon::new(AppIcon::Trash))
-              .on_click(move |_, _, cx| services::remove_kube_context(dn.clone(), cx)),
+              .on_click(move |_, window, cx| Destructive::RemoveKubeContext { name: dn.clone() }.request(window, cx)),
           )
       });
 
@@ -201,7 +202,7 @@ impl ClustersView {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .child(ctx.name.clone()),
               )

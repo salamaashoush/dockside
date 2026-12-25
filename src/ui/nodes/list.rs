@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   input::{Input, InputState},
@@ -7,6 +6,7 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::NodeInfo;
@@ -16,6 +16,7 @@ use crate::ui::components::{
   PageHeader, ResourceRow, Tone, empty_state, icon_tile, meta_chip, meta_line, render_k8s_error, render_loading,
   search_bar, status_badge, toolbar_button,
 };
+use crate::ui::destructive::Destructive;
 
 pub enum NodeListEvent {
   Selected(NodeInfo),
@@ -98,9 +99,9 @@ impl ListDelegate for NodeListDelegate {
           }));
         }
         menu = menu
-          .item(PopupMenuItem::new("Drain").icon(Icon::new(AppIcon::Trash)).on_click({
+          .item(PopupMenuItem::new("Drain…").icon(Icon::new(AppIcon::Trash)).on_click({
             let name = name.clone();
-            move |_, _, cx| services::drain_node(name.clone(), cx)
+            move |_, window, cx| Destructive::DrainNode { name: name.clone() }.request(window, cx)
           }))
           .separator()
           .item(PopupMenuItem::new("View YAML").icon(IconName::File).on_click({
@@ -251,7 +252,7 @@ impl NodeList {
     cx.notify();
   }
 
-  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let k8s_available = self.docker_state.read(cx).k8s_available;
     let (title, description) = if k8s_available {
       (
@@ -267,7 +268,7 @@ impl NodeList {
     empty_state(Icon::new(AppIcon::Machine), title, description, Vec::new(), cx)
   }
 
-  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_no_results(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Search),
       "No matches",
@@ -278,7 +279,7 @@ impl NodeList {
   }
 }
 
-impl gpui::EventEmitter<NodeListEvent> for NodeList {}
+impl gpui_kit::EventEmitter<NodeListEvent> for NodeList {}
 
 impl Render for NodeList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -349,7 +350,7 @@ impl Render for NodeList {
       search_bar(div().children(input), clear, cx)
     });
 
-    let content: gpui::Div = match &nodes_state {
+    let content: gpui_kit::Div = match &nodes_state {
       LoadState::NotLoaded | LoadState::Loading => render_loading("nodes", cx),
       LoadState::Error(e) => {
         let msg = e.clone();

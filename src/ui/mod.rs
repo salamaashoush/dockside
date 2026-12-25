@@ -11,6 +11,7 @@ pub mod cronjobs;
 pub mod daemonsets;
 pub mod dashboard;
 pub mod deployments;
+pub mod destructive;
 pub mod dialogs;
 pub mod global_search;
 pub mod images;
