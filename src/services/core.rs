@@ -120,6 +120,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
       cx.update(|cx| {
         state.update(cx, |state, cx| {
           state.docker_info = docker_info;
+          state.docker_error = None;
           state.set_active(machine_id_clone.clone());
           cx.emit(StateChanged::RuntimeSwitched {
             machine_id: machine_id_clone,

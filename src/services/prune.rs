@@ -7,8 +7,8 @@ use tokio::task::JoinError;
 
 use super::core::{DispatcherEvent, dispatcher};
 use super::{
-  complete_task, fail_task, refresh_containers, refresh_deployments, refresh_images, refresh_networks, refresh_pods,
-  refresh_services, refresh_volumes, start_task, with_cluster, with_docker,
+  complete_task, fail_task, refresh_containers, refresh_images, refresh_networks, refresh_volumes, start_task,
+  with_cluster, with_docker,
 };
 use crate::state::docker_state;
 use crate::ui::{PruneOptions, PruneView};
@@ -76,9 +76,9 @@ pub fn prune(view: Entity<PruneView>, options: &PruneOptions, cx: &mut App) {
       refresh_images(cx);
       refresh_volumes(cx);
       refresh_networks(cx);
-      refresh_pods(cx);
-      refresh_services(cx);
-      refresh_deployments(cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
     });
   })
   .detach();

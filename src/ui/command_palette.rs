@@ -80,6 +80,7 @@ pub enum PaletteAction {
 
   // UI actions
   ShowShortcuts,
+  ShowSetup,
 }
 
 /// Event emitted when the command palette performs an action
@@ -528,6 +529,14 @@ impl CommandPalette {
         category: "Help",
         icon: IconName::Info,
         action: PaletteAction::ShowShortcuts,
+      },
+      PaletteCommand {
+        id: "check-setup",
+        label: "Check Setup…",
+        shortcut: None,
+        category: "Help",
+        icon: IconName::Info,
+        action: PaletteAction::ShowSetup,
       },
     ]
   }

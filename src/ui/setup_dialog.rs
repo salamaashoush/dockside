@@ -227,6 +227,8 @@ pub fn is_colima_running() -> bool {
 pub struct SetupDialog {
   focus_handle: FocusHandle,
   platform: Platform,
+  /// False until the first round of checks has reported.
+  is_checked: bool,
   colima_installed: bool,
   colima_running: bool,
   docker_installed: bool,
@@ -244,31 +246,16 @@ impl SetupDialog {
     let mut dialog = Self {
       focus_handle,
       platform,
-      colima_installed: is_colima_installed(),
-      colima_running: is_colima_running(),
-      docker_installed: is_docker_installed(),
-      docker_running: is_docker_running(),
-      homebrew_installed: is_homebrew_installed(),
-      k8s_diagnostic: diagnose_k8s_quick(),
+      is_checked: false,
+      colima_installed: false,
+      colima_running: false,
+      docker_installed: false,
+      docker_running: false,
+      homebrew_installed: false,
+      k8s_diagnostic: K8sDiagnostic::default(),
       action_message: None,
     };
-
-    // If K8s is expected, run async API check
-    if dialog.k8s_diagnostic.expected_context.is_some() && !dialog.k8s_diagnostic.context_mismatch {
-      dialog.action_message = Some("Checking K8s API...".to_string());
-      cx.spawn(async move |this, cx| {
-        let (api_ok, error) = cx.background_executor().spawn(async move { check_k8s_api() }).await;
-
-        let _ = this.update(cx, |this, cx| {
-          this.k8s_diagnostic.api_reachable = api_ok;
-          this.k8s_diagnostic.error_message = error;
-          this.action_message = None;
-          cx.notify();
-        });
-      })
-      .detach();
-    }
-
+    dialog.refresh_status(cx);
     dialog
   }
 
@@ -301,10 +288,13 @@ impl SetupDialog {
         .await;
 
       let _ = this.update(cx, |this, cx| {
+        // An engine that answers is running, wherever its socket is.
+        let is_connected = crate::state::docker_state(cx).read(cx).docker_info.is_some();
+        this.is_checked = true;
         this.colima_installed = result.0;
         this.colima_running = result.1;
         this.docker_installed = result.2;
-        this.docker_running = result.3;
+        this.docker_running = result.3 || is_connected;
         this.homebrew_installed = result.4;
         this.k8s_diagnostic = result.5;
         this.k8s_diagnostic.api_reachable = result.6;
@@ -773,6 +763,15 @@ impl Focusable for SetupDialog {
 
 impl Render for SetupDialog {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    if !self.is_checked {
+      return div()
+        .py_4()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child("Checking what is installed…")
+        .into_any_element();
+    }
+
     let platform = self.platform;
     let colors = &cx.theme().colors;
 
@@ -839,9 +838,13 @@ impl Render for SetupDialog {
                         ))
                     }),
             )
+            .when_some(crate::state::docker_state(cx).read(cx).docker_error.clone(), |el, error| {
+                el.child(div().px_2().text_sm().text_color(colors.danger).child(error))
+            })
             // Action section (only shows if something needs to be done)
             .child(self.render_action_section(cx))
             // K8s diagnostics section
             .child(self.render_k8s_diagnostic(cx))
+            .into_any_element()
   }
 }

@@ -13,6 +13,7 @@ use crate::services;
 use crate::state::{CurrentView, DockerState, docker_state, settings_state};
 use crate::ui::components::{PAGE_INSET, PageHeader, empty_state, render_loading};
 use dockside_core::docker::{AggregateStats, ContainerStats, StatsRate, StatsSampler, format_bytes, format_rate};
+use dockside_core::kubernetes::K8sKind;
 use dockside_core::kubernetes::PodPhase;
 
 const PER_ROW_SAMPLES: usize = 60;
@@ -52,8 +53,8 @@ impl ActivityMonitorView {
       &docker_state_entity,
       |_this, state, event: &crate::state::StateChanged, cx| {
         use crate::state::StateChanged::{
-          ContainersUpdated, KubeContextSwitched, MachinesUpdated, NodeMetricsUpdated, NodesUpdated, PodMetricsUpdated,
-          PodsUpdated,
+          ContainersUpdated, KubeContextSwitched, MachinesUpdated, NodeMetricsUpdated, NodesUpdated, ObjectsUpdated,
+          PodMetricsUpdated,
         };
         if matches!(event, crate::state::StateChanged::ViewChanged)
           && state.read(cx).current_view == CurrentView::ActivityMonitor
@@ -64,7 +65,7 @@ impl ActivityMonitorView {
         if matches!(
           event,
           ContainersUpdated
-            | PodsUpdated
+            | ObjectsUpdated(K8sKind::Pod)
             | NodesUpdated
             | NodeMetricsUpdated
             | PodMetricsUpdated
@@ -132,7 +133,7 @@ impl ActivityMonitorView {
       services::refresh_machines(cx);
     }
     if settings.kubernetes_enabled {
-      services::refresh_pods(cx);
+      services::refresh_kind(K8sKind::Pod, cx);
       services::refresh_nodes(cx);
       services::refresh_node_metrics(cx);
       services::refresh_pod_metrics(cx);

@@ -105,59 +105,6 @@ impl ContainerDetailTab {
   }
 }
 
-/// Tab indices for pod detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum PodDetailTab {
-  #[default]
-  Info = 0,
-  Logs = 1,
-  Terminal = 2,
-  Describe = 3,
-  Yaml = 4,
-}
-
-impl PodDetailTab {
-  pub const ALL: [PodDetailTab; 5] = [
-    PodDetailTab::Info,
-    PodDetailTab::Logs,
-    PodDetailTab::Terminal,
-    PodDetailTab::Describe,
-    PodDetailTab::Yaml,
-  ];
-
-  pub fn label(self) -> &'static str {
-    match self {
-      PodDetailTab::Info => "Info",
-      PodDetailTab::Logs => "Logs",
-      PodDetailTab::Terminal => "Terminal",
-      PodDetailTab::Describe => "Describe",
-      PodDetailTab::Yaml => "YAML",
-    }
-  }
-}
-
-/// Tab indices for service detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum ServiceDetailTab {
-  #[default]
-  Info = 0,
-  Ports = 1,
-  Endpoints = 2,
-  Yaml = 3,
-}
-
-/// Tab indices for deployment detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum DeploymentDetailTab {
-  #[default]
-  Info = 0,
-  Pods = 1,
-  Yaml = 2,
-}
-
 /// Tab indices for Node detail view
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(usize)]
@@ -272,7 +219,6 @@ pub enum StateChanged {
   ImagesUpdated,
   VolumesUpdated,
   NetworksUpdated,
-  PodsUpdated,
   NamespacesUpdated,
   /// Kubeconfig context list (re)loaded.
   KubeContextsUpdated,
@@ -305,16 +251,6 @@ pub enum StateChanged {
   ImageScanFailed {
     image_id: String,
     error: String,
-  },
-  PodDescribeLoaded {
-    pod_name: String,
-    namespace: String,
-    describe: String,
-  },
-  PodYamlLoaded {
-    pod_name: String,
-    namespace: String,
-    yaml: String,
   },
   /// Request to open a machine with a specific tab
   MachineTabRequest {
@@ -350,44 +286,8 @@ pub enum StateChanged {
     container_id: String,
     container_name: String,
   },
-  /// Request to open a pod with a specific tab
-  PodTabRequest {
-    pod_name: String,
-    namespace: String,
-    tab: PodDetailTab,
-  },
   // Services
-  ServicesUpdated,
-  ServiceYamlLoaded {
-    service_name: String,
-    namespace: String,
-    yaml: String,
-  },
-  /// Request to open a service with a specific tab
-  ServiceTabRequest {
-    service_name: String,
-    namespace: String,
-    tab: ServiceDetailTab,
-  },
   // Deployments
-  DeploymentsUpdated,
-  DeploymentYamlLoaded {
-    deployment_name: String,
-    namespace: String,
-    yaml: String,
-  },
-  /// Request to open a deployment with a specific tab
-  DeploymentTabRequest {
-    deployment_name: String,
-    namespace: String,
-    tab: DeploymentDetailTab,
-  },
-  /// Request to open scale dialog for a deployment
-  DeploymentScaleRequest {
-    deployment_name: String,
-    namespace: String,
-    current_replicas: i32,
-  },
   /// Request to open Host Docker configuration dialog
   ConfigureHostRequest,
 
@@ -430,6 +330,8 @@ pub struct DockerState {
   /// disconnected. On macOS the daemon lives in a VM, so this is the only
   /// place its version and OS are recorded.
   pub docker_info: Option<dockside_core::docker::DockerHostInfo>,
+  /// Why the last attempt to reach the engine failed.
+  pub docker_error: Option<String>,
 
   // Docker Data
   pub containers: Vec<ContainerInfo>,
@@ -514,6 +416,7 @@ impl DockerState {
       machines: Vec::new(),
       active_machine: None,
       docker_info: None,
+      docker_error: None,
       containers: Vec::new(),
       images: Vec::new(),
       volumes: Vec::new(),
@@ -676,23 +579,6 @@ impl DockerState {
   }
 
   // Pods (Kubernetes)
-  pub fn set_pods(&mut self, pods: Vec<PodInfo>) {
-    self.pods = pods;
-    self.pods_state = LoadState::Loaded;
-  }
-
-  pub fn set_pods_loading(&mut self) {
-    self.pods_state = LoadState::Loading;
-  }
-
-  pub fn set_pods_error(&mut self, error: String) {
-    self.pods_state = LoadState::Error(error);
-  }
-
-  pub fn get_pod(&self, name: &str, namespace: &str) -> Option<&PodInfo> {
-    self.pods.iter().find(|p| p.name == name && p.namespace == namespace)
-  }
-
   pub fn set_namespaces(&mut self, namespaces: Vec<String>) {
     self.namespaces = namespaces;
   }
@@ -802,47 +688,7 @@ impl DockerState {
   }
 
   // Services (Kubernetes)
-  pub fn set_services(&mut self, services: Vec<ServiceInfo>) {
-    self.services = services;
-    self.services_state = LoadState::Loaded;
-  }
-
-  pub fn set_services_loading(&mut self) {
-    self.services_state = LoadState::Loading;
-  }
-
-  pub fn set_services_error(&mut self, error: String) {
-    self.services_state = LoadState::Error(error);
-  }
-
-  pub fn get_service(&self, name: &str, namespace: &str) -> Option<&ServiceInfo> {
-    self
-      .services
-      .iter()
-      .find(|s| s.name == name && s.namespace == namespace)
-  }
-
   // Deployments (Kubernetes)
-  pub fn set_deployments(&mut self, deployments: Vec<DeploymentInfo>) {
-    self.deployments = deployments;
-    self.deployments_state = LoadState::Loaded;
-  }
-
-  pub fn set_deployments_loading(&mut self) {
-    self.deployments_state = LoadState::Loading;
-  }
-
-  pub fn set_deployments_error(&mut self, error: String) {
-    self.deployments_state = LoadState::Error(error);
-  }
-
-  pub fn get_deployment(&self, name: &str, namespace: &str) -> Option<&DeploymentInfo> {
-    self
-      .deployments
-      .iter()
-      .find(|d| d.name == name && d.namespace == namespace)
-  }
-
   pub fn get_node(&self, name: &str) -> Option<&NodeInfo> {
     self.nodes.iter().find(|n| n.name == name)
   }
@@ -1084,15 +930,5 @@ mod tests {
     assert_eq!(MachineDetailTab::Logs.label(), "Logs");
     assert_eq!(MachineDetailTab::Terminal.label(), "Terminal");
     assert_eq!(MachineDetailTab::Files.label(), "Files");
-  }
-
-  #[test]
-  fn test_pod_detail_tab() {
-    assert_eq!(PodDetailTab::ALL.len(), 5);
-    assert_eq!(PodDetailTab::Info.label(), "Info");
-    assert_eq!(PodDetailTab::Logs.label(), "Logs");
-    assert_eq!(PodDetailTab::Terminal.label(), "Terminal");
-    assert_eq!(PodDetailTab::Describe.label(), "Describe");
-    assert_eq!(PodDetailTab::Yaml.label(), "YAML");
   }
 }

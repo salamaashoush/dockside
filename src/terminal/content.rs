@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use dockside_core::kubernetes::ClusterSession;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 
@@ -19,6 +20,7 @@ pub enum TerminalSessionType {
   },
   /// Exec into a Kubernetes pod
   KubectlExec {
+    cluster: ClusterSession,
     pod_name: String,
     namespace: String,
     container: Option<String>,
@@ -37,8 +39,15 @@ impl TerminalSessionType {
     Self::DockerExec { container_id, shell }
   }
 
-  pub fn kubectl_exec(pod_name: String, namespace: String, container: Option<String>, shell: Option<String>) -> Self {
+  pub fn kubectl_exec(
+    cluster: ClusterSession,
+    pod_name: String,
+    namespace: String,
+    container: Option<String>,
+    shell: Option<String>,
+  ) -> Self {
     Self::KubectlExec {
+      cluster,
       pod_name,
       namespace,
       container,
@@ -82,17 +91,27 @@ impl TerminalSessionType {
         ("docker", args)
       }
       Self::KubectlExec {
+        cluster,
         pod_name,
         namespace,
         container,
         shell,
       } => {
-        let mut args = vec![
+        // Without these kubectl uses its own default cluster, whatever the app
+        // is showing.
+        let mut args = Vec::new();
+        if let Some(path) = &cluster.kubeconfig {
+          args.push(format!("--kubeconfig={}", path.display()));
+        }
+        if let Some(context) = &cluster.context {
+          args.push(format!("--context={context}"));
+        }
+        args.extend([
           "exec".to_string(),
           "-it".to_string(),
           "-n".to_string(),
           namespace.clone(),
-        ];
+        ]);
         if let Some(c) = container {
           args.push("-c".to_string());
           args.push(c.clone());
@@ -209,5 +228,34 @@ impl TerminalShared {
   pub(super) fn close(&self) {
     self.closed.store(true, Ordering::Release);
     self.changed.notify_one();
+  }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn pod_shells_open_on_the_selected_cluster() {
+    let cluster = ClusterSession {
+      kubeconfig: Some("/tmp/config".into()),
+      context: Some("staging".into()),
+    };
+    let session = TerminalSessionType::kubectl_exec(cluster, "web".into(), "shop".into(), Some("nginx".into()), None);
+    let (program, args) = session.command_line();
+    assert_eq!(program, "kubectl");
+    assert_eq!(
+      args[..8],
+      [
+        "--kubeconfig=/tmp/config",
+        "--context=staging",
+        "exec",
+        "-it",
+        "-n",
+        "shop",
+        "-c",
+        "nginx"
+      ]
+    );
   }
 }

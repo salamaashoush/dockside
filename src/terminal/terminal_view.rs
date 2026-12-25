@@ -13,8 +13,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
   App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, KeyDownEvent,
-  MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
-  Subscription, Task, Window, div, prelude::*, px, relative,
+  MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, Subscription, Task,
+  Window, div, prelude::*, px, relative,
 };
 use parking_lot::Mutex;
 
@@ -27,7 +27,6 @@ const CURSOR_BLINK: Duration = Duration::from_millis(530);
 /// Pause between redraws while output is streaming.
 const FRAME: Duration = Duration::from_millis(16);
 const DRAG_SCROLL: Duration = Duration::from_millis(33);
-const DEFAULT_FONT: &str = "DejaVu Sans Mono";
 
 struct Search {
   input: Entity<InputState>,
@@ -177,6 +176,14 @@ impl TerminalView {
     cx.notify();
   }
 
+  pub fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    if self.search.is_some() {
+      self.close_search(window, cx);
+    } else {
+      self.open_search(window, cx);
+    }
+  }
+
   fn close_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
     self.search = None;
     self.focus_handle.focus(window, cx);
@@ -197,11 +204,7 @@ impl TerminalView {
     };
 
     if shortcut && key.eq_ignore_ascii_case("f") {
-      if self.search.is_some() {
-        self.close_search(window, cx);
-      } else {
-        self.open_search(window, cx);
-      }
+      self.toggle_search(window, cx);
       cx.stop_propagation();
       return;
     }
@@ -466,10 +469,7 @@ impl Render for TerminalView {
     let theme = cx.theme();
     let background = theme.sidebar;
     let radius = theme.radius;
-    let font_family: SharedString = match settings.terminal_font_family.trim() {
-      "" => DEFAULT_FONT.into(),
-      family => family.to_string().into(),
-    };
+    let font_family = crate::ui::theme::terminal_font(&settings.terminal_font_family, cx);
     let grid = TerminalGrid {
       cursor_visible: content.cursor_visible && self.cursor_on && !ended && self.session.is_some(),
       font_family,
@@ -494,6 +494,7 @@ impl Render for TerminalView {
 
     let root = v_flex()
       .id("terminal")
+      .key_context("Terminal")
       .track_focus(&self.focus_handle)
       .size_full()
       .min_h_0()

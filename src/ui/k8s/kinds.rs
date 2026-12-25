@@ -1,10 +1,12 @@
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, ServiceInfo,
+  StatefulSetInfo,
 };
 use gpui_kit::{App, SharedString, Window};
 
 use super::data::DataPane;
 use super::related::{RelatedPane, jobs_of, pods_mounting, pods_of};
+use super::scale_dialog::open_scale_dialog;
 use super::{ObjectScreen, age_column, name_column, namespace_column, status_column};
 use crate::assets::AppIcon;
 use crate::services;
@@ -35,8 +37,170 @@ fn ready_status(ready: i32, desired: i32) -> (SharedString, Tone) {
   (label.into(), tone)
 }
 
+/// Actions shared by everything that runs a set of pods. `replicas` is `None`
+/// for workloads whose size follows the cluster.
+fn workload_actions(object: ObjectRef, replicas: Option<i32>) -> Vec<Action> {
+  let mut actions = Vec::new();
+  if let Some(replicas) = replicas {
+    let object = object.clone();
+    actions.push(
+      Action::new(
+        "Scale…",
+        gpui_kit::component::IconName::Settings2,
+        move |window, cx| {
+          open_scale_dialog(object.clone(), replicas, window, cx);
+        },
+      )
+      .prominent(),
+    );
+  }
+  actions.push(
+    Action::new("Rolling restart", AppIcon::Restart, move |_, cx| {
+      services::rollout_restart(&object, cx);
+    })
+    .prominent(),
+  );
+  actions
+}
+
 fn lines(values: &[String]) -> Vec<SharedString> {
   values.iter().map(|value| value.clone().into()).collect()
+}
+
+impl ObjectScreen for DeploymentInfo {
+  const NOUN: Noun = Noun {
+    one: "deployment",
+    many: "deployments",
+  };
+  const ICON: AppIcon = AppIcon::Deployment;
+  const COLUMNS: &'static [ColumnSpec] = <StatefulSetInfo as ObjectScreen>::COLUMNS;
+  const TABS: &'static [DetailTab] = WORKLOAD_TABS;
+  const CREATE: Option<Create> = Some(Create {
+    label: "Create deployment…",
+    open: |window, cx| dialogs::open_create_deployment_dialog(window, cx),
+  });
+
+  fn status(&self) -> Option<(SharedString, Tone)> {
+    if self.replicas > 0 && self.updated_replicas < self.replicas {
+      return Some((
+        format!("Updating {}/{}", self.updated_replicas, self.replicas).into(),
+        Tone::Info,
+      ));
+    }
+    Some(ready_status(self.ready_replicas, self.replicas))
+  }
+
+  fn cell(&self, _: &'static str, _cx: &App) -> Cell {
+    Cell::Code(self.images.join(", ").into())
+  }
+
+  fn sections(&self, _cx: &App) -> Vec<Section> {
+    let tone = ready_status(self.ready_replicas, self.replicas).1;
+    vec![
+      Section::Counts(
+        "Replicas",
+        vec![
+          ("Ready", self.ready_replicas.into(), tone),
+          ("Up to date", self.updated_replicas.into(), Tone::Neutral),
+          ("Available", self.available_replicas.into(), Tone::Neutral),
+          ("Desired", self.replicas.into(), Tone::Neutral),
+        ],
+      ),
+      Section::List("Images", lines(&self.images)),
+    ]
+  }
+
+  fn actions(&self) -> Vec<Action> {
+    let mut actions = workload_actions(ObjectRef::of(self), Some(self.replicas));
+    let (name, namespace) = (self.name.clone(), self.namespace.clone());
+    actions.push(Action::new(
+      "Roll back",
+      gpui_kit::component::IconName::Undo2,
+      move |_, cx| {
+        services::rollback_deployment(name.clone(), namespace.clone(), cx);
+      },
+    ));
+    actions
+  }
+
+  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(RelatedPane::open(
+      "pods",
+      pods_of(self.clone(), |deployment| &deployment.selector),
+      cx,
+    ))
+  }
+}
+
+impl ObjectScreen for ServiceInfo {
+  const NOUN: Noun = Noun {
+    one: "service",
+    many: "services",
+  };
+  const ICON: AppIcon = AppIcon::Service;
+  const COLUMNS: &'static [ColumnSpec] = &[
+    name_column(),
+    ColumnSpec::new("type", "Type", 110.),
+    namespace_column(),
+    ColumnSpec::new("address", "Address", 160.).secondary(),
+    ColumnSpec::new("ports", "Ports", 180.).secondary(),
+    age_column(),
+  ];
+  const TABS: &'static [DetailTab] = WORKLOAD_TABS;
+  const CREATE: Option<Create> = Some(Create {
+    label: "Create service…",
+    open: |window, cx| dialogs::open_create_service_dialog(window, cx),
+  });
+
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
+    match column {
+      "type" => Cell::text(self.service_type.clone()),
+      "address" => Cell::Code(service_address(self).into()),
+      _ => Cell::Code(self.ports_display().into()),
+    }
+  }
+
+  fn facts(&self) -> Vec<Fact> {
+    vec![
+      Fact::new("Type", self.service_type.clone()),
+      Fact::optional("Address", Some(service_address(self))),
+      Fact::optional("External", Some(self.external_ips.join(", "))),
+    ]
+  }
+
+  fn sections(&self, _cx: &App) -> Vec<Section> {
+    let ports = self
+      .ports
+      .iter()
+      .map(|port| {
+        let name = port.name.as_ref().map(|name| format!("{name}  ")).unwrap_or_default();
+        let node = port
+          .node_port
+          .map(|node| format!(", node port {node}"))
+          .unwrap_or_default();
+        format!("{name}{} → {}/{}{node}", port.port, port.target_port, port.protocol).into()
+      })
+      .collect();
+    let mut selector: Vec<SharedString> = self.selector.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
+    selector.sort();
+    vec![Section::List("Ports", ports), Section::List("Selector", selector)]
+  }
+
+  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(RelatedPane::open(
+      "pods",
+      pods_of(self.clone(), |service| &service.pods),
+      cx,
+    ))
+  }
+}
+
+fn service_address(service: &ServiceInfo) -> String {
+  match service.cluster_ip.as_deref() {
+    Some("None") => "Headless".into(),
+    Some(ip) => ip.into(),
+    None => String::new(),
+  }
 }
 
 impl ObjectScreen for StatefulSetInfo {
@@ -58,7 +222,7 @@ impl ObjectScreen for StatefulSetInfo {
     Some(ready_status(self.ready_replicas, self.replicas))
   }
 
-  fn cell(&self, _: &'static str) -> Cell {
+  fn cell(&self, _: &'static str, _cx: &App) -> Cell {
     Cell::Code(self.images.join(", ").into())
   }
 
@@ -77,24 +241,7 @@ impl ObjectScreen for StatefulSetInfo {
   }
 
   fn actions(&self) -> Vec<Action> {
-    let scale = |label: String, replicas: i32| {
-      let (name, namespace) = (self.name.clone(), self.namespace.clone());
-      Action::new(label, AppIcon::Deployment, move |_, cx| {
-        services::scale_statefulset(name.clone(), namespace.clone(), replicas, cx);
-      })
-    };
-    let (name, namespace) = (self.name.clone(), self.namespace.clone());
-    let mut actions = vec![
-      Action::new("Rolling restart", AppIcon::Restart, move |_, cx| {
-        services::rollout_restart_statefulset(name.clone(), namespace.clone(), cx);
-      })
-      .prominent(),
-      scale(format!("Scale up to {}", self.replicas + 1), self.replicas + 1),
-    ];
-    if self.replicas > 0 {
-      actions.push(scale(format!("Scale down to {}", self.replicas - 1), self.replicas - 1));
-    }
-    actions
+    workload_actions(ObjectRef::of(self), Some(self.replicas))
   }
 
   fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
@@ -122,7 +269,7 @@ impl ObjectScreen for DaemonSetInfo {
     Some(ready_status(self.ready, self.desired))
   }
 
-  fn cell(&self, _: &'static str) -> Cell {
+  fn cell(&self, _: &'static str, _cx: &App) -> Cell {
     Cell::Code(self.images.join(", ").into())
   }
 
@@ -142,13 +289,7 @@ impl ObjectScreen for DaemonSetInfo {
   }
 
   fn actions(&self) -> Vec<Action> {
-    let (name, namespace) = (self.name.clone(), self.namespace.clone());
-    vec![
-      Action::new("Rolling restart", AppIcon::Restart, move |_, cx| {
-        services::rollout_restart_daemonset(name.clone(), namespace.clone(), cx);
-      })
-      .prominent(),
-    ]
+    workload_actions(ObjectRef::of(self), None)
   }
 
   fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
@@ -188,7 +329,7 @@ impl ObjectScreen for JobInfo {
     })
   }
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
     match column {
       "completions" => Cell::Ranked(self.completions_display().into(), self.succeeded.into()),
       _ => Cell::text(self.duration.clone()),
@@ -249,7 +390,7 @@ impl ObjectScreen for CronJobInfo {
     })
   }
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
     match column {
       "schedule" => Cell::Code(self.schedule.clone().into()),
       _ => Cell::text(self.last_schedule.clone()),
@@ -307,7 +448,7 @@ impl ObjectScreen for IngressInfo {
   ];
   const TABS: &'static [DetailTab] = PLAIN_TABS;
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
     match column {
       // Wildcard hosts are patterns, not addresses a browser can open.
       "hosts" if self.hosts.iter().any(|host| host.contains('*')) => Cell::Code(self.hosts.join(", ").into()),
@@ -356,7 +497,7 @@ impl ObjectScreen for PvcInfo {
     Some((self.status.clone().into(), tone))
   }
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
     match column {
       "capacity" => Cell::text(self.capacity.clone()),
       "class" => Cell::optional(self.storage_class.as_ref()),
@@ -404,7 +545,7 @@ impl ObjectScreen for SecretInfo {
     open: |window, cx| dialogs::open_create_secret_dialog(window, cx),
   });
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, _cx: &App) -> Cell {
     match column {
       KEYS => key_count(&self.keys),
       _ => Cell::Code(self.secret_type.clone().into()),
@@ -442,7 +583,7 @@ impl ObjectScreen for ConfigMapInfo {
     open: |window, cx| dialogs::open_create_configmap_dialog(window, cx),
   });
 
-  fn cell(&self, _: &'static str) -> Cell {
+  fn cell(&self, _: &'static str, _cx: &App) -> Cell {
     key_count(&self.keys)
   }
 

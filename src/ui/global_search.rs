@@ -138,9 +138,7 @@ impl GlobalSearch {
         | StateChanged::ImagesUpdated
         | StateChanged::VolumesUpdated
         | StateChanged::NetworksUpdated
-        | StateChanged::PodsUpdated
-        | StateChanged::DeploymentsUpdated
-        | StateChanged::ServicesUpdated
+        | StateChanged::ObjectsUpdated(_)
         | StateChanged::MachinesUpdated => {
           this.is_loading = false;
           this.results = this.search_resources(&this.query, cx);
@@ -192,9 +190,9 @@ impl GlobalSearch {
     crate::services::refresh_networks(cx);
     crate::services::refresh_machines(cx);
     // K8s resources - only if available
-    crate::services::refresh_pods(cx);
-    crate::services::refresh_deployments(cx);
-    crate::services::refresh_services(cx);
+    crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
+    crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
+    crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
   }
 
   fn search_resources(&self, query: &str, cx: &Context<'_, Self>) -> Vec<SearchResult> {

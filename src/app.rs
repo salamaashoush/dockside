@@ -24,7 +24,7 @@ use crate::keybindings::{
 
 use crate::assets::AppIcon;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
-use crate::state::{CurrentView, DockerState, Selection, StateChanged, docker_state};
+use crate::state::{CurrentView, DetailTab, DockerState, ObjectRef, Selection, StateChanged, docker_state};
 use crate::ui::activity::ActivityMonitorView;
 use crate::ui::cluster::ClusterView;
 use crate::ui::clusters::ClustersView;
@@ -32,7 +32,6 @@ use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAct
 use crate::ui::compose::ComposeView;
 use crate::ui::containers::ContainersView;
 use crate::ui::dashboard::DashboardView;
-use crate::ui::deployments::DeploymentsView;
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
@@ -41,18 +40,15 @@ use crate::ui::k8s::{ClusterGroup, GroupTab};
 use crate::ui::machines::MachinesView;
 use crate::ui::models::ModelsView;
 use crate::ui::networks::NetworksView;
-use crate::ui::pods::PodsView;
 use crate::ui::prune::PruneView;
 use crate::ui::resource::ResourceScreen;
-use crate::ui::services::ServicesView;
 use crate::ui::settings::SettingsView;
-use crate::ui::setup_dialog::{
-  SetupDialog, diagnose_k8s_quick, is_colima_installed, is_colima_running, is_docker_installed,
-};
+use crate::ui::setup_dialog::SetupDialog;
 use crate::ui::volumes::VolumesView;
 use dockside_core::colima::MachineId;
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, K8sKind, PodInfo, PvcInfo,
+  SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 /// Relative to the font size, so labels keep fitting when the UI is zoomed.
@@ -80,8 +76,6 @@ pub struct DocksideApp {
   storage: Entity<ClusterGroup>,
   // Centralized notification handling - prevents duplicate notifications on view switch
   pending_notifications: Vec<(NotificationType, String)>,
-  // Pending setup check result - triggers dialog when set
-  pending_setup_check: Option<(bool, bool, bool)>, // (colima_installed, docker_installed, colima_running)
   // Focus handle for keyboard shortcuts
   focus_handle: FocusHandle,
   // Show keyboard shortcuts overlay
@@ -92,6 +86,8 @@ pub struct DocksideApp {
   global_search: Option<Entity<GlobalSearch>>,
   // Pending action from command palette (processed in render to have access to window)
   pending_palette_action: Option<PaletteAction>,
+  /// The first load has finished. Later ones are retries.
+  has_loaded: bool,
 }
 
 impl Focusable for DocksideApp {
@@ -108,7 +104,15 @@ impl DocksideApp {
     let docker_state = docker_state(cx);
 
     // Subscribe to state changes for re-rendering on view changes
-    cx.subscribe(&docker_state, |_this, _state, event: &StateChanged, cx| {
+    cx.subscribe(&docker_state, |this, state, event: &StateChanged, cx| {
+      // The first load has finished and no engine answered.
+      if matches!(event, StateChanged::Loading)
+        && !std::mem::replace(&mut this.has_loaded, true)
+        && state.read(cx).docker_info.is_none()
+        && !crate::services::is_demo()
+      {
+        this.pending_palette_action = Some(PaletteAction::ShowSetup);
+      }
       if matches!(event, StateChanged::ViewChanged | StateChanged::Loading) {
         cx.notify();
       }
@@ -158,8 +162,12 @@ impl DocksideApp {
     let clusters_view = cx.new(|cx| ClustersView::new(window, cx));
     let workloads = cx.new(|cx| {
       let tabs = vec![
-        GroupTab::new("Pods", CurrentView::Pods, PodsView::new),
-        GroupTab::new("Deployments", CurrentView::Deployments, DeploymentsView::new),
+        GroupTab::new("Pods", CurrentView::Pods, ResourceScreen::<PodInfo>::new),
+        GroupTab::new(
+          "Deployments",
+          CurrentView::Deployments,
+          ResourceScreen::<DeploymentInfo>::new,
+        ),
         GroupTab::new(
           "Stateful sets",
           CurrentView::StatefulSets,
@@ -177,7 +185,7 @@ impl DocksideApp {
     });
     let networking = cx.new(|cx| {
       let tabs = vec![
-        GroupTab::new("Services", CurrentView::Services, ServicesView::new),
+        GroupTab::new("Services", CurrentView::Services, ResourceScreen::<ServiceInfo>::new),
         GroupTab::new("Ingresses", CurrentView::Ingresses, ResourceScreen::<IngressInfo>::new),
       ];
       ClusterGroup::new(tabs, cx)
@@ -203,48 +211,6 @@ impl DocksideApp {
     });
     let dashboard_view = cx.new(|cx| DashboardView::new(window, cx));
 
-    // Run setup checks async — only surface the dialog if a *required* piece is
-    // missing. Docker is the only universal must-have. Colima is only required
-    // on macOS (where it provides the runtime); elsewhere it's an opt-in
-    // feature gated by `colima_enabled`. Kubernetes diagnostics only matter
-    // when the user has explicitly enabled the feature in Settings.
-    let settings_snapshot = crate::state::settings_state(cx).read(cx).settings.clone();
-    cx.spawn(async move |this, cx| {
-      let (colima_installed, docker_installed, colima_running, k8s_diag) = cx
-        .background_executor()
-        .spawn(async move {
-          (
-            is_colima_installed(),
-            is_docker_installed(),
-            is_colima_running(),
-            diagnose_k8s_quick(),
-          )
-        })
-        .await;
-
-      let colima_required = cfg!(target_os = "macos") || settings_snapshot.colima_enabled;
-      let kubernetes_enabled = settings_snapshot.kubernetes_enabled;
-
-      let docker_problem = !docker_installed;
-      let colima_problem = colima_required && (!colima_installed || !colima_running);
-      let k8s_problem = kubernetes_enabled
-        && colima_installed
-        && docker_installed
-        && colima_running
-        && k8s_diag.expected_context.is_some()
-        && k8s_diag.context_mismatch;
-
-      if !crate::services::is_demo() && (docker_problem || colima_problem || k8s_problem) {
-        this
-          .update(cx, |this, cx| {
-            this.pending_setup_check = Some((colima_installed, docker_installed, colima_running));
-            cx.notify();
-          })
-          .ok();
-      }
-    })
-    .detach();
-
     // Focus the app immediately so keyboard shortcuts work
     focus_handle.focus(window, cx);
 
@@ -268,12 +234,12 @@ impl DocksideApp {
       config,
       storage,
       pending_notifications: Vec::new(),
-      pending_setup_check: None,
       focus_handle,
       show_shortcuts_overlay: false,
       command_palette: None,
       global_search: None,
       pending_palette_action: None,
+      has_loaded: false,
     }
   }
 
@@ -534,15 +500,14 @@ impl DocksideApp {
       )
   }
 
-  fn show_setup_dialog_with_title(window: &mut Window, cx: &mut Context<'_, Self>, title: &'static str) {
+  fn show_setup_dialog(window: &mut Window, cx: &mut Context<'_, Self>) {
     let dialog_entity = cx.new(SetupDialog::new);
 
-    window.open_dialog(cx, move |dialog, _window, cx| {
+    window.open_dialog(cx, move |dialog, _window, _cx| {
       let dialog_clone = dialog_entity.clone();
-      let _colors = cx.theme().colors;
 
       dialog
-        .title(title)
+        .title("Setup")
         .min_w(px(550.))
         .child(dialog_entity.clone())
         .footer(DialogFooter::new().children({
@@ -550,7 +515,7 @@ impl DocksideApp {
 
           vec![
             Button::new("refresh")
-              .label("Check Again")
+              .label("Check again")
               .ghost()
               .on_click({
                 let dialog = dialog_for_refresh.clone();
@@ -563,7 +528,7 @@ impl DocksideApp {
               })
               .into_any_element(),
             Button::new("continue")
-              .label("Continue Anyway")
+              .label("Close")
               .primary()
               .on_click(move |_ev, window, cx| {
                 window.close_dialog(cx);
@@ -936,13 +901,13 @@ impl DocksideApp {
         crate::services::refresh_machines(cx);
       }
       PaletteAction::RefreshPods => {
-        crate::services::refresh_pods(cx);
+        crate::services::refresh_kind(K8sKind::Pod, cx);
       }
       PaletteAction::RefreshDeployments => {
-        crate::services::refresh_deployments(cx);
+        crate::services::refresh_kind(K8sKind::Deployment, cx);
       }
       PaletteAction::RefreshServices => {
-        crate::services::refresh_services(cx);
+        crate::services::refresh_kind(K8sKind::Service, cx);
       }
 
       // Dialog actions - use centralized dialog helpers
@@ -997,6 +962,7 @@ impl DocksideApp {
       PaletteAction::ShowShortcuts => {
         self.show_shortcuts_overlay = true;
       }
+      PaletteAction::ShowSetup => Self::show_setup_dialog(window, cx),
     }
     cx.notify();
   }
@@ -1004,22 +970,6 @@ impl DocksideApp {
 
 impl Render for DocksideApp {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    // Check if we need to show setup dialog (from async check)
-    if let Some((colima_installed, docker_installed, colima_running)) = self.pending_setup_check.take() {
-      let colima_required =
-        cfg!(target_os = "macos") || crate::state::settings_state(cx).read(cx).settings.colima_enabled;
-      let title = if !docker_installed {
-        "Docker Not Installed"
-      } else if colima_required && !colima_installed {
-        "Setup Required"
-      } else if colima_required && !colima_running {
-        "Start Colima"
-      } else {
-        "Kubernetes Issue Detected"
-      };
-      Self::show_setup_dialog_with_title(window, cx, title);
-    }
-
     // Push any pending notifications (centralized handling)
     for (notification_type, message) in self.pending_notifications.drain(..) {
       window.push_notification((notification_type, SharedString::from(message)), cx);
@@ -1226,13 +1176,13 @@ impl Render for DocksideApp {
             crate::services::restart_pod(name, namespace, cx);
           }
           Selection::Deployment { name, namespace } => {
-            crate::services::restart_deployment(name, namespace, cx);
+            crate::services::rollout_restart(&ObjectRef { kind: K8sKind::Deployment, name, namespace }, cx);
           }
           Selection::StatefulSet { name, namespace } => {
-            crate::services::rollout_restart_statefulset(name, namespace, cx);
+            crate::services::rollout_restart(&ObjectRef { kind: K8sKind::StatefulSet, name, namespace }, cx);
           }
           Selection::DaemonSet { name, namespace } => {
-            crate::services::rollout_restart_daemonset(name, namespace, cx);
+            crate::services::rollout_restart(&ObjectRef { kind: K8sKind::DaemonSet, name, namespace }, cx);
           }
           Selection::None => {
             window.push_notification(
@@ -1270,7 +1220,7 @@ impl Render for DocksideApp {
           }
           Selection::Pod { name, namespace } => {
             crate::services::set_view(CurrentView::Pods, cx);
-            crate::services::open_pod_logs(name, namespace, cx);
+            crate::services::open_object(ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Logs, cx);
           }
           _ => {
             window.push_notification(
@@ -1289,7 +1239,7 @@ impl Render for DocksideApp {
           }
           Selection::Pod { name, namespace } => {
             crate::services::set_view(CurrentView::Pods, cx);
-            crate::services::open_pod_terminal(name, namespace, cx);
+            crate::services::open_object(ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Terminal, cx);
           }
           _ => {
             window.push_notification(

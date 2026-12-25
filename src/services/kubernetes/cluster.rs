@@ -103,7 +103,7 @@ pub fn create_namespace(name: String, cx: &mut App) {
     tokio_task,
     format!("Namespace '{label}' created"),
     format!("Failed to create namespace '{label}'"),
-    |(), cx| super::pods::refresh_namespaces(cx),
+    |(), cx| super::refresh_namespaces(cx),
   );
 }
 
@@ -165,7 +165,7 @@ pub fn drain_node(name: String, cx: &mut App) {
           });
         });
         refresh_nodes(cx);
-        super::pods::refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
       }
       Err(e) => {
         fail_task(cx, task_id, e.to_string());
@@ -190,7 +190,7 @@ pub fn delete_namespace(name: String, cx: &mut App) {
     tokio_task,
     format!("Namespace '{label}' delete requested"),
     format!("Failed to delete namespace '{label}'"),
-    |(), cx| super::pods::refresh_namespaces(cx),
+    |(), cx| super::refresh_namespaces(cx),
   );
 }
 

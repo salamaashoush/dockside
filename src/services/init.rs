@@ -70,9 +70,7 @@ pub fn load_initial_data(cx: &mut App) {
       }
     } else {
       // User specified a custom socket/connection string
-      DockerRuntime::Custom {
-        connection_string: custom_socket,
-      }
+      DockerRuntime::custom(&custom_socket)
     };
 
     (vms, runtime)
@@ -87,10 +85,10 @@ pub fn load_initial_data(cx: &mut App) {
 
     // Initialize the shared Docker client with the detected runtime
     let mut new_client = DockerClient::new(runtime);
-    let docker_connected = new_client.connect().await.is_ok();
+    let connected = new_client.connect().await;
 
     // Store in the global if connected
-    if docker_connected {
+    if connected.is_ok() {
       let mut guard = client_handle.write().await;
       *guard = Some(new_client);
       drop(guard);
@@ -123,23 +121,28 @@ pub fn load_initial_data(cx: &mut App) {
       }
       machines.extend(vms.into_iter().map(Machine::Colima));
 
-      (machines, docker_info, containers, images, volumes, networks)
+      (machines, docker_info, None, containers, images, volumes, networks)
     } else {
       // No Docker connection - just return Colima VMs without host
       let machines: Vec<Machine> = vms.into_iter().map(Machine::Colima).collect();
-      (machines, None, vec![], vec![], vec![], vec![])
+      let error = connected.err().map(|e| e.to_string());
+      (machines, None, error, vec![], vec![], vec![], vec![])
     }
   });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
-    let (machines, docker_info, containers, images, volumes, networks) = result.unwrap_or_default();
+    let (machines, docker_info, docker_error, containers, images, volumes, networks) = result.unwrap_or_default();
+    if let Some(error) = &docker_error {
+      tracing::warn!("Docker is not available: {error}");
+    }
 
     cx.update(|cx| {
       state.update(cx, |state, cx| {
         // Set machines directly (includes Host + Colima VMs)
         state.set_machines(machines);
         state.docker_info = docker_info;
+        state.docker_error = docker_error;
         state.set_containers(containers);
         state.set_images(images);
         state.set_volumes(volumes);

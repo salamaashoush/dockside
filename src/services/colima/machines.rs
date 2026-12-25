@@ -9,7 +9,7 @@ use dockside_core::process::{docker_cmd, kubectl_cmd};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 use super::super::docker::refresh_containers;
-use super::super::kubernetes::{refresh_deployments, refresh_namespaces, refresh_pods, refresh_services};
+use super::super::kubernetes::refresh_namespaces;
 
 /// Create a new machine using the config file approach
 pub fn create_machine(profile: String, config: ColimaConfig, cx: &mut App) {
@@ -77,10 +77,10 @@ pub fn create_machine(profile: String, config: ColimaConfig, cx: &mut App) {
         });
         // Refresh K8s data if kubernetes was enabled
         if has_kubernetes {
-          refresh_pods(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
           refresh_namespaces(cx);
-          refresh_services(cx);
-          refresh_deployments(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
         }
       }
       Err(e) => {
@@ -213,10 +213,10 @@ pub fn edit_machine(profile: String, config: ColimaConfig, cx: &mut App) {
       });
       // Refresh K8s data if kubernetes was enabled
       if has_kubernetes {
-        refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
         refresh_namespaces(cx);
-        refresh_services(cx);
-        refresh_deployments(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
       }
     });
   })
@@ -275,10 +275,10 @@ pub fn start_machine(name: String, cx: &mut App) {
         });
         // Refresh K8s data if kubernetes is enabled
         if has_k8s {
-          refresh_pods(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
           refresh_namespaces(cx);
-          refresh_services(cx);
-          refresh_deployments(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
         }
       }
       Err(e) => {
@@ -390,10 +390,10 @@ pub fn restart_machine(name: String, cx: &mut App) {
         });
         // Refresh K8s data if kubernetes is enabled
         if has_k8s {
-          refresh_pods(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
           refresh_namespaces(cx);
-          refresh_services(cx);
-          refresh_deployments(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
         }
       }
       Err(e) => {
@@ -554,10 +554,10 @@ pub fn set_default_machine(name: String, has_kubernetes: bool, cx: &mut App) {
         // Refresh data to reflect new context
         refresh_containers(cx);
         if switched_k8s {
-          refresh_pods(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
           refresh_namespaces(cx);
-          refresh_services(cx);
-          refresh_deployments(cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+          crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
         }
 
         // Notify that default machine changed

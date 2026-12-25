@@ -6,6 +6,7 @@
 //! screen behaves alike.
 
 mod detail;
+mod panes;
 mod screen;
 mod table;
 
@@ -16,6 +17,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AnyView, App, SharedString, Window};
 
 pub use detail::{Fact, Section, message, pane_scroll, section_title};
+pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
 pub use screen::ResourceScreen;
 
 use crate::assets::AppIcon;
@@ -216,7 +218,7 @@ pub trait Resource: Clone + 'static {
   /// Stable across refreshes and unique within the list.
   fn id(&self) -> SharedString;
   fn title(&self) -> SharedString;
-  fn cell(&self, column: &'static str) -> Cell;
+  fn cell(&self, column: &'static str, cx: &App) -> Cell;
   fn status(&self) -> Option<(SharedString, Tone)>;
   fn sections(&self, cx: &App) -> Vec<Section>;
   fn actions(&self, cx: &App) -> Vec<Action>;
@@ -227,6 +229,9 @@ pub trait Resource: Clone + 'static {
   fn all(cx: &App) -> Vec<Self>;
   fn load_state(cx: &App) -> LoadState;
   fn refresh(cx: &mut App);
+  /// Called regularly while the screen is visible, for measurements that no
+  /// event announces.
+  fn poll(_cx: &mut App) {}
   fn selected_id(cx: &App) -> Option<SharedString>;
   fn select(selected: Option<&Self>, cx: &mut App);
   /// Whether `event` can change the list or the selection.

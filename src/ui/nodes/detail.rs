@@ -12,8 +12,8 @@ use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::services;
-use crate::state::{DockerState, NodeDetailTab, StateChanged, docker_state};
-use dockside_core::kubernetes::{NodeInfo, NodeTaint, is_reserved_node_label};
+use crate::state::{DetailTab, DockerState, NodeDetailTab, ObjectRef, StateChanged, docker_state};
+use dockside_core::kubernetes::{K8sKind, NodeInfo, NodeTaint, is_reserved_node_label};
 
 pub struct NodeDetail {
   docker_state: Entity<DockerState>,
@@ -245,7 +245,15 @@ impl NodeDetail {
                 .ghost()
                 .xsmall()
                 .on_click(move |_ev, _w, cx| {
-                  services::open_pod_info(name.clone(), ns.clone(), cx);
+                  services::open_object(
+                    ObjectRef {
+                      kind: K8sKind::Pod,
+                      name: name.clone(),
+                      namespace: ns.clone(),
+                    },
+                    DetailTab::Info,
+                    cx,
+                  );
                 }),
             ),
           )

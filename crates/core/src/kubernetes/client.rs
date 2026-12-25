@@ -23,6 +23,16 @@ use super::types::{
   NamespaceInfo, NodeInfo, NodeTaint, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
+/// Which part of a pod's logs to read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PodLogOptions {
+  pub container: Option<String>,
+  pub tail_lines: Option<i64>,
+  pub timestamps: bool,
+  /// The run before the last restart, which is where a crash is recorded.
+  pub previous: bool,
+}
+
 /// Kubernetes client wrapper. Cloning shares the connection.
 #[derive(Clone)]
 pub struct KubeClient {
@@ -194,9 +204,7 @@ impl KubeClient {
     &self,
     name: &str,
     namespace: &str,
-    container: Option<&str>,
-    tail_lines: Option<i64>,
-    timestamps: bool,
+    options: &PodLogOptions,
     tx: tokio::sync::mpsc::Sender<Vec<u8>>,
   ) -> Result<()> {
     use futures::AsyncBufReadExt;
@@ -204,15 +212,15 @@ impl KubeClient {
 
     let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
 
-    let mut params = LogParams::default();
-    if let Some(c) = container {
-      params.container = Some(c.to_string());
-    }
-    if let Some(lines) = tail_lines {
-      params.tail_lines = Some(lines);
-    }
-    params.follow = true;
-    params.timestamps = timestamps;
+    let params = LogParams {
+      container: options.container.clone(),
+      tail_lines: options.tail_lines,
+      timestamps: options.timestamps,
+      previous: options.previous,
+      // A finished run has nothing more to say.
+      follow: !options.previous,
+      ..LogParams::default()
+    };
 
     let reader = api
       .log_stream(name, &params)

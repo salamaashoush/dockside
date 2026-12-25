@@ -80,12 +80,12 @@ impl<R: Resource> ResourceTable<R> {
     let mut rows = R::all(cx);
     self.total = rows.len();
     if !self.filter.is_empty() {
-      rows.retain(|row| matches(row, &self.filter));
+      rows.retain(|row| matches(row, &self.filter, cx));
     }
     if let Some((key, ascending)) = self.sort {
       // Sorting is stable, so equal cells keep the source's order.
       rows.sort_by(|a, b| {
-        let order = a.cell(key).cmp(&b.cell(key));
+        let order = a.cell(key, cx).cmp(&b.cell(key, cx));
         if ascending { order } else { order.reverse() }
       });
     }
@@ -103,10 +103,10 @@ impl<R: Resource> ResourceTable<R> {
 }
 
 /// Every word of the filter must appear in some cell.
-fn matches<R: Resource>(row: &R, filter: &str) -> bool {
+fn matches<R: Resource>(row: &R, filter: &str, cx: &App) -> bool {
   let cells: Vec<String> = R::COLUMNS
     .iter()
-    .map(|column| row.cell(column.key).label().to_lowercase())
+    .map(|column| row.cell(column.key, cx).label().to_lowercase())
     .collect();
   filter
     .split_whitespace()
@@ -235,7 +235,7 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
         .into_any_element();
     };
     let theme = cx.theme();
-    match row.cell(spec.key) {
+    match row.cell(spec.key, cx) {
       Cell::Name(text) => div()
         .when(col_ix == 0, Styled::pl_2)
         .truncate()
@@ -269,8 +269,8 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
     div()
   }
 
-  fn cell_label(&self, row_ix: usize, col_ix: usize, _cx: &App) -> Option<SharedString> {
-    Some(self.rows.get(row_ix)?.cell(self.spec(col_ix)?.key).label())
+  fn cell_label(&self, row_ix: usize, col_ix: usize, cx: &App) -> Option<SharedString> {
+    Some(self.rows.get(row_ix)?.cell(self.spec(col_ix)?.key, cx).label())
   }
 
   fn row_label(&self, row_ix: usize, _cx: &App) -> Option<SharedString> {

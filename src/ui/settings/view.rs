@@ -7,7 +7,7 @@ use gpui_kit::component::{
   scroll::ScrollableElement,
   select::{Select, SelectItem, SelectState},
   switch::Switch,
-  theme::{ActiveTheme, Theme, ThemeRegistry},
+  theme::{ActiveTheme, ThemeRegistry},
   v_flex,
 };
 use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
@@ -314,7 +314,7 @@ impl SettingsView {
           if let Some(chosen) = chosen {
             let theme_name = SharedString::from(chosen.theme_name().to_string());
             if let Some(cfg) = ThemeRegistry::global(cx).themes().get(&theme_name).cloned() {
-              Theme::global_mut(cx).apply_config(&cfg);
+              crate::ui::theme::apply(&cfg, cx);
             }
             this.settings_state.update(cx, |state, cx| {
               state.settings.theme = chosen;
@@ -607,7 +607,7 @@ impl SettingsView {
     let default_theme = default_settings.theme.clone();
     let theme_name = SharedString::from(default_theme.theme_name().to_string());
     if let Some(cfg) = ThemeRegistry::global(cx).themes().get(&theme_name).cloned() {
-      Theme::global_mut(cx).apply_config(&cfg);
+      crate::ui::theme::apply(&cfg, cx);
     }
     self.settings_state.update(cx, |state, cx| {
       state.settings = default_settings;

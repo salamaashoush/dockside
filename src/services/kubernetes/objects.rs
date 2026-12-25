@@ -1,6 +1,6 @@
 //! Listing, reading and changing any kind of Kubernetes object.
 
-use dockside_core::kubernetes::{ConfigMapInfo, CronJobInfo, JobInfo, K8sKind, SecretInfo, StatefulSetInfo};
+use dockside_core::kubernetes::{ConfigMapInfo, CronJobInfo, JobInfo, K8sKind, SecretInfo};
 use gpui_kit::{App, Task};
 
 use crate::services::{finish_operation, finish_operation_with, selected_namespace, start_task, with_cluster};
@@ -33,13 +33,20 @@ pub fn refresh_objects<T: StoredObject>(cx: &mut App) {
       }
       state.update(cx, |state, cx| {
         let (items, load) = T::stored_mut(state);
-        match result {
+        let problem = match result {
           Ok(listed) => {
             *items = listed;
             *load = LoadState::Loaded;
+            None
           }
-          Err(err) => *load = LoadState::Error(format!("{err:#}")),
-        }
+          Err(err) => {
+            let problem = format!("{err:#}");
+            *load = LoadState::Error(problem.clone());
+            Some(problem)
+          }
+        };
+        state.set_k8s_available(problem.is_none());
+        state.set_k8s_error(problem);
         cx.emit(StateChanged::ObjectsUpdated(T::KIND));
       });
     });
@@ -139,46 +146,6 @@ pub fn apply_configmap_data(
       on_finish(saved.is_some(), cx);
     },
   );
-}
-
-pub fn scale_statefulset(name: String, namespace: String, replicas: i32, cx: &mut App) {
-  let task_id = start_task(cx, format!("Scaling statefulset '{name}' to {replicas}..."));
-  let label = name.clone();
-  let tokio_task = with_cluster(cx, move |client| async move {
-    client.scale_statefulset(&name, &namespace, replicas).await
-  });
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    format!("StatefulSet '{label}' scaled to {replicas}"),
-    format!("Failed to scale statefulset '{label}'"),
-    |(), cx| refresh_objects::<StatefulSetInfo>(cx),
-  );
-}
-
-pub fn rollout_restart_statefulset(name: String, namespace: String, cx: &mut App) {
-  rollout_restart_kind("StatefulSet", name, namespace, cx);
-}
-
-pub fn rollout_restart_kind(kind: &'static str, name: String, namespace: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Restarting {kind} '{name}'..."));
-  let label = name.clone();
-  let tokio_task = with_cluster(cx, move |client| async move {
-    client.rollout_restart_apps(kind, &name, &namespace).await
-  });
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    format!("{kind} '{label}' restarted"),
-    format!("Failed to restart {kind} '{label}'"),
-    |(), _| {},
-  );
-}
-
-pub fn rollout_restart_daemonset(name: String, namespace: String, cx: &mut App) {
-  rollout_restart_kind("DaemonSet", name, namespace, cx);
 }
 
 pub fn create_secret(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {

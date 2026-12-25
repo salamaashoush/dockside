@@ -10,7 +10,7 @@ use tokio::task::JoinError;
 
 use crate::services::{Tokio, cluster_pool, custom_kubeconfig};
 use crate::state::{SettingsChanged, StateChanged, docker_state, settings_state};
-use dockside_core::kubernetes::{ClusterSession, KubeClient, Kubeconfigs, NewCluster};
+use dockside_core::kubernetes::{ClusterSession, K8sKind, KubeClient, Kubeconfigs, NewCluster};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
@@ -111,8 +111,9 @@ pub fn set_kube_context(name: String, cx: &mut App) {
     s.clear_k8s_data();
     s.bump_kube_generation();
     cx.emit(StateChanged::KubeContextSwitched);
-    // Nudge views that key off these so they show the loading state.
-    cx.emit(StateChanged::PodsUpdated);
+    for kind in K8sKind::ALL {
+      cx.emit(StateChanged::ObjectsUpdated(kind));
+    }
     cx.emit(StateChanged::NamespacesUpdated);
     cx.emit(StateChanged::NodesUpdated);
   });
@@ -126,7 +127,7 @@ pub fn set_kube_context(name: String, cx: &mut App) {
   // Re-parse contexts (updates the current-context marker), then refetch
   // every resource under the new context.
   refresh_kube_contexts(cx);
-  super::pods::refresh_namespaces(cx);
+  super::refresh_namespaces(cx);
   super::refresh_all_kinds(cx);
   super::super::watch_cluster(cx);
   super::cluster::refresh_nodes(cx);

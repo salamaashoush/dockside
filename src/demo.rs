@@ -67,10 +67,16 @@ fn pod(name: &str, app: &str, phase: &str, ready: bool, restarts: i32, hours: i6
     json!({
       "spec": { "nodeName": "worker-1", "containers": [{ "name": app, "image": format!("registry.example.com/{app}:2.4.1") }] },
       "status": {
-        "phase": phase,
+        "phase": if phase == "CrashLoopBackOff" { "Running" } else { phase },
         "podIP": "10.42.0.17",
         "containerStatuses": [{
-          "name": app, "image": format!("registry.example.com/{app}:2.4.1"), "imageID": "", "ready": ready, "restartCount": restarts
+          "name": app, "image": format!("registry.example.com/{app}:2.4.1"), "imageID": "", "ready": ready, "restartCount": restarts,
+          "state": match phase {
+            "CrashLoopBackOff" => json!({ "waiting": { "reason": phase } }),
+            "Failed" => json!({ "terminated": { "exitCode": 1, "reason": "Error" } }),
+            "Pending" => json!({ "waiting": { "reason": "ContainerCreating" } }),
+            _ => json!({ "running": {} }),
+          },
         }],
       },
     }),
@@ -88,6 +94,7 @@ fn load_cluster(cx: &mut App) {
       pod("checkout-0", "checkout", "Running", true, 0, 300),
       pod("checkout-1", "checkout", "Pending", false, 0, 1),
       pod("postgres-0", "postgres", "Running", true, 0, 900),
+      pod("search-0", "search", "CrashLoopBackOff", false, 17, 40),
       pod("nightly-report-29384-x7k2p", "nightly-report", "Failed", false, 4, 9),
     ],
     cx,
@@ -342,6 +349,16 @@ fn load_cluster(cx: &mut App) {
     );
     state.set_selected_namespace("all".into());
     state.set_k8s_available(true);
+    state.set_pod_metrics(
+      [
+        ("web-7c9d8b6f5-2xkqp", 42., 188),
+        ("web-7c9d8b6f5-9hzwt", 38., 181),
+        ("checkout-0", 1_350., 640),
+        ("postgres-0", 210., 1_120),
+      ]
+      .map(|(name, cpu, megabytes)| ("shop".to_string(), name.to_string(), cpu, megabytes * 1024 * 1024))
+      .to_vec(),
+    );
     state.set_kube_contexts(
       ["staging", "production"]
         .map(|name| KubeContextInfo {
@@ -357,9 +374,6 @@ fn load_cluster(cx: &mut App) {
     );
     cx.emit(StateChanged::KubeContextsUpdated);
     cx.emit(StateChanged::NamespacesUpdated);
-    cx.emit(StateChanged::PodsUpdated);
-    cx.emit(StateChanged::DeploymentsUpdated);
-    cx.emit(StateChanged::ServicesUpdated);
   });
 }
 
@@ -470,6 +484,18 @@ fn load_docker(cx: &mut App) {
     cx.emit(StateChanged::NetworksUpdated);
     cx.emit(StateChanged::Loading);
   });
+}
+
+/// Log lines with the colours and levels real services print.
+pub fn write_logs(stream: &crate::terminal::LogStream) {
+  for n in 0..60 {
+    let level = match n % 12 {
+      7 => "\x1b[33mWARN \x1b[0m slow query took 412ms",
+      11 => "\x1b[31mERROR\x1b[0m connection to checkout refused, retrying",
+      _ => "\x1b[32mINFO \x1b[0m GET /products 200 in 12ms",
+    };
+    stream.feed_bytes(format!("12:{:02}:{:02} {level}\r\n", n / 6, n * 7 % 60).into_bytes());
+  }
 }
 
 pub fn load(cx: &mut App) {

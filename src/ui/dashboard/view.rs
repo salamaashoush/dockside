@@ -35,9 +35,7 @@ impl DashboardView {
           | StateChanged::ImagesUpdated
           | StateChanged::VolumesUpdated
           | StateChanged::NetworksUpdated
-          | StateChanged::PodsUpdated
-          | StateChanged::DeploymentsUpdated
-          | StateChanged::ServicesUpdated
+          | StateChanged::ObjectsUpdated(_)
           | StateChanged::MachinesUpdated
           | StateChanged::EventsUpdated
       ) {
@@ -624,9 +622,9 @@ impl Render for DashboardView {
         services::refresh_volumes(cx);
         services::refresh_networks(cx);
         if docker_state(cx).read(cx).k8s_available {
-          services::refresh_pods(cx);
-          services::refresh_deployments(cx);
-          services::refresh_services(cx);
+          services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
+          services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
+          services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
           services::refresh_events(cx);
         }
       })),

@@ -9,7 +9,8 @@ mod types;
 mod watch;
 
 pub use client::{
-  ContainerPortConfig, CreateDeploymentOptions, CreateServiceOptions, KubeClient, ServicePortConfig, list_kube_contexts,
+  ContainerPortConfig, CreateDeploymentOptions, CreateServiceOptions, KubeClient, PodLogOptions, ServicePortConfig,
+  list_kube_contexts,
 };
 pub use diagnostics::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
 pub use distro::{Distro, JoinGuide, join_guide};

@@ -248,7 +248,7 @@ impl Element for TerminalGrid {
 
         let mut fg = cell.fg.map_or(fg_default, rgb_to_hsla);
         if cell.dim {
-          fg = hsla(fg.h, fg.s * 0.7, fg.l * 0.7, fg.a);
+          fg = fg.opacity(0.65);
         }
         if is_block_cursor {
           fg = bg_default;

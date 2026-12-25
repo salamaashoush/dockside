@@ -90,15 +90,71 @@ pub struct PodInfo {
   pub name: String,
   pub namespace: String,
   pub phase: PodPhase,
+  /// What `kubectl get pods` shows: the reason a container is stuck when there
+  /// is one, otherwise the phase.
+  pub status: String,
   pub ready: String,
   pub restarts: i32,
   pub age: Age,
   pub node: Option<String>,
   pub ip: Option<String>,
   pub containers: Vec<PodContainer>,
+  /// Every container with logs, init containers last.
+  pub log_sources: Vec<String>,
   pub labels: HashMap<String, String>,
   /// Names of PVCs claimed by this pod's volumes.
   pub pvc_claims: Vec<String>,
+}
+
+/// Summarize a pod the way `kubectl` does. The phase alone hides crash loops:
+/// a pod whose container keeps dying still reports `Running`.
+fn pod_status(pod: &Pod) -> String {
+  if pod.metadata.deletion_timestamp.is_some() {
+    return "Terminating".into();
+  }
+  let Some(status) = &pod.status else {
+    return "Unknown".into();
+  };
+  if let Some(reason) = &status.reason {
+    return reason.clone();
+  }
+  let init_reason = status
+    .init_container_statuses
+    .iter()
+    .flatten()
+    .find_map(container_problem)
+    .map(|reason| format!("Init:{reason}"));
+  let reason = init_reason.or_else(|| status.container_statuses.iter().flatten().find_map(container_problem));
+  if let Some(reason) = reason {
+    return reason;
+  }
+  let phase = status.phase.clone().unwrap_or_else(|| "Unknown".into());
+  match phase.as_str() {
+    "Succeeded" => "Completed".into(),
+    "Running"
+      if status
+        .container_statuses
+        .iter()
+        .flatten()
+        .any(|c| !c.ready && c.state.as_ref().is_some_and(|s| s.running.is_some())) =>
+    {
+      "Not ready".into()
+    }
+    _ => phase,
+  }
+}
+
+/// Why a container isn't running, if it should be.
+fn container_problem(status: &ContainerStatus) -> Option<String> {
+  let state = status.state.as_ref()?;
+  if let Some(reason) = state.waiting.as_ref().and_then(|waiting| waiting.reason.clone()) {
+    return Some(reason);
+  }
+  let terminated = state.terminated.as_ref()?;
+  if terminated.exit_code == 0 {
+    return None;
+  }
+  Some(terminated.reason.clone().unwrap_or_else(|| "Error".into()))
 }
 
 impl PodInfo {
@@ -147,7 +203,15 @@ impl PodInfo {
       })
       .unwrap_or_default();
 
+    let log_sources = spec
+      .into_iter()
+      .flat_map(|s| s.containers.iter().chain(s.init_containers.iter().flatten()))
+      .map(|c| c.name.clone())
+      .collect();
+
     Self {
+      log_sources,
+      status: pod_status(pod),
       name,
       namespace,
       phase,
@@ -193,6 +257,7 @@ pub struct ServiceInfo {
   pub external_ips: Vec<String>,
   pub ports: Vec<ServicePortInfo>,
   pub selector: HashMap<String, String>,
+  pub pods: PodSelector,
   pub age: Age,
   pub labels: HashMap<String, String>,
 }
@@ -245,6 +310,8 @@ impl ServiceInfo {
 
     let age = Age::since(creation_timestamp);
 
+    let pods = PodSelector::matching(&spec.and_then(|s| s.selector.clone()).unwrap_or_default());
+
     Self {
       name,
       namespace,
@@ -253,6 +320,7 @@ impl ServiceInfo {
       external_ips,
       ports,
       selector,
+      pods,
       age,
       labels,
     }
@@ -1092,6 +1160,8 @@ mod tests {
       name: "my-pod".to_string(),
       namespace: "default".to_string(),
       phase: PodPhase::Running,
+      status: String::new(),
+      log_sources: vec![],
       ready: "1/1".to_string(),
       restarts: 0,
       age: Age::default(),
@@ -1140,6 +1210,7 @@ mod tests {
   #[test]
   fn test_service_info_ports_display() {
     let svc = ServiceInfo {
+      pods: PodSelector::default(),
       name: "my-service".to_string(),
       namespace: "default".to_string(),
       service_type: "NodePort".to_string(),
@@ -1171,6 +1242,7 @@ mod tests {
   #[test]
   fn test_service_info_ports_display_no_node_port() {
     let svc = ServiceInfo {
+      pods: PodSelector::default(),
       name: "cluster-ip-svc".to_string(),
       namespace: "default".to_string(),
       service_type: "ClusterIP".to_string(),
@@ -1239,6 +1311,7 @@ mod tests {
   #[test]
   fn test_service_info_empty_ports() {
     let svc = ServiceInfo {
+      pods: PodSelector::default(),
       name: "headless".to_string(),
       namespace: "default".to_string(),
       service_type: "ClusterIP".to_string(),
@@ -1290,6 +1363,8 @@ mod tests {
       name: "multi-container".to_string(),
       namespace: "default".to_string(),
       phase: PodPhase::Running,
+      status: String::new(),
+      log_sources: vec![],
       ready: "2/3".to_string(), // One container not ready
       restarts: 5,
       age: Age::default(),
@@ -1348,5 +1423,38 @@ mod tests {
     let job = job(&serde_json::json!({ "failed": 1, "active": 1, "startTime": "2026-12-01T02:00:00Z" }));
     assert!(!job.gave_up);
     assert!(job.duration.starts_with("running"), "{}", job.duration);
+  }
+
+  fn status_of(status: &serde_json::Value) -> String {
+    let pod = serde_json::json!({ "metadata": { "name": "web" }, "status": status });
+    pod_status(&serde_json::from_value(pod).unwrap())
+  }
+
+  #[test]
+  fn pod_status_names_the_reason_a_container_is_stuck() {
+    let container = |state: serde_json::Value| {
+      serde_json::json!({
+        "phase": "Running",
+        "containerStatuses": [
+          { "name": "web", "image": "", "imageID": "", "ready": false, "restartCount": 3, "state": state },
+        ],
+      })
+    };
+    let crash_loop = container(serde_json::json!({ "waiting": { "reason": "CrashLoopBackOff" } }));
+    assert_eq!(status_of(&crash_loop), "CrashLoopBackOff");
+    let killed = container(serde_json::json!({ "terminated": { "exitCode": 137, "reason": "OOMKilled" } }));
+    assert_eq!(status_of(&killed), "OOMKilled");
+    let probing = container(serde_json::json!({ "running": {} }));
+    assert_eq!(status_of(&probing), "Not ready");
+  }
+
+  #[test]
+  fn pod_status_falls_back_to_the_phase() {
+    assert_eq!(status_of(&serde_json::json!({ "phase": "Pending" })), "Pending");
+    assert_eq!(status_of(&serde_json::json!({ "phase": "Succeeded" })), "Completed");
+    assert_eq!(
+      status_of(&serde_json::json!({ "phase": "Failed", "reason": "Evicted" })),
+      "Evicted"
+    );
   }
 }

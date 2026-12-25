@@ -87,7 +87,7 @@ impl NodesView {
         Timer::after(Duration::from_secs(refresh)).await;
         cx.update(|cx| {
           services::refresh_nodes(cx);
-          services::refresh_pods(cx);
+          services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
           services::refresh_events(cx);
           services::refresh_node_metrics(cx);
         });
@@ -96,7 +96,7 @@ impl NodesView {
     .detach();
 
     services::refresh_nodes(cx);
-    services::refresh_pods(cx);
+    services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
     services::refresh_events(cx);
 
     Self {

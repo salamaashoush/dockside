@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Sender};
 use std::thread;
 
 use anyhow::{Result, anyhow};
+use dockside_core::process::find_binary;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use super::content::{KeyInput, TerminalSessionType, TerminalShared};
@@ -33,7 +34,10 @@ impl PtyTerminal {
       .map_err(|e| anyhow!("openpty failed: {e}"))?;
 
     let (program, args) = session.command_line();
-    let mut command = CommandBuilder::new(program);
+    // Apps started from the Finder or a launcher don't inherit the shell's
+    // PATH, so look where these tools are usually installed.
+    let executable = find_binary(program).unwrap_or_else(|| program.into());
+    let mut command = CommandBuilder::new(executable);
     command.args(args);
     command.env("TERM", "xterm-256color");
     let mut child = pair

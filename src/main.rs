@@ -19,7 +19,7 @@ use std::rc::Rc;
 #[cfg(not(target_os = "linux"))]
 use std::time::Duration;
 
-use gpui_kit::component::theme::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+use gpui_kit::component::theme::{ThemeConfig, ThemeRegistry, ThemeSet};
 use gpui_kit::{
   App, AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
@@ -206,6 +206,7 @@ fn main() {
 
   app.run(|cx: &mut App| {
     gpui_kit::init(cx);
+    ui::theme::init(cx);
 
     // Load saved settings to get the user's preferred theme
     let settings = AppSettings::load();
@@ -215,7 +216,7 @@ fn main() {
     if let Some(themes_dir) = get_themes_dir() {
       // Load saved theme immediately
       if let Some(theme_config) = load_theme_sync(&themes_dir, &saved_theme_name) {
-        Theme::global_mut(cx).apply_config(&theme_config);
+        ui::theme::apply(&theme_config, cx);
       }
 
       // Also set up file watcher for hot reload — the callback re-reads
@@ -225,8 +226,7 @@ fn main() {
         let current = AppSettings::load().theme.theme_name().to_string();
         let key = SharedString::from(current);
         if let Some(theme) = ThemeRegistry::global(cx).themes().get(&key).cloned() {
-          Theme::global_mut(cx).apply_config(&theme);
-          cx.refresh_windows();
+          ui::theme::apply(&theme, cx);
         }
       }) {
         tracing::warn!("Failed to watch themes directory: {}", err);

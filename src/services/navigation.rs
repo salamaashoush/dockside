@@ -3,8 +3,8 @@
 use gpui_kit::App;
 
 use crate::state::{
-  ContainerDetailTab, CurrentView, DeploymentDetailTab, DetailTab, MachineDetailTab, ObjectRef, PodDetailTab,
-  Selection, ServiceDetailTab, StateChanged, docker_state, settings_state,
+  ContainerDetailTab, CurrentView, DetailTab, MachineDetailTab, ObjectRef, Selection, StateChanged, docker_state,
+  settings_state,
 };
 use dockside_core::colima::MachineId;
 
@@ -129,83 +129,7 @@ pub fn open_machine_files(machine_id: MachineId, cx: &mut App) {
 
 // ==================== Pod Tab Navigation ====================
 
-/// Open a pod's info tab
-pub fn open_pod_info(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Pods);
-    cx.emit(StateChanged::ViewChanged);
-    cx.emit(StateChanged::PodTabRequest {
-      pod_name: name,
-      namespace,
-      tab: PodDetailTab::Info,
-    });
-  });
-}
-
-/// Open a pod's terminal tab
-pub fn open_pod_terminal(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::PodTabRequest {
-      pod_name: name,
-      namespace,
-      tab: PodDetailTab::Terminal,
-    });
-  });
-}
-
-/// Open a pod's logs tab
-pub fn open_pod_logs(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::PodTabRequest {
-      pod_name: name,
-      namespace,
-      tab: PodDetailTab::Logs,
-    });
-  });
-}
-
-/// Open a pod's describe tab
-pub fn open_pod_describe(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::PodTabRequest {
-      pod_name: name,
-      namespace,
-      tab: PodDetailTab::Describe,
-    });
-  });
-}
-
-/// Open a pod's YAML tab
-pub fn open_pod_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::PodTabRequest {
-      pod_name: name,
-      namespace,
-      tab: PodDetailTab::Yaml,
-    });
-  });
-}
-
 // ==================== Service Tab Navigation ====================
-
-/// Open service with YAML tab selected
-pub fn open_service_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ServiceTabRequest {
-      service_name: name.clone(),
-      namespace: namespace.clone(),
-      tab: ServiceDetailTab::Yaml,
-    });
-  });
-  // Also trigger the YAML fetch
-  super::kubernetes::get_service_yaml(name, namespace, cx);
-}
 
 // ==================== Deployment Tab Navigation ====================
 
@@ -222,31 +146,6 @@ pub fn open_node_yaml(name: String, cx: &mut App) {
     });
   });
   super::kubernetes::get_node_yaml(name, cx);
-}
-
-pub fn open_deployment_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::DeploymentTabRequest {
-      deployment_name: name.clone(),
-      namespace: namespace.clone(),
-      tab: DeploymentDetailTab::Yaml,
-    });
-  });
-  // Also trigger the YAML fetch
-  super::kubernetes::get_deployment_yaml(name, namespace, cx);
-}
-
-/// Request to open scale dialog for a deployment
-pub fn request_scale_dialog(name: String, namespace: String, current_replicas: i32, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::DeploymentScaleRequest {
-      deployment_name: name,
-      namespace,
-      current_replicas,
-    });
-  });
 }
 
 /// Show one Kubernetes object, whatever view is open now.

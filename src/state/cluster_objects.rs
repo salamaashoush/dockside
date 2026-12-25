@@ -13,6 +13,9 @@ use super::{CurrentView, DockerState, FavoriteRef, LoadState, Selection};
 pub enum DetailTab {
   #[default]
   Info,
+  Logs,
+  Terminal,
+  Describe,
   Data,
   Pods,
   Jobs,
@@ -24,6 +27,9 @@ impl DetailTab {
   pub fn label(self) -> &'static str {
     match self {
       Self::Info => "Info",
+      Self::Logs => "Logs",
+      Self::Terminal => "Terminal",
+      Self::Describe => "Describe",
       Self::Data => "Data",
       Self::Pods => "Pods",
       Self::Jobs => "Jobs",
@@ -146,6 +152,16 @@ object_variants! {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn tab_labels() {
+    assert_eq!(DetailTab::Info.label(), "Info");
+    assert_eq!(DetailTab::Logs.label(), "Logs");
+    assert_eq!(DetailTab::Terminal.label(), "Terminal");
+    assert_eq!(DetailTab::Describe.label(), "Describe");
+    assert_eq!(DetailTab::Yaml.label(), "YAML");
+    assert_eq!(DetailTab::default(), DetailTab::Info);
+  }
 
   #[test]
   fn references_survive_selection_and_favorites() {

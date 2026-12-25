@@ -1,10 +1,14 @@
 //! Kubernetes screens. Each kind is a short definition in [`kinds`]; layout
 //! and behaviour come from [`crate::ui::resource`].
 
+pub mod create_deployment;
+pub mod create_service;
 mod data;
 mod group;
 mod kinds;
+mod pods;
 mod related;
+mod scale_dialog;
 mod yaml;
 
 use dockside_core::kubernetes::K8sKind;
@@ -35,7 +39,7 @@ pub trait ObjectScreen: StoredObject {
     None
   }
   /// The value of one of this kind's own columns.
-  fn cell(&self, column: &'static str) -> Cell;
+  fn cell(&self, column: &'static str, cx: &App) -> Cell;
   fn facts(&self) -> Vec<Fact> {
     Vec::new()
   }
@@ -45,6 +49,7 @@ pub trait ObjectScreen: StoredObject {
   fn actions(&self) -> Vec<Action> {
     Vec::new()
   }
+  fn poll(_cx: &mut App) {}
   fn pane(&self, _tab: DetailTab, _window: &mut Window, _cx: &mut App) -> Option<Pane> {
     None
   }
@@ -59,7 +64,7 @@ const fn name_column() -> ColumnSpec {
   ColumnSpec::new(NAME, "Name", 260.)
 }
 const fn status_column() -> ColumnSpec {
-  ColumnSpec::new(STATUS, "Status", 130.)
+  ColumnSpec::new(STATUS, "Status", 165.)
 }
 const fn namespace_column() -> ColumnSpec {
   ColumnSpec::new(NAMESPACE, "Namespace", 150.).secondary()
@@ -75,6 +80,9 @@ fn object_id(object: &ObjectRef) -> SharedString {
 /// Objects the cluster itself depends on. Dockside doesn't offer to delete
 /// them.
 fn is_system(object: &ObjectRef) -> bool {
+  if object.namespace == "default" && object.name == "kubernetes" {
+    return true;
+  }
   let workload = matches!(
     object.kind,
     K8sKind::Deployment | K8sKind::StatefulSet | K8sKind::DaemonSet | K8sKind::Pod | K8sKind::Service
@@ -101,7 +109,7 @@ impl<T: ObjectScreen> Resource for T {
     self.name().to_string().into()
   }
 
-  fn cell(&self, column: &'static str) -> Cell {
+  fn cell(&self, column: &'static str, cx: &App) -> Cell {
     match column {
       NAME => Cell::Name(self.name().to_string().into()),
       NAMESPACE => Cell::text(self.namespace().to_string()),
@@ -110,7 +118,7 @@ impl<T: ObjectScreen> Resource for T {
         let (label, tone) = ObjectScreen::status(self).unwrap_or_default();
         Cell::Status(label, tone)
       }
-      other => ObjectScreen::cell(self, other),
+      other => ObjectScreen::cell(self, other, cx),
     }
   }
 
@@ -184,6 +192,10 @@ impl<T: ObjectScreen> Resource for T {
     services::refresh_objects::<T>(cx);
   }
 
+  fn poll(cx: &mut App) {
+    <T as ObjectScreen>::poll(cx);
+  }
+
   fn selected_id(cx: &App) -> Option<SharedString> {
     ObjectRef::from_selection(&docker_state(cx).read(cx).selection)
       .filter(|object| object.kind == T::KIND)
@@ -201,6 +213,7 @@ impl<T: ObjectScreen> Resource for T {
   fn is_affected_by(event: &StateChanged) -> bool {
     match event {
       StateChanged::ObjectsUpdated(kind) => *kind == T::KIND,
+      StateChanged::PodMetricsUpdated => T::KIND == K8sKind::Pod,
       StateChanged::SelectionChanged | StateChanged::ViewChanged | StateChanged::KubeContextSwitched => true,
       _ => false,
     }

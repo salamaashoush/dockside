@@ -13,8 +13,8 @@ use gpui_kit::component::{
   v_flex,
 };
 use gpui_kit::{
-  AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window, div,
-  prelude::*, px, rems,
+  AnyElement, App, Context, Entity, Focusable, FontWeight, IntoElement, KeyDownEvent, Render, SharedString,
+  Subscription, Task, Window, div, prelude::*, px, rems,
 };
 
 use super::detail::render_sections;
@@ -25,8 +25,8 @@ use crate::keybindings::FocusSearch;
 use crate::state::{DetailTab, LoadState, StateChanged, docker_state};
 use crate::ui::components::{render_k8s_error, render_loading};
 
-/// Ages are shown in minutes at their finest, so this keeps them honest.
-const CLOCK: Duration = Duration::from_secs(30);
+/// How often a visible screen updates ages and measurements.
+const CLOCK: Duration = Duration::from_secs(15);
 
 pub struct ResourceScreen<R: Resource> {
   table: Entity<TableState<ResourceTable<R>>>,
@@ -35,6 +35,8 @@ pub struct ResourceScreen<R: Resource> {
   selected: Option<R>,
   tab: DetailTab,
   panes: HashMap<(SharedString, DetailTab), Pane>,
+  /// Rendered since the last tick, so someone is looking.
+  is_visible: bool,
   _subscriptions: Vec<Subscription>,
   _clock: Task<()>,
 }
@@ -78,11 +80,18 @@ impl<R: Resource> ResourceScreen<R> {
       selected: None,
       tab: DetailTab::Info,
       panes: HashMap::new(),
+      is_visible: false,
       _subscriptions: subscriptions,
       _clock: cx.spawn(async move |this, cx| {
         loop {
           cx.background_executor().timer(CLOCK).await;
-          if this.update(cx, |_, cx| cx.notify()).is_err() {
+          let ticked = this.update(cx, |this, cx| {
+            if std::mem::take(&mut this.is_visible) {
+              R::poll(cx);
+              cx.notify();
+            }
+          });
+          if ticked.is_err() {
             break;
           }
         }
@@ -92,6 +101,7 @@ impl<R: Resource> ResourceScreen<R> {
     if matches!(R::load_state(cx), LoadState::NotLoaded) {
       R::refresh(cx);
     }
+    R::poll(cx);
     screen
   }
 
@@ -159,6 +169,19 @@ impl<R: Resource> ResourceScreen<R> {
     self.panes.retain(|_, pane| (pane.is_dirty)(cx));
   }
 
+  /// Move from the filter into the list, starting at the first match.
+  fn enter_list(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    self.table.update(cx, |table, cx| {
+      if table.delegate().rows().is_empty() {
+        return;
+      }
+      table.focus_handle(cx).focus(window, cx);
+      if table.selected_row().is_none() {
+        table.set_selected_row(0, cx);
+      }
+    });
+  }
+
   fn render_toolbar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<R> {
     let delegate = self.table.read(cx).delegate();
     let shown = delegate.rows().len();
@@ -176,12 +199,19 @@ impl<R: Resource> ResourceScreen<R> {
       .border_b_1()
       .border_color(cx.theme().border)
       .child(
-        div().w(rems(18.)).child(
-          Input::new(&self.filter)
-            .small()
-            .cleanable(true)
-            .prefix(Icon::new(IconName::Search).small()),
-        ),
+        div()
+          .w(rems(18.))
+          .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            if matches!(event.keystroke.key.as_str(), "down" | "enter") {
+              this.enter_list(window, cx);
+            }
+          }))
+          .child(
+            Input::new(&self.filter)
+              .small()
+              .cleanable(true)
+              .prefix(Icon::new(IconName::Search).small()),
+          ),
       )
       .child(
         div()
@@ -337,6 +367,7 @@ impl<R: Resource> ResourceScreen<R> {
 
 impl<R: Resource> Render for ResourceScreen<R> {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    self.is_visible = true;
     let toolbar = self.render_toolbar(cx);
     let list = self.render_list(cx);
     let detail = self
@@ -408,7 +439,7 @@ mod tests {
     fn title(&self) -> SharedString {
       self.name.into()
     }
-    fn cell(&self, column: &'static str) -> Cell {
+    fn cell(&self, column: &'static str, _: &App) -> Cell {
       match column {
         "size" => Cell::Ranked(format!("{} B", self.size).into(), self.size),
         _ => Cell::Name(self.name.into()),
@@ -500,6 +531,15 @@ mod tests {
       assert_eq!(screen.table.read(cx).selected_row(), Some(2));
       assert_eq!(screen.selected.as_ref().map(|row| row.name), Some("b"));
     });
+  }
+
+  #[gpui_kit::test]
+  fn down_moves_from_the_filter_into_the_matches(cx: &mut TestAppContext) {
+    let (screen, mut cx) = open(&[("alpha", 1), ("beta", 2)], cx);
+    set_filter(&screen, "beta", &mut cx);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(SELECTED.with_borrow(Clone::clone).as_deref(), Some("beta"));
   }
 
   #[gpui_kit::test]

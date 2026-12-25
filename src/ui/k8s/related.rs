@@ -1,8 +1,9 @@
-use dockside_core::kubernetes::{ClusterObject, CronJobInfo, PodInfo, PodPhase, PodSelector, PvcInfo};
+use dockside_core::kubernetes::{ClusterObject, CronJobInfo, PodInfo, PodSelector, PvcInfo};
 use gpui_kit::component::{ActiveTheme, Icon, h_flex, v_flex};
 use gpui_kit::{App, Context, FontWeight, Render, SharedString, Subscription, Window, div, prelude::*};
 
 use super::ObjectScreen;
+use super::pods::pod_tone;
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, ObjectRef, docker_state};
@@ -70,15 +71,6 @@ impl Render for RelatedPane {
   }
 }
 
-pub fn pod_tone(phase: PodPhase) -> Tone {
-  match phase {
-    PodPhase::Running | PodPhase::Succeeded => Tone::Success,
-    PodPhase::Pending => Tone::Warning,
-    PodPhase::Failed => Tone::Danger,
-    PodPhase::Unknown => Tone::Neutral,
-  }
-}
-
 fn pod_row(pod: &PodInfo) -> RelatedRow {
   let restarts = match pod.restarts {
     0 => String::new(),
@@ -87,8 +79,8 @@ fn pod_row(pod: &PodInfo) -> RelatedRow {
   };
   RelatedRow {
     object: ObjectRef::of(pod),
-    status: pod.phase.to_string().into(),
-    tone: pod_tone(pod.phase),
+    status: pod.status.clone().into(),
+    tone: pod_tone(pod),
     meta: format!("{} ready{restarts} · {}", pod.ready, pod.age).into(),
   }
 }

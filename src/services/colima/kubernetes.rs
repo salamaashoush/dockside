@@ -8,7 +8,7 @@ use dockside_core::colima::ColimaClient;
 use dockside_core::process::{colima_cmd, kubectl_cmd};
 
 use super::super::core::{DispatcherEvent, dispatcher};
-use super::super::kubernetes::{refresh_deployments, refresh_namespaces, refresh_pods, refresh_services};
+use super::super::kubernetes::refresh_namespaces;
 
 /// Switch kubectl context (async, non-blocking)
 pub fn switch_kubectl_context(context: String, cx: &mut App) {
@@ -38,10 +38,10 @@ pub fn switch_kubectl_context(context: String, cx: &mut App) {
           });
         });
         // Refresh K8s data with new context
-        refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
         refresh_namespaces(cx);
-        refresh_services(cx);
-        refresh_deployments(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
       }
       Err(e) => {
         fail_task(cx, task_id, e.clone());
@@ -83,10 +83,10 @@ pub fn reset_colima_kubernetes(cx: &mut App) {
           });
         });
         // Refresh K8s data
-        refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
         refresh_namespaces(cx);
-        refresh_services(cx);
-        refresh_deployments(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
       }
       Err(e) => {
         fail_task(cx, task_id, e.clone());
@@ -134,7 +134,7 @@ pub fn kubernetes_start(name: String, cx: &mut App) {
             message: format!("Kubernetes started on '{name_clone}'"),
           });
         });
-        refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
       }
       Err(e) => {
         fail_task(cx, task_id, e.to_string());
@@ -229,7 +229,7 @@ pub fn kubernetes_reset(name: String, cx: &mut App) {
             message: format!("Kubernetes reset on '{name_clone}'"),
           });
         });
-        refresh_pods(cx);
+        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
       }
       Err(e) => {
         fail_task(cx, task_id, e.to_string());
@@ -355,10 +355,10 @@ pub fn enable_kubernetes(name: String, cx: &mut App) {
         });
       });
       // Refresh K8s data
-      refresh_pods(cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
       refresh_namespaces(cx);
-      refresh_services(cx);
-      refresh_deployments(cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
     });
   })
   .detach();
