@@ -2,7 +2,7 @@
 # Install build dependencies for Dockside contributors.
 # Detects host OS and installs:
 #   - Rust toolchain via rustup
-#   - Zig 0.15.2 (required by libghostty-vt-sys)
+#   - Zig 0.17.1 (required by libghostty-vt-sys)
 #   - System libraries needed by gpui / gtk / webkit / vulkan
 #
 # macOS:    Apple Silicon only.
@@ -18,7 +18,7 @@ fatal()  { printf "${RED}[ERR]${NC}  %s\n" "$*" >&2; exit 1; }
 
 need_cmd() { command -v "$1" >/dev/null 2>&1; }
 
-ZIG_VERSION="0.15.2"
+ZIG_VERSION="0.17.1"
 
 install_rust() {
   if need_cmd rustc; then

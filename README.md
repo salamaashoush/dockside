@@ -60,7 +60,7 @@ All artifacts on the [Releases page](https://github.com/salamaashoush/dockside/r
 git clone https://github.com/salamaashoush/dockside
 cd dockside
 
-# One-shot: install Rust + Zig 0.15.2 + system libs for your host
+# One-shot: install Rust + Zig 0.17.1 + system libs for your host
 just install-build-deps     # or: bash scripts/install-deps.sh
 
 # Run / build
@@ -110,8 +110,8 @@ open /Applications/Dockside.app
 
 ### Prerequisites
 
-- Rust 1.91+
-- [Zig](https://ziglang.org/) 0.15.2 (vendored Ghostty C core via `libghostty-vt-sys`)
+- Rust 1.96+
+- [Zig](https://ziglang.org/) 0.17.1 (vendored Ghostty C core via `libghostty-vt-sys`)
 - [just](https://github.com/casey/just) command runner
 
 `just install-build-deps` installs all of the above.
