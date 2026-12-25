@@ -39,11 +39,14 @@ pub struct KubeClient {
   pub(super) client: Client,
 }
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl KubeClient {
   /// Connect to the cluster `session` names, without changing the kubeconfig.
   ///
   /// Falls back to the kubeconfig of a locally installed distribution (k3s,
-  /// kubeadm, microk8s), and to localhost when a VM address is unreachable.
+  /// kubeadm, microk8s), and to a local VM's port on localhost when a VPN blocks
+  /// its address.
   pub async fn connect_to(session: &ClusterSession) -> Result<Self> {
     let context = session.context.as_deref();
     let config = if session.kubeconfig.is_none() && context.is_none() {
@@ -80,40 +83,23 @@ impl KubeClient {
     Self::connect(config).await
   }
 
-  /// Connect with the VPN-aware localhost fallback applied.
+  /// Connect, trying the forwarded port of a local VM when its address does
+  /// not answer.
   async fn connect(config: Config) -> Result<Self> {
-    // Check if the server URL uses a non-localhost IP (likely VM IP)
-    let server_url = config.cluster_url.to_string();
-    let is_vm_ip = is_non_localhost_ip(&server_url);
-
-    // Try connecting with a short timeout first
-    let client_result = Self::try_connect_with_timeout(config.clone(), Duration::from_secs(5)).await;
-
-    match client_result {
-      Ok(client) => Ok(Self { client }),
-      Err(e) if is_vm_ip => {
-        // Connection failed and we're using a VM IP - try localhost fallback
-        tracing::warn!(
-          "Failed to connect to K8s at {} (possibly VPN blocking VM IP), trying localhost fallback: {}",
-          server_url,
-          e
-        );
-
-        if let Some(localhost_config) = try_localhost_fallback(&server_url, config) {
-          let client =
-            Client::try_from(localhost_config).context("Failed to create K8s client with localhost fallback")?;
-
-          // Test the connection
-          Self::test_connection(&client).await?;
-
-          tracing::info!("Successfully connected to K8s via localhost fallback");
-          Ok(Self { client })
-        } else {
-          Err(e).context("Failed to connect to Kubernetes. VM IP unreachable (VPN may be blocking local network)")
-        }
+    let forwarded = forwarded_to_localhost(&config);
+    let server = config.cluster_url.to_string();
+    let error = match Self::try_connect_with_timeout(config, CONNECT_TIMEOUT).await {
+      Ok(client) => return Ok(Self { client }),
+      Err(error) => error,
+    };
+    if let Some(forwarded) = forwarded {
+      tracing::info!("{server} does not answer, trying its port on localhost");
+      match Self::try_connect_with_timeout(forwarded, CONNECT_TIMEOUT).await {
+        Ok(client) => return Ok(Self { client }),
+        Err(error) => tracing::info!("{server} is not on localhost either: {error:#}"),
       }
-      Err(e) => Err(e).context("Failed to create Kubernetes client"),
     }
+    Err(error)
   }
 
   /// Try to connect with a timeout
@@ -1701,47 +1687,24 @@ pub fn list_kube_contexts(kubeconfig: Option<&Path>) -> Vec<KubeContextInfo> {
     .collect()
 }
 
-// ============================================================================
-// VPN-aware connection helpers
-// ============================================================================
-
-/// Check if a URL uses a non-localhost IP address (likely a VM IP)
-fn is_non_localhost_ip(url: &str) -> bool {
-  // Parse the URL to extract the host
-  if let Ok(parsed) = url::Url::parse(url)
-    && let Some(host) = parsed.host_str()
-  {
-    // Check if it's an IP address that's not localhost
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-      return !ip.is_loopback();
-    }
-    // Also check for "localhost" hostname
-    return host != "localhost";
+/// How to reach a local VM's cluster on localhost, for when a VPN blocks the
+/// VM's own address.
+///
+/// Something else may be listening on that port, and it must not be sent the
+/// cluster's credentials. So the server has to present the certificate of the
+/// original address, and there is no way around that check.
+fn forwarded_to_localhost(config: &Config) -> Option<Config> {
+  let url = url::Url::parse(&config.cluster_url.to_string()).ok()?;
+  let Some(url::Host::Ipv4(address)) = url.host() else {
+    return None;
+  };
+  if url.scheme() != "https" || !address.is_private() || config.accept_invalid_certs {
+    return None;
   }
-  false
-}
-
-/// Try to create a localhost fallback config
-/// Extracts the port from the original URL and creates a new config pointing to localhost
-fn try_localhost_fallback(original_url: &str, mut config: Config) -> Option<Config> {
-  // Parse the original URL to get the port
-  let parsed = url::Url::parse(original_url).ok()?;
-  let port = parsed.port()?;
-
-  // Create new localhost URL with same port and scheme
-  let scheme = parsed.scheme();
-  let localhost_url = format!("{scheme}://127.0.0.1:{port}");
-
-  tracing::info!("Trying localhost fallback: {}", localhost_url);
-
-  // Update the config with localhost URL
-  config.cluster_url = localhost_url.parse().ok()?;
-
-  // For self-signed certs, we may need to accept invalid certs when switching to localhost
-  // since the cert is likely issued for the VM IP, not localhost
-  config.accept_invalid_certs = true;
-
-  Some(config)
+  let mut forwarded = config.clone();
+  forwarded.cluster_url = format!("https://127.0.0.1:{}", url.port()?).parse().ok()?;
+  forwarded.tls_server_name.get_or_insert_with(|| address.to_string());
+  Some(forwarded)
 }
 
 /// Parse a Kubernetes CPU quantity into millicores.
@@ -1782,4 +1745,30 @@ pub fn parse_mem_bytes(s: &str) -> u64 {
     }
   }
   s.parse::<u64>().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_a_verifiable_vm_is_tried_on_localhost() {
+    let config = |url: &str| Config::new(url.parse().unwrap());
+    let forwarded = forwarded_to_localhost(&config("https://192.168.64.2:6443")).unwrap();
+    assert_eq!(forwarded.cluster_url.to_string(), "https://127.0.0.1:6443/");
+    assert_eq!(forwarded.tls_server_name.as_deref(), Some("192.168.64.2"));
+    assert!(!forwarded.accept_invalid_certs);
+
+    for url in [
+      "https://cluster.example.com:6443",
+      "https://203.0.113.5:6443",
+      "https://127.0.0.1:6443",
+      "http://192.168.64.2:8080",
+    ] {
+      assert!(forwarded_to_localhost(&config(url)).is_none(), "{url}");
+    }
+    let mut unverified = config("https://192.168.64.2:6443");
+    unverified.accept_invalid_certs = true;
+    assert!(forwarded_to_localhost(&unverified).is_none());
+  }
 }
