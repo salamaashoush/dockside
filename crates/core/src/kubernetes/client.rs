@@ -1116,42 +1116,6 @@ impl KubeClient {
     Ok(())
   }
 
-  /// Drain a node: cordon it then delete all evictable pods. Skips
-  /// DaemonSet-owned pods and pods in `kube-system` to mirror `kubectl
-  /// drain` defaults. Returns the count of pods deleted.
-  pub async fn drain_node(&self, name: &str) -> Result<usize> {
-    self.set_node_unschedulable(name, true).await?;
-
-    let pods_api: Api<Pod> = Api::all(self.client.clone());
-    let lp = ListParams::default().fields(&format!("spec.nodeName={name}"));
-    let pods = pods_api
-      .list(&lp)
-      .await
-      .with_context(|| format!("Failed to list pods on node {name}"))?;
-
-    let mut deleted = 0usize;
-    for pod in pods.items {
-      let pod_name = pod.metadata.name.clone().unwrap_or_default();
-      let pod_ns = pod.metadata.namespace.clone().unwrap_or_else(|| "default".to_string());
-      if pod_ns == "kube-system" {
-        continue;
-      }
-      let owned_by_daemonset = pod
-        .metadata
-        .owner_references
-        .as_ref()
-        .is_some_and(|owners| owners.iter().any(|o| o.kind == "DaemonSet"));
-      if owned_by_daemonset {
-        continue;
-      }
-      let scoped: Api<Pod> = Api::namespaced(self.client.clone(), &pod_ns);
-      if scoped.delete(&pod_name, &DeleteParams::default()).await.is_ok() {
-        deleted += 1;
-      }
-    }
-    Ok(deleted)
-  }
-
   /// Get a node's full manifest as YAML.
   pub async fn get_node_yaml(&self, name: &str) -> Result<String> {
     let api: Api<Node> = Api::all(self.client.clone());

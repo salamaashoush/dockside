@@ -1,6 +1,7 @@
 mod client;
 mod diagnostics;
 mod distro;
+mod drain;
 mod kubeconfig;
 mod object;
 mod prune;
@@ -14,6 +15,7 @@ pub use client::{
 };
 pub use diagnostics::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
 pub use distro::{Distro, JoinGuide, join_guide};
+pub use drain::DrainOutcome;
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
 pub use object::{Age, ClusterObject, PodSelector};
 pub use prune::{ClusterPrune, ClusterPruneResult};

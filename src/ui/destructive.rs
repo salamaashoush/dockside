@@ -211,7 +211,7 @@ impl Destructive {
       ),
       Self::DrainNode { name } => (
         format!("Drain node “{name}”?"),
-        "Its pods are evicted and nothing new is scheduled there until you uncordon it.".into(),
+        "Its pods move to other nodes, and nothing new is scheduled there until you uncordon it. Pods that nothing would recreate stay.".into(),
         "Drain",
       ),
       Self::RemoveKubeContext { name } => (
@@ -255,7 +255,7 @@ impl Destructive {
       Self::DeleteK8s { kind, name, namespace } => delete_object(kind, &name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),
       Self::DeleteNamespace { name } => services::delete_namespace(name, cx),
-      Self::DrainNode { name } => services::drain_node(name, cx),
+      Self::DrainNode { name } => services::drain_node(&name, cx),
       Self::RemoveKubeContext { name } => services::remove_kube_context(name, cx),
       Self::ResetKubernetes => services::reset_colima_kubernetes(cx),
     }

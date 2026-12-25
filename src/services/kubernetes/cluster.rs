@@ -2,7 +2,7 @@
 
 use gpui_kit::App;
 
-use crate::services::{complete_task, fail_task, finish_operation, start_task, with_cluster};
+use crate::services::{complete_task, fail_task, finish_operation, finish_operation_with, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
 use dockside_core::kubernetes::NodeTaint;
 
@@ -149,35 +149,28 @@ fn set_node_unschedulable(name: String, unschedulable: bool, cx: &mut App) {
   .detach();
 }
 
-pub fn drain_node(name: String, cx: &mut App) {
-  let label = name.clone();
-  let task_id = start_task(cx, format!("Draining node '{name}'..."));
-  let disp = dispatcher(cx);
-  let tokio_task = with_cluster(cx, move |client| async move { client.drain_node(&name).await });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(count) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Node '{label}' drained ({count} pods evicted)"),
-          });
-        });
-        refresh_nodes(cx);
-        crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to drain node '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+pub fn drain_node(name: &str, cx: &mut App) {
+  let task_id = start_task(cx, format!("Draining {name}..."));
+  let node = name.to_string();
+  let work = with_cluster(cx, move |client| async move {
+    let outcome = client.drain_node(&node).await?;
+    // The node isn't empty, so don't say that it was drained.
+    match outcome.remaining() {
+      Some(remaining) => anyhow::bail!("{} pods evicted, but {remaining}", outcome.evicted),
+      None => Ok(()),
+    }
+  });
+  finish_operation_with(
+    cx,
+    task_id,
+    work,
+    format!("Drained {name}"),
+    format!("{name} still has pods"),
+    |_, cx| {
+      refresh_nodes(cx);
+      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
+    },
+  );
 }
 
 pub fn delete_namespace(name: String, cx: &mut App) {
