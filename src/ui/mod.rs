@@ -3,7 +3,6 @@ pub mod cluster;
 pub mod clusters;
 pub mod command_palette;
 pub mod components;
-pub mod compose;
 pub mod dashboard;
 pub mod destructive;
 pub mod dialogs;

@@ -81,7 +81,9 @@ pub struct LogsPane {
   has_previous: bool,
   start: StartLogs,
   output: anyhow::Result<Entity<TerminalView>>,
-  writer: Task<()>,
+  stream: Option<Arc<LogStream>>,
+  /// `None` while paused.
+  writer: Option<Task<()>>,
 }
 
 impl LogsPane {
@@ -100,7 +102,8 @@ impl LogsPane {
         has_previous,
         start,
         output: Err(anyhow::anyhow!("not started")),
-        writer: Task::ready(()),
+        stream: None,
+        writer: None,
       };
       pane.restart(cx);
       pane
@@ -110,10 +113,25 @@ impl LogsPane {
   fn restart(&mut self, cx: &mut Context<'_, Self>) {
     self.output = LogStream::new(120, 40).map(|stream| {
       let stream = Arc::new(stream);
-      self.writer = (self.start)(self.request.clone(), Arc::clone(&stream), cx);
+      self.writer = Some((self.start)(self.request.clone(), Arc::clone(&stream), cx));
+      self.stream = Some(Arc::clone(&stream));
       cx.new(|cx| TerminalView::for_log_stream(stream, cx))
     });
     cx.notify();
+  }
+
+  fn toggle_paused(&mut self, cx: &mut Context<'_, Self>) {
+    if self.writer.take().is_none() {
+      self.restart(cx);
+    }
+    cx.notify();
+  }
+
+  /// Empty the screen and its history, and go on from here.
+  fn clear(&self) {
+    if let Some(stream) = &self.stream {
+      stream.feed_bytes(b"\x1b[H\x1b[2J\x1b[3J".to_vec());
+    }
   }
 
   fn pick(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
@@ -159,6 +177,27 @@ impl Render for LogsPane {
               })),
           )
           .child(div().flex_1())
+          .child({
+            let (label, icon) = if self.writer.is_some() {
+              ("Pause", AppIcon::Pause)
+            } else {
+              ("Resume", AppIcon::Play)
+            };
+            Button::new("pause")
+              .icon(Icon::new(icon))
+              .ghost()
+              .small()
+              .tooltip(label)
+              .on_click(cx.listener(|this, _, _, cx| this.toggle_paused(cx)))
+          })
+          .child(
+            Button::new("clear")
+              .icon(Icon::new(AppIcon::Trash))
+              .ghost()
+              .small()
+              .tooltip("Clear")
+              .on_click(cx.listener(|this, _, _, _| this.clear())),
+          )
           .child(
             Button::new("find")
               .icon(Icon::new(AppIcon::Search))

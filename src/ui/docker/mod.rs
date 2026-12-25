@@ -10,14 +10,13 @@ pub mod create_volume;
 mod images;
 pub mod lint_report;
 mod networks;
+mod projects;
 pub mod pull_image;
 pub mod push_image;
 pub mod registry;
 pub mod tag_image;
 mod volume_dialogs;
 mod volumes;
-
-pub use containers::container_tone;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button};

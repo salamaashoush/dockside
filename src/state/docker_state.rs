@@ -105,6 +105,7 @@ pub enum Selection {
   Image(ImageInfo),
   Volume(String),  // Volume name
   Network(String), // Network ID
+  Project(String), // Compose project name
   Pod {
     name: String,
     namespace: String,

@@ -2,7 +2,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dockside_core::docker::{
-  ContainerInfo, ContainerState, ContainerStats, StatsRate, StatsSampler, format_bytes, format_rate,
+  COMPOSE_PROJECT_LABEL, ContainerInfo, ContainerState, ContainerStats, StatsRate, StatsSampler, format_bytes,
+  format_rate,
 };
 use dockside_core::files::FileEntry;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, h_flex, v_flex};
@@ -23,9 +24,7 @@ use crate::ui::resource::{
   Resource, Section, ShellPane, StartShell, TextPane, message, pane_scroll,
 };
 
-const COMPOSE_PROJECT: &str = "com.docker.compose.project";
-
-pub fn container_tone(state: ContainerState) -> Tone {
+fn container_tone(state: ContainerState) -> Tone {
   match state {
     ContainerState::Running => Tone::Success,
     ContainerState::Paused => Tone::Warning,
@@ -56,8 +55,14 @@ fn describe_state(state: ContainerState, description: &str) -> (String, Tone) {
   }
 }
 
+/// What to show as the state of a container.
+pub(super) fn container_status(container: &ContainerInfo) -> (SharedString, Tone) {
+  let (label, tone) = describe_state(container.state, &container.status);
+  (label.into(), tone)
+}
+
 /// Published ports as `host:container`, once each.
-fn published_ports(container: &ContainerInfo) -> Vec<(u16, u16, bool)> {
+pub(super) fn published_ports(container: &ContainerInfo) -> Vec<(u16, u16, bool)> {
   let mut ports: Vec<_> = container
     .ports
     .iter()
@@ -120,8 +125,8 @@ impl Resource for ContainerInfo {
     match column {
       "name" => Cell::Name(self.name.clone().into()),
       "status" => {
-        let (label, tone) = describe_state(self.state, &self.status);
-        Cell::Status(label.into(), tone)
+        let (label, tone) = container_status(self);
+        Cell::Status(label, tone)
       }
       "image" => Cell::text(self.image.clone()),
       "ports" => Cell::Links(
@@ -148,14 +153,13 @@ impl Resource for ContainerInfo {
         ),
         None => Cell::Ranked(SharedString::default(), -1),
       },
-      "project" => Cell::optional(self.labels.get(COMPOSE_PROJECT)),
+      "project" => Cell::optional(self.labels.get(COMPOSE_PROJECT_LABEL)),
       _ => created_cell(self.created),
     }
   }
 
   fn status(&self) -> Option<(SharedString, Tone)> {
-    let (label, tone) = describe_state(self.state, &self.status);
-    Some((label.into(), tone))
+    Some(container_status(self))
   }
 
   fn sections(&self, cx: &App) -> Vec<Section> {

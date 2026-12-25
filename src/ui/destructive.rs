@@ -72,8 +72,6 @@ pub enum Destructive {
   },
   ComposeDown {
     project: String,
-    working_dir: Option<String>,
-    config_files: Vec<String>,
   },
   DeleteMachine {
     name: String,
@@ -144,6 +142,7 @@ impl Destructive {
       Selection::Pvc { name, namespace } => k8s(K8sKind::Pvc, name, namespace),
       Selection::Secret { name, namespace } => k8s(K8sKind::Secret, name, namespace),
       Selection::ConfigMap { name, namespace } => k8s(K8sKind::ConfigMap, name, namespace),
+      Selection::Project(name) => Some(Self::ComposeDown { project: name.clone() }),
       Selection::Machine(MachineId::Host) | Selection::Node(_) | Selection::None => None,
     }
   }
@@ -185,7 +184,7 @@ impl Destructive {
         "Containers will no longer be able to reach each other through it.".into(),
         "Delete",
       ),
-      Self::ComposeDown { project, .. } => (
+      Self::ComposeDown { project } => (
         format!("Take down “{project}”?"),
         "Its containers and networks are removed. Named volumes are kept.".into(),
         "Take down",
@@ -251,11 +250,7 @@ impl Destructive {
       Self::DeleteImage { id, .. } => services::delete_image(id, cx),
       Self::DeleteVolume { name } => services::delete_volume(name, cx),
       Self::DeleteNetwork { id, .. } => services::delete_network(id, cx),
-      Self::ComposeDown {
-        project,
-        working_dir,
-        config_files,
-      } => services::compose_down(project, working_dir, config_files, cx),
+      Self::ComposeDown { project } => services::compose_down(project, cx),
       Self::DeleteMachine { name } => services::delete_machine(name, cx),
       Self::DeleteK8s { kind, name, namespace } => delete_object(kind, &name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),

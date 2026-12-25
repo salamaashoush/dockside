@@ -135,6 +135,33 @@ impl DockerClient {
     docker
   }
 
+  /// Docker Compose, aimed at this engine. It is a plugin that also runs by
+  /// itself, which works where `docker` hasn't been told where plugins are, as
+  /// after installing both with Homebrew.
+  pub fn compose(&self) -> Result<std::process::Command> {
+    let home = dirs::home_dir().unwrap_or_default().join(".docker/cli-plugins");
+    let folders = [
+      home.as_path(),
+      Path::new("/opt/homebrew/lib/docker/cli-plugins"),
+      Path::new("/usr/local/lib/docker/cli-plugins"),
+      Path::new("/usr/local/libexec/docker/cli-plugins"),
+      Path::new("/usr/lib/docker/cli-plugins"),
+      Path::new("/usr/libexec/docker/cli-plugins"),
+    ];
+    let name = format!("docker-compose{}", std::env::consts::EXE_SUFFIX);
+    let program = folders
+      .iter()
+      .map(|folder| folder.join(&name))
+      .find(|path| path.exists())
+      .or_else(|| crate::process::find_binary("docker-compose"))
+      .ok_or_else(|| anyhow!("Docker Compose isn't installed"))?;
+    let mut compose = std::process::Command::new(program);
+    compose
+      .env("DOCKER_HOST", self.docker_host())
+      .env_remove("DOCKER_CONTEXT");
+    Ok(compose)
+  }
+
   /// Get the inner Docker client
   pub fn client(&self) -> Result<&Docker> {
     self.inner.as_ref().ok_or_else(|| anyhow!("Not connected to Docker"))

@@ -12,10 +12,10 @@ use gpui_kit::component::{
   theme::ActiveTheme,
   v_flex,
 };
-use gpui_kit::{App, AppContext, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui_kit::{App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, Window, div, px};
 
 use crate::services;
-use crate::ui::components::{KvCreateDialog, KvResourceKind};
+use crate::ui::components::{KvCreateDialog, KvResourceKind, form_field};
 use crate::ui::docker::build_image::BuildImageDialog;
 use crate::ui::docker::create_container::CreateContainerDialog;
 use crate::ui::docker::create_network::CreateNetworkDialog;
@@ -28,7 +28,7 @@ use crate::ui::docker::tag_image::TagImageDialog;
 use crate::ui::k8s::create_deployment::CreateDeploymentDialog;
 use crate::ui::k8s::create_service::CreateServiceDialog;
 use crate::ui::machines::MachineDialog;
-use dockside_core::docker::LintReport;
+use dockside_core::docker::{ComposeProject, LintReport};
 
 /// Opens the Pull Image dialog with Pull button configured
 pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
@@ -218,109 +218,75 @@ pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &
   });
 }
 
-/// Open a profile prompt for `docker compose watch <project>`. On
-/// Start the prompt closes and a `compose_watch` background task
-/// kicks off, streaming output into a fresh `LogStream` rendered via
-/// `open_build_output_dialog` (the same libghostty-backed terminal
-/// viewer used for build logs).
-pub fn open_compose_watch_dialog(
-  project: String,
-  working_dir: Option<String>,
-  config_files: Vec<String>,
-  window: &mut Window,
-  cx: &mut App,
-) {
+/// Ask for a profile, then watch the project until the output is closed.
+pub fn open_compose_watch_dialog(project: ComposeProject, window: &mut Window, cx: &mut App) {
   use gpui_kit::component::input::{Input, InputState};
-  let profile_input = cx.new(|cx| InputState::new(window, cx).placeholder("Profile (optional)"));
+  let profile = cx.new(|cx| InputState::new(window, cx));
 
   window.open_dialog(cx, move |dialog, _window, cx| {
-    let _colors = cx.theme().colors;
-    let project = project.clone();
-    let working_dir = working_dir.clone();
-    let config_files = config_files.clone();
-    let profile_input_clone = profile_input.clone();
+    let (project, input) = (project.clone(), profile.clone());
     dialog
-      .title(format!("Watch '{project}'"))
-      .min_w(px(420.))
-      .child(
-        v_flex()
-          .gap(px(12.))
-          .p(px(8.))
-          .child(div().text_sm().child(
-            "Run `docker compose watch` against the project — Ctrl-C / closing the output dialog stops the stream.",
-          ))
-          .child(Input::new(&profile_input).w_full()),
+      .title(format!("Watch {}", project.name))
+      .w(px(480.))
+      .child(form_field(
+        "Profile",
+        Input::new(&profile).w_full(),
+        Some("Optional. Services update as their files change, until you close the output."),
+        cx,
+      ))
+      .footer(
+        DialogFooter::new()
+          .child(
+            Button::new("cancel")
+              .label("Cancel")
+              .outline()
+              .on_click(|_, window, cx| window.close_dialog(cx)),
+          )
+          .child(
+            Button::new("watch")
+              .label("Watch")
+              .primary()
+              .on_click(move |_, window, cx| {
+                let profile = input.read(cx).value().trim().to_string();
+                let profile = (!profile.is_empty()).then_some(profile);
+                window.close_dialog(cx);
+                open_compose_watch_output(project.clone(), profile, window, cx);
+              }),
+          ),
       )
-      .footer(DialogFooter::new().children({
-        let project = project.clone();
-        let working_dir = working_dir.clone();
-        let config_files = config_files.clone();
-        let profile = profile_input_clone.clone();
-        vec![
-          Button::new("start-watch")
-            .label("Start")
-            .primary()
-            .on_click(move |_ev, window, cx| {
-              let profile_text = profile.read(cx).text().to_string();
-              let profile_opt = if profile_text.trim().is_empty() {
-                None
-              } else {
-                Some(profile_text.trim().to_string())
-              };
-              let log_stream = match crate::terminal::LogStream::new(120, 40) {
-                Ok(s) => std::sync::Arc::new(s),
-                Err(_) => return,
-              };
-              let watch_handle = services::compose_watch(
-                project.clone(),
-                working_dir.clone(),
-                config_files.clone(),
-                profile_opt,
-                &log_stream,
-                cx,
-              );
-              window.close_dialog(cx);
-              open_compose_watch_output_dialog(project.clone(), log_stream, watch_handle, window, cx);
-            })
-            .into_any_element(),
-        ]
-      }))
   });
 }
 
-fn open_compose_watch_output_dialog(
-  project: String,
-  log_stream: std::sync::Arc<crate::terminal::LogStream>,
-  watch_handle: std::sync::Arc<services::ComposeWatchHandle>,
-  window: &mut Window,
-  cx: &mut App,
-) {
-  let view = cx.new(|cx| crate::terminal::TerminalView::for_log_stream(log_stream, cx));
+/// The output and the command that writes it, which ends with this.
+struct WatchOutput {
+  output: Entity<crate::terminal::TerminalView>,
+  _watch: Task<()>,
+}
+
+impl Render for WatchOutput {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+    div().w_full().h(px(480.)).child(self.output.clone())
+  }
+}
+
+fn open_compose_watch_output(project: ComposeProject, profile: Option<String>, window: &mut Window, cx: &mut App) {
+  let Ok(stream) = crate::terminal::LogStream::new(120, 40).map(std::sync::Arc::new) else {
+    return;
+  };
+  let title = format!("Watching {}", project.name);
+  let output = cx.new(|cx| WatchOutput {
+    _watch: services::compose_watch(project, profile, std::sync::Arc::clone(&stream), cx),
+    output: cx.new(|cx| crate::terminal::TerminalView::for_log_stream(stream, cx)),
+  });
   window.open_dialog(cx, move |dialog, _window, _cx| {
-    let handle_for_footer = watch_handle.clone();
-    dialog
-      .title(format!("Watching {project}"))
-      .min_w(px(900.))
-      .min_h(px(520.))
-      .child(
-        v_flex()
-          .w_full()
-          .h(px(480.))
-          .child(div().size_full().child(view.clone())),
-      )
-      .footer(DialogFooter::new().children({
-        let handle = handle_for_footer.clone();
-        vec![
-          Button::new("stop-watch")
-            .label("Stop")
-            .primary()
-            .on_click(move |_ev, window, cx| {
-              handle.stop();
-              window.close_dialog(cx);
-            })
-            .into_any_element(),
-        ]
-      }))
+    dialog.title(title.clone()).w(px(900.)).child(output.clone()).footer(
+      DialogFooter::new().child(
+        Button::new("stop-watching")
+          .label("Stop watching")
+          .outline()
+          .on_click(|_, window, cx| window.close_dialog(cx)),
+      ),
+    )
   });
 }
 
