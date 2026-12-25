@@ -1,5 +1,7 @@
 mod app;
 mod assets;
+#[cfg(feature = "driver")]
+mod demo;
 mod keybindings;
 mod menus;
 mod services;
@@ -251,15 +253,15 @@ fn main() {
     // Register global search keybindings
     ui::global_search::init(cx);
 
-    // Load initial data
-    services::load_initial_data(cx);
-    services::restore_last_view(cx);
-
-    // Restore the persisted kubeconfig context + populate the switcher.
-    services::bootstrap_kube_contexts(cx);
-
-    // Start real-time resource watchers for automatic UI updates
-    services::start_watchers(cx);
+    if services::is_demo() {
+      #[cfg(feature = "driver")]
+      demo::load(cx);
+    } else {
+      services::load_initial_data(cx);
+      services::restore_last_view(cx);
+      services::bootstrap_kube_contexts(cx);
+      services::start_watchers(cx);
+    }
 
     // Open the main window
     open_main_window(cx);

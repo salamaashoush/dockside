@@ -1,7 +1,7 @@
+use super::object::{Age, PodSelector};
 use std::collections::HashMap;
 
 use k8s_openapi::api::core::v1::{ContainerStatus, Pod};
-use k8s_openapi::jiff::Timestamp;
 
 /// Pod status enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -92,7 +92,7 @@ pub struct PodInfo {
   pub phase: PodPhase,
   pub ready: String,
   pub restarts: i32,
-  pub age: String,
+  pub age: Age,
   pub node: Option<String>,
   pub ip: Option<String>,
   pub containers: Vec<PodContainer>,
@@ -135,7 +135,7 @@ impl PodInfo {
     let restarts = container_statuses.iter().map(|c| c.restart_count).sum();
 
     // Calculate age
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
     let pvc_claims: Vec<String> = spec
       .and_then(|s| s.volumes.as_ref())
@@ -160,21 +160,6 @@ impl PodInfo {
       labels,
       pvc_claims,
     }
-  }
-}
-
-/// Format age as human-readable string
-fn format_age(creation: Timestamp) -> String {
-  let secs = Timestamp::now().as_second() - creation.as_second();
-
-  if secs >= 86_400 {
-    format!("{}d", secs / 86_400)
-  } else if secs >= 3_600 {
-    format!("{}h", secs / 3_600)
-  } else if secs >= 60 {
-    format!("{}m", secs / 60)
-  } else {
-    format!("{}s", secs.max(0))
   }
 }
 
@@ -208,7 +193,7 @@ pub struct ServiceInfo {
   pub external_ips: Vec<String>,
   pub ports: Vec<ServicePortInfo>,
   pub selector: HashMap<String, String>,
-  pub age: String,
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -258,7 +243,7 @@ impl ServiceInfo {
       .into_iter()
       .collect();
 
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
     Self {
       name,
@@ -303,7 +288,8 @@ pub struct DeploymentInfo {
   pub ready_replicas: i32,
   pub updated_replicas: i32,
   pub available_replicas: i32,
-  pub age: String,
+  pub age: Age,
+  pub selector: PodSelector,
   pub labels: HashMap<String, String>,
   pub images: Vec<String>,
 }
@@ -330,8 +316,9 @@ impl DeploymentInfo {
       .map(|pod_spec| pod_spec.containers.iter().filter_map(|c| c.image.clone()).collect())
       .unwrap_or_default();
 
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
+    let selector = PodSelector::new(dep.spec.as_ref().map(|s| &s.selector));
     Self {
       name,
       namespace,
@@ -340,6 +327,7 @@ impl DeploymentInfo {
       updated_replicas,
       available_replicas,
       age,
+      selector,
       labels,
       images,
     }
@@ -361,8 +349,8 @@ pub struct StatefulSetInfo {
   pub namespace: String,
   pub replicas: i32,
   pub ready_replicas: i32,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
+  pub selector: PodSelector,
   pub labels: HashMap<String, String>,
   pub images: Vec<String>,
 }
@@ -384,14 +372,16 @@ impl StatefulSetInfo {
       .and_then(|s| s.template.spec.as_ref())
       .map(|pod_spec| pod_spec.containers.iter().filter_map(|c| c.image.clone()).collect())
       .unwrap_or_default();
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
+    let selector = PodSelector::new(s.spec.as_ref().map(|s| &s.selector));
     Self {
       name,
       namespace,
       replicas,
       ready_replicas,
       age,
+      selector,
       labels,
       images,
     }
@@ -407,11 +397,10 @@ pub struct DaemonSetInfo {
   pub name: String,
   pub namespace: String,
   pub desired: i32,
-  #[allow(dead_code)]
   pub current: i32,
   pub ready: i32,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
+  pub selector: PodSelector,
   pub labels: HashMap<String, String>,
   pub images: Vec<String>,
 }
@@ -434,8 +423,9 @@ impl DaemonSetInfo {
       .and_then(|s| s.template.spec.as_ref())
       .map(|pod_spec| pod_spec.containers.iter().filter_map(|c| c.image.clone()).collect())
       .unwrap_or_default();
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
+    let selector = PodSelector::new(d.spec.as_ref().map(|s| &s.selector));
     Self {
       name,
       namespace,
@@ -443,6 +433,7 @@ impl DaemonSetInfo {
       current,
       ready,
       age,
+      selector,
       labels,
       images,
     }
@@ -498,7 +489,7 @@ pub struct NodeInfo {
   pub kernel_version: String,
   pub container_runtime: String,
   pub internal_ip: Option<String>,
-  pub age: String,
+  pub age: Age,
   /// Allocatable CPU (cores).
   pub cpu_allocatable: String,
   /// Allocatable memory (bytes/IEC string).
@@ -638,7 +629,7 @@ impl NodeInfo {
       .unwrap_or_default();
     labels.sort_by(|a, b| a.0.cmp(&b.0));
 
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
     let unschedulable = n.spec.as_ref().and_then(|s| s.unschedulable).unwrap_or(false);
 
@@ -677,7 +668,7 @@ pub struct EventInfo {
   pub object_name: String,
   pub message: String,
   pub count: i32,
-  pub age: String,
+  pub age: Age,
 }
 
 impl EventInfo {
@@ -697,7 +688,7 @@ impl EventInfo {
       .map(|t| t.0)
       .or_else(|| ev.event_time.as_ref().map(|t| t.0))
       .or_else(|| metadata.creation_timestamp.as_ref().map(|t| t.0));
-    let age = when.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(when);
 
     Self {
       namespace,
@@ -723,8 +714,7 @@ pub struct IngressInfo {
   pub class_name: Option<String>,
   pub hosts: Vec<String>,
   pub addresses: Vec<String>,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -754,7 +744,7 @@ impl IngressInfo {
           .collect()
       })
       .unwrap_or_default();
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
     Self {
       name,
@@ -773,13 +763,11 @@ pub struct PvcInfo {
   pub name: String,
   pub namespace: String,
   pub status: String,
-  #[allow(dead_code)]
   pub volume_name: Option<String>,
   pub capacity: String,
   pub access_modes: Vec<String>,
   pub storage_class: Option<String>,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -805,7 +793,7 @@ impl PvcInfo {
       .unwrap_or_default();
     let access_modes = spec.and_then(|s| s.access_modes.clone()).unwrap_or_default();
     let storage_class = spec.and_then(|s| s.storage_class_name.clone());
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
     Self {
       name,
@@ -831,10 +819,14 @@ pub struct JobInfo {
   pub namespace: String,
   pub completions: i32,
   pub succeeded: i32,
+  /// Failed attempts. Kubernetes may still be retrying; see `gave_up`.
   pub failed: i32,
+  pub gave_up: bool,
   pub duration: String,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
+  pub selector: PodSelector,
+  /// The cron job that created this run.
+  pub cron_job: Option<String>,
   pub labels: HashMap<String, String>,
 }
 
@@ -853,29 +845,48 @@ impl JobInfo {
     let succeeded = status.and_then(|s| s.succeeded).unwrap_or(0);
     let failed = status.and_then(|s| s.failed).unwrap_or(0);
 
-    // Duration: completion_time - start_time, or "running" / "—"
+    let failure = status
+      .and_then(|s| s.conditions.as_ref())
+      .into_iter()
+      .flatten()
+      .find(|condition| condition.type_ == "Failed" && condition.status == "True");
+    let gave_up = failure.is_some();
+    let finished = status
+      .and_then(|s| s.completion_time.as_ref())
+      .or_else(|| failure.and_then(|condition| condition.last_transition_time.as_ref()));
+
     let duration = match (
       status.and_then(|s| s.start_time.as_ref()).map(|t| t.0),
-      status.and_then(|s| s.completion_time.as_ref()).map(|t| t.0),
+      finished.map(|t| t.0),
     ) {
       (Some(start), Some(end)) => {
         let secs = end.as_second() - start.as_second();
         format_seconds(secs)
       }
-      (Some(start), None) => format!("running {}", format_age(start)),
+      (Some(start), None) => format!("running {}", Age::since(Some(start))),
       _ => "—".to_string(),
     };
 
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
 
+    let selector = PodSelector::new(j.spec.as_ref().and_then(|s| s.selector.as_ref()));
+    let cron_job = metadata
+      .owner_references
+      .iter()
+      .flatten()
+      .find(|owner| owner.kind == "CronJob")
+      .map(|owner| owner.name.clone());
     Self {
       name,
       namespace,
       completions,
       succeeded,
       failed,
+      gave_up,
       duration,
       age,
+      selector,
+      cron_job,
       labels,
     }
   }
@@ -893,8 +904,7 @@ pub struct CronJobInfo {
   pub suspend: bool,
   pub active: i32,
   pub last_schedule: String,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -914,8 +924,8 @@ impl CronJobInfo {
     let active = i32::try_from(status.and_then(|s| s.active.as_ref()).map_or(0, Vec::len)).unwrap_or(0);
     let last_schedule = status
       .and_then(|s| s.last_schedule_time.as_ref())
-      .map_or_else(|| "Never".to_string(), |t| format_age(t.0));
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+      .map_or_else(|| "Never".to_string(), |t| Age::since(Some(t.0)).to_string());
+    let age = Age::since(creation_timestamp);
 
     Self {
       name,
@@ -950,8 +960,7 @@ pub struct SecretInfo {
   pub namespace: String,
   pub secret_type: String,
   pub keys: Vec<String>,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -969,7 +978,7 @@ impl SecretInfo {
     }
     keys.sort();
     keys.dedup();
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
     Self {
       name,
       namespace,
@@ -986,8 +995,7 @@ pub struct ConfigMapInfo {
   pub name: String,
   pub namespace: String,
   pub keys: Vec<String>,
-  pub age: String,
-  #[allow(dead_code)]
+  pub age: Age,
   pub labels: HashMap<String, String>,
 }
 
@@ -1008,7 +1016,7 @@ impl ConfigMapInfo {
     }
     keys.sort();
     keys.dedup();
-    let age = creation_timestamp.map_or_else(|| "Unknown".to_string(), format_age);
+    let age = Age::since(creation_timestamp);
     Self {
       name,
       namespace,
@@ -1086,7 +1094,7 @@ mod tests {
       phase: PodPhase::Running,
       ready: "1/1".to_string(),
       restarts: 0,
-      age: "5m".to_string(),
+      age: Age::default(),
       node: Some("node-1".to_string()),
       ip: Some("10.0.0.1".to_string()),
       containers: vec![PodContainer {
@@ -1154,7 +1162,7 @@ mod tests {
         },
       ],
       selector: HashMap::from([("app".to_string(), "nginx".to_string())]),
-      age: "1h".to_string(),
+      age: Age::default(),
       labels: HashMap::new(),
     };
     assert_eq!(svc.ports_display(), "80:30080/TCP, 443:8443/TCP");
@@ -1176,7 +1184,7 @@ mod tests {
         node_port: None,
       }],
       selector: HashMap::new(),
-      age: "2h".to_string(),
+      age: Age::default(),
       labels: HashMap::new(),
     };
     assert_eq!(svc.ports_display(), "8080:http/TCP");
@@ -1185,13 +1193,14 @@ mod tests {
   #[test]
   fn test_deployment_info_ready_display() {
     let dep = DeploymentInfo {
+      selector: PodSelector::default(),
       name: "my-deployment".to_string(),
       namespace: "default".to_string(),
       replicas: 3,
       ready_replicas: 2,
       updated_replicas: 3,
       available_replicas: 2,
-      age: "1d".to_string(),
+      age: Age::default(),
       labels: HashMap::new(),
       images: vec!["nginx:latest".to_string()],
     };
@@ -1201,13 +1210,14 @@ mod tests {
   #[test]
   fn test_deployment_info_all_ready() {
     let dep = DeploymentInfo {
+      selector: PodSelector::default(),
       name: "ready-deployment".to_string(),
       namespace: "default".to_string(),
       replicas: 5,
       ready_replicas: 5,
       updated_replicas: 5,
       available_replicas: 5,
-      age: "2d".to_string(),
+      age: Age::default(),
       labels: HashMap::from([("app".to_string(), "web".to_string())]),
       images: vec!["app:v1".to_string(), "sidecar:v1".to_string()],
     };
@@ -1236,7 +1246,7 @@ mod tests {
       external_ips: vec![],
       ports: vec![], // No ports defined
       selector: HashMap::new(),
-      age: "1h".to_string(),
+      age: Age::default(),
       labels: HashMap::new(),
     };
     assert_eq!(svc.ports_display(), "");
@@ -1246,13 +1256,14 @@ mod tests {
   fn test_deployment_zero_replicas() {
     // Scaled down deployment
     let dep = DeploymentInfo {
+      selector: PodSelector::default(),
       name: "scaled-down".to_string(),
       namespace: "default".to_string(),
       replicas: 0,
       ready_replicas: 0,
       updated_replicas: 0,
       available_replicas: 0,
-      age: "1h".to_string(),
+      age: Age::default(),
       labels: HashMap::new(),
       images: vec!["app:v1".to_string()],
     };
@@ -1281,7 +1292,7 @@ mod tests {
       phase: PodPhase::Running,
       ready: "2/3".to_string(), // One container not ready
       restarts: 5,
-      age: "10m".to_string(),
+      age: Age::default(),
       node: Some("node-1".to_string()),
       ip: Some("10.0.0.5".to_string()),
       containers: vec![
@@ -1310,5 +1321,32 @@ mod tests {
     assert_eq!(pod.containers.len(), 3);
     assert_eq!(pod.restarts, 5);
     assert!(pod.phase.is_running());
+  }
+
+  fn job(status: serde_json::Value) -> JobInfo {
+    let job = serde_json::json!({
+      "metadata": { "name": "report", "namespace": "shop" },
+      "spec": { "completions": 1, "template": {} },
+      "status": status,
+    });
+    JobInfo::from_job(&serde_json::from_value(job).unwrap())
+  }
+
+  #[test]
+  fn a_job_that_gave_up_has_a_duration() {
+    let job = job(serde_json::json!({
+      "failed": 4,
+      "startTime": "2026-12-01T02:00:00Z",
+      "conditions": [{ "type": "Failed", "status": "True", "lastTransitionTime": "2026-12-01T02:05:00Z" }],
+    }));
+    assert!(job.gave_up);
+    assert!(job.duration.starts_with("5m"), "{}", job.duration);
+  }
+
+  #[test]
+  fn a_job_with_a_failed_attempt_is_still_running() {
+    let job = job(serde_json::json!({ "failed": 1, "active": 1, "startTime": "2026-12-01T02:00:00Z" }));
+    assert!(!job.gave_up);
+    assert!(job.duration.starts_with("running"), "{}", job.duration);
   }
 }

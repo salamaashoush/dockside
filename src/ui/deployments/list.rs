@@ -204,7 +204,7 @@ impl ListDelegate for DeploymentListDelegate {
         [
           deployment.namespace.clone(),
           deployment.images.join(", "),
-          deployment.age.clone(),
+          deployment.age.to_string(),
         ],
         cx,
       ))

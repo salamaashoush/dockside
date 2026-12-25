@@ -241,7 +241,7 @@ mod tests {
       kernel_version: String::new(),
       container_runtime: String::new(),
       internal_ip: None,
-      age: "1d".into(),
+      age: super::super::Age::default(),
       cpu_allocatable: String::new(),
       mem_allocatable: String::new(),
       cpu_capacity: String::new(),

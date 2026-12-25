@@ -138,7 +138,7 @@ impl DeploymentDetail {
       .gap(px(4.))
       .child(info_row("Name", deployment.name.clone()))
       .child(info_row("Namespace", deployment.namespace.clone()))
-      .child(info_row("Age", deployment.age.clone()));
+      .child(info_row("Age", deployment.age.to_string()));
 
     // Replica status section
     content = content.child(
@@ -470,7 +470,7 @@ impl DeploymentDetail {
               .flex_shrink_0()
               .text_sm()
               .text_color(colors.muted_foreground)
-              .child(pod.age.clone()),
+              .child(pod.age.to_string()),
           )
           .child(
             div().w(px(40.)).flex_shrink_0().flex().justify_end().child(

@@ -241,7 +241,7 @@ impl ListDelegate for PodListDelegate {
         pod.namespace.clone(),
         format!("{} ready", pod.ready),
         restarts.unwrap_or_default(),
-        pod.age.clone(),
+        pod.age.to_string(),
         pod.node.clone().unwrap_or_default(),
       ],
       cx,

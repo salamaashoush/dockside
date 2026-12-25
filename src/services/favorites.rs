@@ -2,7 +2,10 @@
 
 use gpui_kit::App;
 
-use crate::state::{CurrentView, FavoriteRef, Selection, SettingsChanged, StateChanged, docker_state, settings_state};
+use crate::state::{
+  CurrentView, DetailTab, FavoriteRef, ObjectRef, Selection, SettingsChanged, StateChanged, docker_state,
+  settings_state,
+};
 
 /// Toggle a favorite: add it if absent, remove it if present. Persists.
 pub fn toggle_favorite(item: FavoriteRef, cx: &mut App) {
@@ -29,6 +32,10 @@ pub fn is_favorite(item: &FavoriteRef, cx: &App) -> bool {
 /// `current_view` and (for resources that have detail panes) the global
 /// `Selection` so the detail view opens immediately.
 pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
+  if let Some(object) = ObjectRef::from_favorite(item) {
+    super::open_object(object, DetailTab::Info, cx);
+    return;
+  }
   let state = docker_state(cx);
   match item {
     FavoriteRef::Container { id, .. } => super::open_container(id, cx),
@@ -55,127 +62,6 @@ pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
       state.update(cx, |s, cx| {
         s.set_view(CurrentView::Networks);
         s.set_selection(Selection::Network(id.clone()));
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Pod { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Pods);
-        s.set_selection(Selection::Pod {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Deployment { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Deployments);
-        s.set_selection(Selection::Deployment {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Service { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Services);
-        s.set_selection(Selection::Service {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::StatefulSet { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::StatefulSets);
-        s.set_selection(Selection::StatefulSet {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::DaemonSet { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::DaemonSets);
-        s.set_selection(Selection::DaemonSet {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Job { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Jobs);
-        s.set_selection(Selection::Job {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::CronJob { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::CronJobs);
-        s.set_selection(Selection::CronJob {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Ingress { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Ingresses);
-        s.set_selection(Selection::Ingress {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Pvc { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Pvcs);
-        s.set_selection(Selection::Pvc {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::Secret { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::Secrets);
-        s.set_selection(Selection::Secret {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
-        cx.emit(StateChanged::ViewChanged);
-        cx.emit(StateChanged::SelectionChanged);
-      });
-    }
-    FavoriteRef::ConfigMap { name, namespace } => {
-      state.update(cx, |s, cx| {
-        s.set_view(CurrentView::ConfigMaps);
-        s.set_selection(Selection::ConfigMap {
-          name: name.clone(),
-          namespace: namespace.clone(),
-        });
         cx.emit(StateChanged::ViewChanged);
         cx.emit(StateChanged::SelectionChanged);
       });
@@ -208,5 +94,7 @@ pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
         cx.emit(StateChanged::SelectionChanged);
       });
     }
+    // Kubernetes objects returned above.
+    _ => {}
   }
 }

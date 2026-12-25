@@ -141,7 +141,7 @@ impl ServiceDetail {
 
     content = content
       .child(info_row("Ports", service.ports_display()))
-      .child(info_row("Age", service.age.clone()));
+      .child(info_row("Age", service.age.to_string()));
 
     // Selector labels
     if !service.selector.is_empty() {

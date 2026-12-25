@@ -41,7 +41,7 @@ pub use host::*;
 pub use init::*;
 pub use kubernetes::*;
 pub use navigation::*;
-pub use operation::finish_operation;
+pub use operation::{finish_operation, finish_operation_with};
 pub use prune::*;
 pub use task_manager::*;
 pub use watchers::{stop_watchers, watch_cluster};
@@ -64,6 +64,14 @@ pub fn init_services(cx: &mut App) {
   init_dispatcher(cx);
   dns::init(cx);
   proxy::init(cx);
+}
+
+/// Demo mode shows made-up data, so nothing may reach an engine or cluster.
+pub fn is_demo() -> bool {
+  #[cfg(feature = "driver")]
+  return crate::demo::is_active();
+  #[cfg(not(feature = "driver"))]
+  false
 }
 
 /// Start the real-time resource watchers

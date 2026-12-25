@@ -11,22 +11,9 @@ use crate::services;
 use crate::state::{Selection, settings_state};
 use dockside_core::colima::MachineId;
 pub use dockside_core::kubernetes::K8sKind;
-
-fn noun(kind: K8sKind) -> &'static str {
-  match kind {
-    K8sKind::Pod => "pod",
-    K8sKind::Deployment => "deployment",
-    K8sKind::StatefulSet => "stateful set",
-    K8sKind::DaemonSet => "daemon set",
-    K8sKind::Job => "job",
-    K8sKind::CronJob => "cron job",
-    K8sKind::Service => "service",
-    K8sKind::Ingress => "ingress",
-    K8sKind::Pvc => "volume claim",
-    K8sKind::Secret => "secret",
-    K8sKind::ConfigMap => "config map",
-  }
-}
+use dockside_core::kubernetes::{
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, StatefulSetInfo,
+};
 
 fn consequence(kind: K8sKind) -> &'static str {
   match kind {
@@ -45,15 +32,15 @@ fn delete_object(kind: K8sKind, name: String, namespace: String, cx: &mut App) {
   match kind {
     K8sKind::Pod => services::delete_pod(name, namespace, cx),
     K8sKind::Deployment => services::delete_deployment(name, namespace, cx),
-    K8sKind::StatefulSet => services::delete_statefulset(name, namespace, cx),
-    K8sKind::DaemonSet => services::delete_daemonset(name, namespace, cx),
-    K8sKind::Job => services::delete_job(name, namespace, cx),
-    K8sKind::CronJob => services::delete_cronjob(name, namespace, cx),
+    K8sKind::StatefulSet => services::delete_object::<StatefulSetInfo>(&name, namespace, cx),
+    K8sKind::DaemonSet => services::delete_object::<DaemonSetInfo>(&name, namespace, cx),
+    K8sKind::Job => services::delete_object::<JobInfo>(&name, namespace, cx),
+    K8sKind::CronJob => services::delete_object::<CronJobInfo>(&name, namespace, cx),
     K8sKind::Service => services::delete_service(name, namespace, cx),
-    K8sKind::Ingress => services::delete_ingress(name, namespace, cx),
-    K8sKind::Pvc => services::delete_pvc(name, namespace, cx),
-    K8sKind::Secret => services::delete_secret(name, namespace, cx),
-    K8sKind::ConfigMap => services::delete_configmap(name, namespace, cx),
+    K8sKind::Ingress => services::delete_object::<IngressInfo>(&name, namespace, cx),
+    K8sKind::Pvc => services::delete_object::<PvcInfo>(&name, namespace, cx),
+    K8sKind::Secret => services::delete_object::<SecretInfo>(&name, namespace, cx),
+    K8sKind::ConfigMap => services::delete_object::<ConfigMapInfo>(&name, namespace, cx),
   }
 }
 
@@ -208,7 +195,7 @@ impl Destructive {
         "Delete",
       ),
       Self::DeleteK8s { kind, name, namespace } => (
-        format!("Delete {} “{name}”?", noun(*kind)),
+        format!("Delete {} “{name}”?", kind.noun()),
         format!("In namespace {namespace}. {}", consequence(*kind)),
         "Delete",
       ),

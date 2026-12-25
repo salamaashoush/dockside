@@ -135,7 +135,7 @@ impl ListDelegate for NodeListDelegate {
             format!("{} CPU", node.cpu_capacity)
           },
           node.mem_capacity.clone(),
-          node.age.clone(),
+          node.age.to_string(),
         ],
         cx,
       ));

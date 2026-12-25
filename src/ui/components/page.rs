@@ -20,13 +20,14 @@ pub const HEADER_HEIGHT: f32 = 52.;
 pub const PAGE_INSET: f32 = 16.;
 
 /// Semantic colour role for status pills, icon tiles and dots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tone {
   Success,
   Warning,
   Danger,
   Info,
   Accent,
+  #[default]
   Neutral,
 }
 

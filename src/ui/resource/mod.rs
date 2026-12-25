@@ -1,0 +1,267 @@
+//! The one way Dockside shows a collection: a filterable, sortable table with
+//! a detail pane beside it.
+//!
+//! A type describes itself through [`Resource`]; [`ResourceScreen`] supplies
+//! layout, selection, keyboard navigation, menus and loading states, so every
+//! screen behaves alike.
+
+mod detail;
+mod screen;
+mod table;
+
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use gpui_kit::component::Icon;
+use gpui_kit::{AnyView, App, SharedString, Window};
+
+pub use detail::{Fact, Section, message, pane_scroll, section_title};
+pub use screen::ResourceScreen;
+
+use crate::assets::AppIcon;
+use crate::state::{DetailTab, LoadState, StateChanged};
+use crate::ui::components::Tone;
+
+/// How a kind of resource is named in the interface.
+#[derive(Debug, Clone, Copy)]
+pub struct Noun {
+  pub one: &'static str,
+  pub many: &'static str,
+}
+
+impl Noun {
+  pub fn count(self, n: usize) -> String {
+    format!("{n} {}", if n == 1 { self.one } else { self.many })
+  }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ColumnSpec {
+  pub key: &'static str,
+  pub name: &'static str,
+  /// Starting width in pixels at the default font size; users can resize.
+  pub width: f32,
+  /// Hidden while the detail pane is open.
+  pub secondary: bool,
+}
+
+impl ColumnSpec {
+  pub const fn new(key: &'static str, name: &'static str, width: f32) -> Self {
+    Self {
+      key,
+      name,
+      width,
+      secondary: false,
+    }
+  }
+
+  pub const fn secondary(mut self) -> Self {
+    self.secondary = true;
+    self
+  }
+}
+
+/// The value of one table cell.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cell {
+  /// Identifies the row.
+  Name(SharedString),
+  Text(SharedString),
+  /// Identifiers, schedules and other text read character by character.
+  Code(SharedString),
+  Status(SharedString, Tone),
+  /// Text whose order is not alphabetical, such as ages and sizes.
+  Ranked(SharedString, i64),
+  Links(Vec<SharedString>),
+}
+
+impl Cell {
+  pub fn text(text: impl Into<SharedString>) -> Self {
+    Self::Text(text.into())
+  }
+
+  /// Text, or nothing when there is no value.
+  pub fn optional(text: Option<&String>) -> Self {
+    Self::Text(text.cloned().unwrap_or_default().into())
+  }
+
+  /// What the filter matches and a screen reader says.
+  pub fn label(&self) -> SharedString {
+    match self {
+      Self::Name(text) | Self::Text(text) | Self::Code(text) | Self::Status(text, _) | Self::Ranked(text, _) => {
+        text.clone()
+      }
+      Self::Links(links) => links.join(", ").into(),
+    }
+  }
+
+  fn cmp(&self, other: &Self) -> Ordering {
+    match (self, other) {
+      (Self::Ranked(_, a), Self::Ranked(_, b)) => a.cmp(b),
+      _ => natural_cmp(&self.label(), &other.label()),
+    }
+  }
+}
+
+/// Case-insensitive order that sorts `web-10` after `web-9`.
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+  let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+  loop {
+    let (Some(x), Some(y)) = (a.peek().copied(), b.peek().copied()) else {
+      return a.peek().is_some().cmp(&b.peek().is_some());
+    };
+    let order = if x.is_ascii_digit() && y.is_ascii_digit() {
+      take_number(&mut a).cmp(&take_number(&mut b))
+    } else {
+      a.next();
+      b.next();
+      x.to_lowercase().cmp(y.to_lowercase())
+    };
+    if order != Ordering::Equal {
+      return order;
+    }
+  }
+}
+
+fn take_number(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> u128 {
+  let mut number = 0u128;
+  while let Some(digit) = chars.peek().and_then(|c| c.to_digit(10)) {
+    number = number.saturating_mul(10).saturating_add(digit.into());
+    chars.next();
+  }
+  number
+}
+
+type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A command on one resource. The row menu, the context menu and the detail
+/// pane all show the same list.
+#[derive(Clone)]
+pub struct Action {
+  pub label: SharedString,
+  pub icon: Icon,
+  /// Offered as a button in the detail pane, not only in menus.
+  pub prominent: bool,
+  pub destructive: bool,
+  run: Run,
+}
+
+impl Action {
+  pub fn new(
+    label: impl Into<SharedString>,
+    icon: impl Into<Icon>,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+  ) -> Self {
+    Self {
+      label: label.into(),
+      icon: icon.into(),
+      prominent: false,
+      destructive: false,
+      run: Rc::new(run),
+    }
+  }
+
+  #[must_use]
+  pub fn prominent(mut self) -> Self {
+    self.prominent = true;
+    self
+  }
+
+  #[must_use]
+  pub fn destructive(mut self) -> Self {
+    self.destructive = true;
+    self
+  }
+
+  pub fn run(&self, window: &mut Window, cx: &mut App) {
+    (self.run)(window, cx);
+  }
+}
+
+/// The content of a detail tab. Lives until another resource is selected, or
+/// longer while it holds unsaved edits.
+pub struct Pane {
+  pub view: AnyView,
+  is_dirty: Box<dyn Fn(&App) -> bool>,
+}
+
+impl Pane {
+  pub fn new(view: impl Into<AnyView>) -> Self {
+    Self {
+      view: view.into(),
+      is_dirty: Box::new(|_| false),
+    }
+  }
+
+  #[must_use]
+  pub fn dirty_when(mut self, is_dirty: impl Fn(&App) -> bool + 'static) -> Self {
+    self.is_dirty = Box::new(is_dirty);
+    self
+  }
+}
+
+pub struct Create {
+  pub label: &'static str,
+  pub open: fn(&mut Window, &mut App),
+}
+
+pub trait Resource: Clone + 'static {
+  const NOUN: Noun;
+  const ICON: AppIcon;
+  const COLUMNS: &'static [ColumnSpec];
+  const TABS: &'static [DetailTab];
+  /// How to open the dialog that creates one, if Dockside can.
+  const CREATE: Option<Create> = None;
+
+  /// Stable across refreshes and unique within the list.
+  fn id(&self) -> SharedString;
+  fn title(&self) -> SharedString;
+  fn cell(&self, column: &'static str) -> Cell;
+  fn status(&self) -> Option<(SharedString, Tone)>;
+  fn sections(&self, cx: &App) -> Vec<Section>;
+  fn actions(&self, cx: &App) -> Vec<Action>;
+  /// Build the content of `tab`. Never called for [`DetailTab::Info`], which
+  /// shows [`sections`](Self::sections).
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane>;
+
+  fn all(cx: &App) -> Vec<Self>;
+  fn load_state(cx: &App) -> LoadState;
+  fn refresh(cx: &mut App);
+  fn selected_id(cx: &App) -> Option<SharedString>;
+  fn select(selected: Option<&Self>, cx: &mut App);
+  /// Whether `event` can change the list or the selection.
+  fn is_affected_by(event: &StateChanged) -> bool;
+  /// Take the tab another part of the app asked to open for this resource.
+  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab>;
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn numbers_inside_names_sort_by_value() {
+    let mut names = ["web-10", "Web-9", "api", "web-1"];
+    names.sort_by(|a, b| natural_cmp(a, b));
+    assert_eq!(names, ["api", "web-1", "Web-9", "web-10"]);
+    assert_eq!(natural_cmp("a", "ab"), Ordering::Less);
+    assert_eq!(natural_cmp("", ""), Ordering::Equal);
+  }
+
+  #[test]
+  fn ranked_cells_ignore_their_text() {
+    let day = Cell::Ranked("1d".into(), 86_400);
+    let minutes = Cell::Ranked("50m".into(), 3_000);
+    assert_eq!(day.cmp(&minutes), Ordering::Greater);
+  }
+
+  #[test]
+  fn nouns_agree_with_their_count() {
+    let noun = Noun {
+      one: "ingress",
+      many: "ingresses",
+    };
+    assert_eq!(noun.count(1), "1 ingress");
+    assert_eq!(noun.count(0), "0 ingresses");
+  }
+}

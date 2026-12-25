@@ -42,6 +42,40 @@ impl K8sKind {
     Self::Secret,
     Self::ConfigMap,
   ];
+
+  /// How the kind reads in a sentence.
+  pub fn noun(self) -> &'static str {
+    match self {
+      Self::Pod => "pod",
+      Self::Deployment => "deployment",
+      Self::StatefulSet => "stateful set",
+      Self::DaemonSet => "daemon set",
+      Self::Job => "job",
+      Self::CronJob => "cron job",
+      Self::Service => "service",
+      Self::Ingress => "ingress",
+      Self::Pvc => "volume claim",
+      Self::Secret => "secret",
+      Self::ConfigMap => "config map",
+    }
+  }
+
+  /// The `kind` field of the API object, as events refer to it.
+  pub fn api_name(self) -> &'static str {
+    match self {
+      Self::Pod => "Pod",
+      Self::Deployment => "Deployment",
+      Self::StatefulSet => "StatefulSet",
+      Self::DaemonSet => "DaemonSet",
+      Self::Job => "Job",
+      Self::CronJob => "CronJob",
+      Self::Service => "Service",
+      Self::Ingress => "Ingress",
+      Self::Pvc => "PersistentVolumeClaim",
+      Self::Secret => "Secret",
+      Self::ConfigMap => "ConfigMap",
+    }
+  }
 }
 
 /// Something in the cluster changed and should be listed again.

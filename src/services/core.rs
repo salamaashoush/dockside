@@ -29,7 +29,11 @@ where
   R: Send + 'static,
 {
   let client = docker_client();
+  let demo = super::is_demo();
   Tokio::spawn(cx, async move {
+    if demo {
+      std::future::pending::<()>().await;
+    }
     let docker = client.read().await.clone();
     work(docker.context("Docker isn't connected")?).await
   })

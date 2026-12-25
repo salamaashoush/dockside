@@ -159,7 +159,7 @@ impl NodeDetail {
         format!("{} / {}", node.pods_allocatable, node.pods_capacity),
         cx,
       ))
-      .child(Self::info_row("Age", node.age.clone(), cx));
+      .child(Self::info_row("Age", node.age.to_string(), cx));
 
     div()
       .size_full()

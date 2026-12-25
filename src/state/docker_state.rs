@@ -1,3 +1,5 @@
+use super::{DetailTab, ObjectRef};
+use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
 use dockside_core::colima::{ColimaVm, Machine, MachineId};
@@ -156,64 +158,6 @@ pub enum DeploymentDetailTab {
   Yaml = 2,
 }
 
-/// Tab indices for statefulset detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum StatefulSetDetailTab {
-  #[default]
-  Info = 0,
-  Pods = 1,
-  Yaml = 2,
-}
-
-/// Tab indices for daemonset detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum DaemonSetDetailTab {
-  #[default]
-  Info = 0,
-  Pods = 1,
-  Yaml = 2,
-}
-
-/// Tab indices for job detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum JobDetailTab {
-  #[default]
-  Info = 0,
-  Pods = 1,
-  Yaml = 2,
-}
-
-/// Tab indices for cronjob detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum CronJobDetailTab {
-  #[default]
-  Info = 0,
-  Jobs = 1,
-  Yaml = 2,
-}
-
-/// Tab indices for ingress detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum IngressDetailTab {
-  #[default]
-  Info = 0,
-  Yaml = 1,
-}
-
-/// Tab indices for PVC detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum PvcDetailTab {
-  #[default]
-  Info = 0,
-  Yaml = 1,
-}
-
 /// Tab indices for Node detail view
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(usize)]
@@ -242,28 +186,6 @@ impl NodeDetailTab {
       NodeDetailTab::Events => "Events",
     }
   }
-}
-
-/// Tab indices for Secret detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum SecretDetailTab {
-  #[default]
-  Info = 0,
-  Data = 1,
-  Yaml = 2,
-  Events = 3,
-}
-
-/// Tab indices for `ConfigMap` detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum ConfigMapDetailTab {
-  #[default]
-  Info = 0,
-  Data = 1,
-  Yaml = 2,
-  Events = 3,
 }
 
 /// Represents the currently selected item across all views
@@ -356,6 +278,8 @@ pub enum StateChanged {
   KubeContextsUpdated,
   /// Active context changed; every k8s view should reset + reload.
   KubeContextSwitched,
+  /// Objects of one Kubernetes kind were listed again.
+  ObjectsUpdated(K8sKind),
   ViewChanged,
   SelectionChanged,
   Loading,
@@ -468,95 +392,8 @@ pub enum StateChanged {
   ConfigureHostRequest,
 
   // Secrets
-  SecretsUpdated,
-  SecretYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  SecretTabRequest {
-    name: String,
-    namespace: String,
-    tab: SecretDetailTab,
-  },
-  SecretEntriesLoaded {
-    name: String,
-    namespace: String,
-    entries: Vec<(String, String)>,
-  },
 
   // StatefulSets / DaemonSets
-  StatefulSetsUpdated,
-  StatefulSetYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  StatefulSetTabRequest {
-    name: String,
-    namespace: String,
-    tab: StatefulSetDetailTab,
-  },
-  DaemonSetsUpdated,
-  DaemonSetYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  DaemonSetTabRequest {
-    name: String,
-    namespace: String,
-    tab: DaemonSetDetailTab,
-  },
-  JobYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  JobTabRequest {
-    name: String,
-    namespace: String,
-    tab: JobDetailTab,
-  },
-  CronJobYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  CronJobTabRequest {
-    name: String,
-    namespace: String,
-    tab: CronJobDetailTab,
-  },
-  IngressYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  IngressTabRequest {
-    name: String,
-    namespace: String,
-    tab: IngressDetailTab,
-  },
-  PvcYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  PvcTabRequest {
-    name: String,
-    namespace: String,
-    tab: PvcDetailTab,
-  },
-  ConfigMapTabRequest {
-    name: String,
-    namespace: String,
-    tab: ConfigMapDetailTab,
-  },
-  JobsUpdated,
-  CronJobsUpdated,
-  IngressesUpdated,
-  PvcsUpdated,
   NodesUpdated,
   NodeMetricsUpdated,
   PodMetricsUpdated,
@@ -569,19 +406,7 @@ pub enum StateChanged {
     tab: NodeDetailTab,
   },
   EventsUpdated,
-
   // ConfigMaps
-  ConfigMapsUpdated,
-  ConfigMapYamlLoaded {
-    name: String,
-    namespace: String,
-    yaml: String,
-  },
-  ConfigMapEntriesLoaded {
-    name: String,
-    namespace: String,
-    entries: Vec<(String, String)>,
-  },
 }
 
 /// Represents the load state of a resource
@@ -654,6 +479,8 @@ pub struct DockerState {
   pub active_detail_tab: usize,
   /// Currently selected item - used by keyboard shortcuts
   pub selection: Selection,
+  /// The detail tab to open once this object's screen is showing it.
+  pub requested_tab: Option<(ObjectRef, DetailTab)>,
   /// IDs of containers ticked for bulk start/stop/restart/delete
   pub selected_container_ids: std::collections::HashSet<String>,
 
@@ -717,6 +544,7 @@ impl DockerState {
       current_view: CurrentView::default(),
       active_detail_tab: 0,
       selection: Selection::None,
+      requested_tab: None,
       selected_container_ids: std::collections::HashSet::new(),
       is_loading: true,
       // Per-resource load states
@@ -1013,53 +841,6 @@ impl DockerState {
       .deployments
       .iter()
       .find(|d| d.name == name && d.namespace == namespace)
-  }
-
-  pub fn get_statefulset(&self, name: &str, namespace: &str) -> Option<&StatefulSetInfo> {
-    self
-      .statefulsets
-      .iter()
-      .find(|s| s.name == name && s.namespace == namespace)
-  }
-
-  pub fn get_daemonset(&self, name: &str, namespace: &str) -> Option<&DaemonSetInfo> {
-    self
-      .daemonsets
-      .iter()
-      .find(|d| d.name == name && d.namespace == namespace)
-  }
-
-  pub fn get_job(&self, name: &str, namespace: &str) -> Option<&JobInfo> {
-    self.jobs.iter().find(|j| j.name == name && j.namespace == namespace)
-  }
-
-  pub fn get_cronjob(&self, name: &str, namespace: &str) -> Option<&CronJobInfo> {
-    self
-      .cronjobs
-      .iter()
-      .find(|c| c.name == name && c.namespace == namespace)
-  }
-
-  pub fn get_ingress(&self, name: &str, namespace: &str) -> Option<&IngressInfo> {
-    self
-      .ingresses
-      .iter()
-      .find(|i| i.name == name && i.namespace == namespace)
-  }
-
-  pub fn get_pvc(&self, name: &str, namespace: &str) -> Option<&PvcInfo> {
-    self.pvcs.iter().find(|p| p.name == name && p.namespace == namespace)
-  }
-
-  pub fn get_secret(&self, name: &str, namespace: &str) -> Option<&SecretInfo> {
-    self.secrets.iter().find(|s| s.name == name && s.namespace == namespace)
-  }
-
-  pub fn get_configmap(&self, name: &str, namespace: &str) -> Option<&ConfigMapInfo> {
-    self
-      .configmaps
-      .iter()
-      .find(|c| c.name == name && c.namespace == namespace)
   }
 
   pub fn get_node(&self, name: &str) -> Option<&NodeInfo> {

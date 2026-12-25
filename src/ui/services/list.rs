@@ -170,7 +170,7 @@ impl ListDelegate for ServiceListDelegate {
           service.namespace.clone(),
           cluster_ip,
           service.external_ips.join(", "),
-          service.age.clone(),
+          service.age.to_string(),
         ],
         cx,
       ))

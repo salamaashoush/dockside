@@ -3,8 +3,8 @@
 use gpui_kit::App;
 
 use crate::state::{
-  ContainerDetailTab, CurrentView, DeploymentDetailTab, MachineDetailTab, PodDetailTab, Selection, ServiceDetailTab,
-  StateChanged, docker_state, settings_state,
+  ContainerDetailTab, CurrentView, DeploymentDetailTab, DetailTab, MachineDetailTab, ObjectRef, PodDetailTab,
+  Selection, ServiceDetailTab, StateChanged, docker_state, settings_state,
 };
 use dockside_core::colima::MachineId;
 
@@ -209,143 +209,6 @@ pub fn open_service_yaml(name: String, namespace: String, cx: &mut App) {
 
 // ==================== Deployment Tab Navigation ====================
 
-/// Open deployment with YAML tab selected
-pub fn open_statefulset_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::StatefulSets);
-    state.set_selection(Selection::StatefulSet {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::StatefulSetTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::StatefulSetDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_statefulset_yaml(name, namespace, cx);
-}
-
-pub fn open_daemonset_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::DaemonSets);
-    state.set_selection(Selection::DaemonSet {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::DaemonSetTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::DaemonSetDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_daemonset_yaml(name, namespace, cx);
-}
-
-pub fn open_job_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Jobs);
-    state.set_selection(Selection::Job {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::JobTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::JobDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_job_yaml(name, namespace, cx);
-}
-
-pub fn open_cronjob_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::CronJobs);
-    state.set_selection(Selection::CronJob {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::CronJobTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::CronJobDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_cronjob_yaml(name, namespace, cx);
-}
-
-pub fn open_ingress_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Ingresses);
-    state.set_selection(Selection::Ingress {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::IngressTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::IngressDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_ingress_yaml(name, namespace, cx);
-}
-
-pub fn open_pvc_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Pvcs);
-    state.set_selection(Selection::Pvc {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::PvcTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::PvcDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_pvc_yaml(name, namespace, cx);
-}
-
-pub fn open_secret_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Secrets);
-    state.set_selection(Selection::Secret {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::SecretTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::SecretDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_secret_yaml(name, namespace, cx);
-}
-
-pub fn open_configmap_yaml(name: String, namespace: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::ConfigMaps);
-    state.set_selection(Selection::ConfigMap {
-      name: name.clone(),
-      namespace: namespace.clone(),
-    });
-    cx.emit(StateChanged::ConfigMapTabRequest {
-      name: name.clone(),
-      namespace: namespace.clone(),
-      tab: crate::state::ConfigMapDetailTab::Yaml,
-    });
-  });
-  super::kubernetes::get_configmap_yaml(name, namespace, cx);
-}
-
 pub fn open_node_yaml(name: String, cx: &mut App) {
   let state = docker_state(cx);
   state.update(cx, |state, cx| {
@@ -383,5 +246,16 @@ pub fn request_scale_dialog(name: String, namespace: String, current_replicas: i
       namespace,
       current_replicas,
     });
+  });
+}
+
+/// Show one Kubernetes object, whatever view is open now.
+pub fn open_object(object: ObjectRef, tab: DetailTab, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.set_view(object.view());
+    state.set_selection(object.selection());
+    state.requested_tab = Some((object, tab));
+    cx.emit(StateChanged::ViewChanged);
+    cx.emit(StateChanged::SelectionChanged);
   });
 }

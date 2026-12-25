@@ -10,7 +10,7 @@ use gpui_kit::component::{
   v_flex,
 };
 use gpui_kit::{
-  App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px,
+  App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px, rems,
 };
 
 use crate::ui::components::spinning_loader;
@@ -30,37 +30,33 @@ use crate::ui::cluster::ClusterView;
 use crate::ui::clusters::ClustersView;
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::compose::ComposeView;
-use crate::ui::config_resources::ConfigResourcesView;
-use crate::ui::configmaps::ConfigMapsView;
 use crate::ui::containers::ContainersView;
-use crate::ui::cronjobs::CronJobsView;
-use crate::ui::daemonsets::DaemonSetsView;
 use crate::ui::dashboard::DashboardView;
 use crate::ui::deployments::DeploymentsView;
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
 use crate::ui::images::ImagesView;
-use crate::ui::ingresses::IngressesView;
-use crate::ui::jobs::JobsView;
+use crate::ui::k8s::{ClusterGroup, GroupTab};
 use crate::ui::machines::MachinesView;
 use crate::ui::models::ModelsView;
-use crate::ui::networking::NetworkingView;
 use crate::ui::networks::NetworksView;
 use crate::ui::pods::PodsView;
 use crate::ui::prune::PruneView;
-use crate::ui::pvcs::PvcsView;
-use crate::ui::secrets::SecretsView;
+use crate::ui::resource::ResourceScreen;
 use crate::ui::services::ServicesView;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::{
   SetupDialog, diagnose_k8s_quick, is_colima_installed, is_colima_running, is_docker_installed,
 };
-use crate::ui::statefulsets::StatefulSetsView;
-use crate::ui::storage::StorageView;
 use crate::ui::volumes::VolumesView;
-use crate::ui::workloads::WorkloadsView;
 use dockside_core::colima::MachineId;
+use dockside_core::kubernetes::{
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, StatefulSetInfo,
+};
+
+/// Relative to the font size, so labels keep fitting when the UI is zoomed.
+const SIDEBAR_WIDTH: f32 = 14.;
 
 /// Main application - only handles layout and view switching
 pub struct DocksideApp {
@@ -72,27 +68,16 @@ pub struct DocksideApp {
   volumes_view: Entity<VolumesView>,
   images_view: Entity<ImagesView>,
   networks_view: Entity<NetworksView>,
-  pods_view: Entity<PodsView>,
-  services_view: Entity<ServicesView>,
-  deployments_view: Entity<DeploymentsView>,
   activity_view: Entity<ActivityMonitorView>,
   settings_view: Entity<SettingsView>,
   models_view: Entity<ModelsView>,
-  secrets_view: Entity<SecretsView>,
-  configmaps_view: Entity<ConfigMapsView>,
-  statefulsets_view: Entity<StatefulSetsView>,
-  daemonsets_view: Entity<DaemonSetsView>,
-  jobs_view: Entity<JobsView>,
-  cronjobs_view: Entity<CronJobsView>,
-  workloads_view: Entity<WorkloadsView>,
-  config_resources_view: Entity<ConfigResourcesView>,
-  ingresses_view: Entity<IngressesView>,
-  pvcs_view: Entity<PvcsView>,
-  networking_view: Entity<NetworkingView>,
   cluster_view: Entity<ClusterView>,
   clusters_view: Entity<ClustersView>,
-  storage_view: Entity<StorageView>,
   dashboard_view: Entity<DashboardView>,
+  workloads: Entity<ClusterGroup>,
+  networking: Entity<ClusterGroup>,
+  config: Entity<ClusterGroup>,
+  storage: Entity<ClusterGroup>,
   // Centralized notification handling - prevents duplicate notifications on view switch
   pending_notifications: Vec<(NotificationType, String)>,
   // Pending setup check result - triggers dialog when set
@@ -165,45 +150,56 @@ impl DocksideApp {
     let volumes_view = cx.new(|cx| VolumesView::new(window, cx));
     let images_view = cx.new(|cx| ImagesView::new(window, cx));
     let networks_view = cx.new(|cx| NetworksView::new(window, cx));
-    let pods_view = cx.new(|cx| PodsView::new(window, cx));
-    let services_view = cx.new(|cx| ServicesView::new(window, cx));
-    let deployments_view = cx.new(|cx| DeploymentsView::new(window, cx));
     let activity_view = cx.new(|cx| ActivityMonitorView::new(window, cx));
     let settings_view = cx.new(SettingsView::new);
     let models_view = cx.new(|cx| ModelsView::new(window, cx));
-    let secrets_view = cx.new(|cx| SecretsView::new(window, cx));
-    let configmaps_view = cx.new(|cx| ConfigMapsView::new(window, cx));
-    let statefulsets_view = cx.new(|cx| StatefulSetsView::new(window, cx));
-    let daemonsets_view = cx.new(|cx| DaemonSetsView::new(window, cx));
-    let jobs_view = cx.new(|cx| JobsView::new(window, cx));
-    let cronjobs_view = cx.new(|cx| CronJobsView::new(window, cx));
 
-    let workloads_view = cx.new({
-      let pods = pods_view.clone();
-      let deployments = deployments_view.clone();
-      let statefulsets = statefulsets_view.clone();
-      let daemonsets = daemonsets_view.clone();
-      let jobs = jobs_view.clone();
-      let cronjobs = cronjobs_view.clone();
-      move |_| WorkloadsView::new(pods, deployments, statefulsets, daemonsets, jobs, cronjobs)
-    });
-    let config_resources_view = cx.new({
-      let cm = configmaps_view.clone();
-      let s = secrets_view.clone();
-      move |_| ConfigResourcesView::new(cm, s)
-    });
-    let ingresses_view = cx.new(|cx| IngressesView::new(window, cx));
-    let pvcs_view = cx.new(|cx| PvcsView::new(window, cx));
-    let networking_view = cx.new({
-      let svcs = services_view.clone();
-      let ing = ingresses_view.clone();
-      move |_| NetworkingView::new(svcs, ing)
-    });
     let cluster_view = cx.new(|cx| ClusterView::new(window, cx));
     let clusters_view = cx.new(|cx| ClustersView::new(window, cx));
-    let storage_view = cx.new({
-      let pvcs = pvcs_view.clone();
-      move |_| StorageView::new(pvcs)
+    let workloads = cx.new(|cx| {
+      let tabs = vec![
+        GroupTab::new("Pods", CurrentView::Pods, PodsView::new),
+        GroupTab::new("Deployments", CurrentView::Deployments, DeploymentsView::new),
+        GroupTab::new(
+          "Stateful sets",
+          CurrentView::StatefulSets,
+          ResourceScreen::<StatefulSetInfo>::new,
+        ),
+        GroupTab::new(
+          "Daemon sets",
+          CurrentView::DaemonSets,
+          ResourceScreen::<DaemonSetInfo>::new,
+        ),
+        GroupTab::new("Jobs", CurrentView::Jobs, ResourceScreen::<JobInfo>::new),
+        GroupTab::new("Cron jobs", CurrentView::CronJobs, ResourceScreen::<CronJobInfo>::new),
+      ];
+      ClusterGroup::new(tabs, cx)
+    });
+    let networking = cx.new(|cx| {
+      let tabs = vec![
+        GroupTab::new("Services", CurrentView::Services, ServicesView::new),
+        GroupTab::new("Ingresses", CurrentView::Ingresses, ResourceScreen::<IngressInfo>::new),
+      ];
+      ClusterGroup::new(tabs, cx)
+    });
+    let config = cx.new(|cx| {
+      let tabs = vec![
+        GroupTab::new(
+          "Config maps",
+          CurrentView::ConfigMaps,
+          ResourceScreen::<ConfigMapInfo>::new,
+        ),
+        GroupTab::new("Secrets", CurrentView::Secrets, ResourceScreen::<SecretInfo>::new),
+      ];
+      ClusterGroup::new(tabs, cx)
+    });
+    let storage = cx.new(|cx| {
+      let tabs = vec![GroupTab::new(
+        "Volume claims",
+        CurrentView::Pvcs,
+        ResourceScreen::<PvcInfo>::new,
+      )];
+      ClusterGroup::new(tabs, cx)
     });
     let dashboard_view = cx.new(|cx| DashboardView::new(window, cx));
 
@@ -238,7 +234,7 @@ impl DocksideApp {
         && k8s_diag.expected_context.is_some()
         && k8s_diag.context_mismatch;
 
-      if docker_problem || colima_problem || k8s_problem {
+      if !crate::services::is_demo() && (docker_problem || colima_problem || k8s_problem) {
         this
           .update(cx, |this, cx| {
             this.pending_setup_check = Some((colima_installed, docker_installed, colima_running));
@@ -261,27 +257,16 @@ impl DocksideApp {
       volumes_view,
       images_view,
       networks_view,
-      pods_view,
-      services_view,
-      deployments_view,
       activity_view,
       settings_view,
       models_view,
-      secrets_view,
-      configmaps_view,
-      statefulsets_view,
-      daemonsets_view,
-      jobs_view,
-      cronjobs_view,
-      workloads_view,
-      config_resources_view,
-      ingresses_view,
-      pvcs_view,
-      networking_view,
       cluster_view,
       clusters_view,
-      storage_view,
       dashboard_view,
+      workloads,
+      networking,
+      config,
+      storage,
       pending_notifications: Vec::new(),
       pending_setup_check: None,
       focus_handle,
@@ -611,6 +596,7 @@ impl DocksideApp {
     let _ = settings.colima_enabled;
 
     Sidebar::new("app-sidebar")
+            .w(rems(SIDEBAR_WIDTH))
             .collapsible(false)
             // Sidebar discards padding set on it; the header slot is the
             // only way to keep the traffic lights clear of the first group.
@@ -810,6 +796,20 @@ impl DocksideApp {
     let state = self.docker_state.read(cx);
 
     match state.current_view {
+      CurrentView::Workloads
+      | CurrentView::Pods
+      | CurrentView::Deployments
+      | CurrentView::StatefulSets
+      | CurrentView::DaemonSets
+      | CurrentView::Jobs
+      | CurrentView::CronJobs => div().size_full().child(self.workloads.clone()),
+      CurrentView::Networking | CurrentView::Services | CurrentView::Ingresses => {
+        div().size_full().child(self.networking.clone())
+      }
+      CurrentView::Config | CurrentView::ConfigMaps | CurrentView::Secrets => {
+        div().size_full().child(self.config.clone())
+      }
+      CurrentView::Storage | CurrentView::Pvcs => div().size_full().child(self.storage.clone()),
       CurrentView::Machines => div().size_full().child(self.machines_view.clone()),
       CurrentView::Prune => div().size_full().child(self.prune_view.clone()),
       CurrentView::Containers => div().size_full().child(self.containers_view.clone()),
@@ -817,26 +817,11 @@ impl DocksideApp {
       CurrentView::Volumes => div().size_full().child(self.volumes_view.clone()),
       CurrentView::Images => div().size_full().child(self.images_view.clone()),
       CurrentView::Networks => div().size_full().child(self.networks_view.clone()),
-      CurrentView::Pods => div().size_full().child(self.pods_view.clone()),
-      CurrentView::Services => div().size_full().child(self.services_view.clone()),
-      CurrentView::Deployments => div().size_full().child(self.deployments_view.clone()),
       CurrentView::ActivityMonitor => div().size_full().child(self.activity_view.clone()),
       CurrentView::Settings => div().size_full().child(self.settings_view.clone()),
       CurrentView::Models => div().size_full().child(self.models_view.clone()),
-      CurrentView::Secrets => div().size_full().child(self.secrets_view.clone()),
-      CurrentView::ConfigMaps => div().size_full().child(self.configmaps_view.clone()),
-      CurrentView::StatefulSets => div().size_full().child(self.statefulsets_view.clone()),
-      CurrentView::DaemonSets => div().size_full().child(self.daemonsets_view.clone()),
-      CurrentView::Jobs => div().size_full().child(self.jobs_view.clone()),
-      CurrentView::CronJobs => div().size_full().child(self.cronjobs_view.clone()),
-      CurrentView::Workloads => div().size_full().child(self.workloads_view.clone()),
-      CurrentView::Config => div().size_full().child(self.config_resources_view.clone()),
-      CurrentView::Networking => div().size_full().child(self.networking_view.clone()),
-      CurrentView::Ingresses => div().size_full().child(self.ingresses_view.clone()),
-      CurrentView::Pvcs => div().size_full().child(self.pvcs_view.clone()),
       CurrentView::Cluster => div().size_full().child(self.cluster_view.clone()),
       CurrentView::Clusters => div().size_full().child(self.clusters_view.clone()),
-      CurrentView::Storage => div().size_full().child(self.storage_view.clone()),
       CurrentView::Dashboard => div().size_full().child(self.dashboard_view.clone()),
     }
   }
@@ -1060,7 +1045,6 @@ impl Render for DocksideApp {
     // Get colors after mutable borrows are done
     let colors = &cx.theme().colors;
     let background = colors.background;
-    let border = colors.border;
 
     // Focus the app on initial load only - don't steal focus from inputs/dialogs
     // The .track_focus() on the main element will handle focus for keyboard shortcuts
@@ -1334,14 +1318,7 @@ impl Render for DocksideApp {
         }
       }))
       .child(
-        div()
-          .w(px(220.))
-          .h_full()
-          .flex_shrink_0()
-          .overflow_hidden()
-          .border_r_1()
-          .border_color(border)
-          .child(sidebar),
+        div().h_full().flex_shrink_0().child(sidebar),
       )
       .child(
         div()

@@ -58,6 +58,9 @@ pub fn bootstrap_kube_contexts(cx: &mut App) {
 
 /// Reload the kubeconfig context list (sync parse, no API connection).
 pub fn refresh_kube_contexts(cx: &mut App) {
+  if crate::services::is_demo() {
+    return;
+  }
   let state = docker_state(cx);
   let first_load = state.read(cx).active_kube_context.is_none();
   let tokio_task = {

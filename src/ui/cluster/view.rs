@@ -270,7 +270,7 @@ impl ClusterView {
                   .flex_shrink_0()
                   .text_xs()
                   .text_color(colors.muted_foreground)
-                  .child(e.age.clone()),
+                  .child(e.age.to_string()),
               ),
           );
         }

@@ -520,7 +520,7 @@ impl DashboardView {
                 .text_xs()
                 .text_color(colors.muted_foreground)
                 .text_right()
-                .child(e.age.clone()),
+                .child(e.age.to_string()),
             )
         })
         .collect()

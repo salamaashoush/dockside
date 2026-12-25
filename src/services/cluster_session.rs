@@ -46,7 +46,11 @@ where
 {
   let session = current_session(cx);
   let pool = cluster_pool(cx);
+  let demo = super::is_demo();
   Tokio::spawn(cx, async move {
+    if demo {
+      std::future::pending::<()>().await;
+    }
     let result = work(pool.client(&session).await?).await;
     if result.is_err() {
       // The failure may be a stale address or expired credentials.

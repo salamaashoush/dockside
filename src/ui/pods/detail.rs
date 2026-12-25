@@ -226,7 +226,7 @@ impl PodDetail {
             )
             .child(info_row("Ready", pod.ready.clone()))
             .child(info_row("Restarts", pod.restarts.to_string()))
-            .child(info_row("Age", pod.age.clone()))
+            .child(info_row("Age", pod.age.to_string()))
             .child(info_row(
                 "Node",
                 pod.node.clone().unwrap_or_else(|| "N/A".to_string()),

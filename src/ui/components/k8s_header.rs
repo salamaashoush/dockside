@@ -5,7 +5,7 @@
 //! The context selector is always rightmost (the "which cluster am I on"
 //! anchor, like Lens' cluster badge) and present on every k8s view.
 
-use gpui_kit::component::{h_flex, theme::ActiveTheme};
+use gpui_kit::component::{h_flex, theme::ActiveTheme, v_flex};
 use gpui_kit::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
 
 use super::{HEADER_HEIGHT, PAGE_INSET, render_context_selector, render_namespace_selector};
@@ -41,11 +41,13 @@ pub fn render_k8s_header(
     .items_center()
     .flex_shrink_0()
     .bg(colors.tab_bar)
-    .border_b_1()
-    .border_color(colors.border)
-    .child(div().flex_1().min_w_0().overflow_hidden().child(left))
+    .child(v_flex().flex_1().min_w_0().h_full().justify_end().child(left))
     .child(
+      // Tabs draw their own baseline, so each half draws its part of the edge.
       h_flex()
+        .h_full()
+        .border_b_1()
+        .border_color(colors.border)
         .px(px(PAGE_INSET))
         .gap(px(8.))
         .items_center()
@@ -64,9 +66,12 @@ pub fn k8s_header_title(title: impl Into<String>, subtitle: impl Into<String>, c
   let colors = cx.theme().colors;
   let title = title.into();
   let subtitle = subtitle.into();
-  div()
+  v_flex()
+    .size_full()
+    .justify_center()
+    .border_b_1()
+    .border_color(colors.border)
     .px(px(PAGE_INSET))
-    .py(px(6.))
     .child(
       div()
         .text_sm()
