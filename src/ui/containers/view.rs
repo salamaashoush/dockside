@@ -9,11 +9,11 @@ use gpui_kit::{App, Context, Entity, Render, Styled, Task, Window, div, prelude:
 use smol::Timer;
 use std::time::Duration;
 
-use crate::docker::ContainerInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::{LogStream, TerminalSessionType, TerminalView};
 use crate::ui::components::{ProcessView, detect_language_from_path};
+use dockside_core::docker::ContainerInfo;
 
 use super::detail::{ContainerDetail, ContainerDetailTab, ContainerTabState};
 use super::list::{ContainerList, ContainerListEvent};
@@ -880,7 +880,7 @@ impl ContainersView {
 
   fn start_stats_poll(&mut self, container_id: String, cx: &mut Context<'_, Self>) {
     self.stats_task = None;
-    let mut sampler = crate::docker::StatsSampler::default();
+    let mut sampler = dockside_core::docker::StatsSampler::default();
     let interval = settings_state(cx).read(cx).settings.stats_refresh_interval.max(1);
     let task = cx.spawn(async move |this, cx| {
       loop {

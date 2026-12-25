@@ -2,9 +2,9 @@
 
 use gpui_kit::App;
 
-use crate::docker::{ContainerCreateConfig, ContainerFlags};
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{Tokio, complete_task, fail_task, finish_operation, start_task, with_docker};
 use crate::state::{StateChanged, docker_state};
+use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
 
 use super::super::core::{DispatcherEvent, dispatcher, docker_client};
 
@@ -45,370 +45,127 @@ pub fn bulk_action_containers(action: &str, cx: &mut App) {
 
 pub fn start_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Starting container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.start_container(&id).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.start_container(&id).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container started".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to start container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container started",
+    "Failed to start container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn stop_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Stopping container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.stop_container(&id).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.stop_container(&id).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container stopped".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to stop container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container stopped",
+    "Failed to stop container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn restart_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Restarting container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.restart_container(&id).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.restart_container(&id).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container restarted".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to restart container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container restarted",
+    "Failed to restart container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn delete_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Deleting container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.remove_container(&id, true).await
-  });
+  let tokio_task = with_docker(
+    cx,
+    move |docker| async move { docker.remove_container(&id, true).await },
+  );
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container deleted".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container deleted",
+    "Failed to delete container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn pause_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Pausing container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.pause_container(&id).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.pause_container(&id).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container paused".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to pause container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container paused",
+    "Failed to pause container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn unpause_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Resuming container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.unpause_container(&id).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.unpause_container(&id).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container resumed".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to resume container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container resumed",
+    "Failed to resume container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn kill_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Killing container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.kill_container(&id, None).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.kill_container(&id, None).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container killed".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to kill container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container killed",
+    "Failed to kill container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn rename_container(id: String, new_name: String, cx: &mut App) {
   let task_id = start_task(cx, "Renaming container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker.rename_container(&id, &new_name).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container renamed".to_string(),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to rename container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container renamed",
+    "Failed to rename container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 pub fn commit_container(
@@ -421,13 +178,8 @@ pub fn commit_container(
 ) {
   let task_id = start_task(cx, "Committing container...".to_string());
   let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker
       .commit_container(&id, &repo, &tag, comment.as_deref(), author.as_deref())
       .await
@@ -468,135 +220,55 @@ pub fn commit_container(
 
 pub fn cp_to_container(id: String, src_path: std::path::PathBuf, dest_path: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Copying {} into container...", src_path.display()));
-  let disp = dispatcher(cx);
-  let client = docker_client();
   let label = src_path.display().to_string();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker.cp_to_container(&id, &src_path, &dest_path).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Copied {label} into container"),
-          });
-        });
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Copy to container failed: {e}"),
-          });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Copied {label} into container"),
+    "Copy to container failed",
+    |(), _| {},
+  );
 }
 
 pub fn cp_from_container(id: String, src_path: String, dest_dir: std::path::PathBuf, cx: &mut App) {
   let task_id = start_task(cx, format!("Copying {src_path} from container..."));
-  let disp = dispatcher(cx);
-  let client = docker_client();
   let dest_label = dest_dir.display().to_string();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker.cp_from_container(&id, &src_path, &dest_dir).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Copied to {dest_label}"),
-          });
-        });
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Copy from container failed: {e}"),
-          });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Copied to {dest_label}"),
+    "Copy from container failed",
+    |(), _| {},
+  );
 }
 
 pub fn export_container(id: String, output_path: String, cx: &mut App) {
   let task_id = start_task(cx, "Exporting container...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker.export_container(&id, &output_path).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Container exported".to_string(),
-          });
-        });
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to export container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Container exported",
+    "Failed to export container",
+    |(), _| {},
+  );
 }
 
 /// Request to open rename dialog for a container
@@ -662,15 +334,7 @@ pub fn create_container(options: crate::ui::containers::CreateContainerOptions, 
   let start_after = options.start_after_create;
   let task_id = start_task(cx, format!("Creating container from {image_name}..."));
 
-  let disp = dispatcher(cx);
-  let client = docker_client();
-
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-
+  let tokio_task = with_docker(cx, move |docker| async move {
     // Ensure image exists locally, pull if necessary
     docker
       .ensure_image(&options.image, options.platform.as_docker_arg())
@@ -727,37 +391,14 @@ pub fn create_container(options: crate::ui::containers::CreateContainerOptions, 
     Ok::<_, anyhow::Error>(())
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Container created from {image_name}"),
-          });
-        });
-        refresh_containers(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to create container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Container created from {image_name}"),
+    "Failed to create container",
+    |(), cx| refresh_containers(cx),
+  );
 }
 
 /// Open a container path in an external editor (VS Code, Cursor, or Zed)

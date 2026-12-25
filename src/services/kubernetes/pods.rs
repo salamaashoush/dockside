@@ -2,7 +2,7 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{complete_task, fail_task, finish_operation, start_task, with_cluster};
 use crate::state::{StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -25,19 +25,10 @@ pub fn refresh_pods(cx: &mut App) {
   }
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    // Check both client creation AND actual API connectivity
-    match crate::kubernetes::KubeClient::new().await {
-      Ok(client) => {
-        // Only set available=true if we can actually reach the K8s API
-        match client.list_pods(ns_filter.as_deref()).await {
-          Ok(pods) => Ok((true, pods)),
-          Err(e) => Err(format!("Failed to list pods: {e}")),
-        }
-      }
-      Err(e) => Err(format!("Failed to connect to Kubernetes: {e}")),
-    }
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.list_pods(ns_filter.as_deref()).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
@@ -48,12 +39,13 @@ pub fn refresh_pods(cx: &mut App) {
       }
       state.update(cx, |state, cx| {
         match result {
-          Ok(Ok((available, pods))) => {
-            state.set_k8s_available(available);
+          Ok(Ok(pods)) => {
+            state.set_k8s_available(true);
             state.set_k8s_error(None);
             state.set_pods(pods);
           }
           Ok(Err(e)) => {
+            let e = format!("{e:#}");
             state.set_k8s_available(false);
             state.set_k8s_error(Some(e.clone()));
             state.set_pods_error(e);
@@ -77,26 +69,13 @@ pub fn refresh_namespaces(cx: &mut App) {
   let state = docker_state(cx);
   let ctx_gen = state.read(cx).kube_context_generation;
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    // Check both client creation AND actual API connectivity
-    match crate::kubernetes::KubeClient::new().await {
-      Ok(client) => {
-        // Only set available=true if we can actually reach the K8s API
-        match client.list_namespaces().await {
-          Ok(namespaces) => {
-            let ns_names = namespaces.into_iter().map(|ns| ns.name).collect();
-            (true, ns_names)
-          }
-          Err(_) => (false, vec!["default".to_string()]),
-        }
-      }
-      Err(_) => (false, vec!["default".to_string()]),
-    }
-  });
+  let tokio_task = with_cluster(cx, move |client| async move { client.list_namespaces().await });
 
   cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    let (available, namespaces) = result.unwrap_or((false, vec!["default".to_string()]));
+    let (available, namespaces) = match tokio_task.await {
+      Ok(Ok(namespaces)) => (true, namespaces.into_iter().map(|ns| ns.name).collect()),
+      _ => (false, vec!["default".to_string()]),
+    };
 
     cx.update(|cx| {
       if state.read(cx).kube_context_generation != ctx_gen {
@@ -120,17 +99,7 @@ pub fn set_namespace(namespace: String, cx: &mut App) {
     state.set_selected_namespace(namespace);
     cx.emit(StateChanged::NamespacesUpdated);
   });
-  refresh_pods(cx);
-  super::deployments::refresh_deployments(cx);
-  super::services::refresh_services(cx);
-  super::secrets::refresh_secrets(cx);
-  super::configmaps::refresh_configmaps(cx);
-  super::statefulsets::refresh_statefulsets(cx);
-  super::daemonsets::refresh_daemonsets(cx);
-  super::jobs::refresh_jobs(cx);
-  super::cronjobs::refresh_cronjobs(cx);
-  super::ingresses::refresh_ingresses(cx);
-  super::pvcs::refresh_pvcs(cx);
+  super::refresh_all_kinds(cx);
 }
 
 /// Delete a pod
@@ -140,10 +109,10 @@ pub fn delete_pod(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting pod {name}"));
 
   let name_clone = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.delete_pod(&name, &namespace).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.delete_pod(&name, &namespace).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -175,10 +144,10 @@ pub fn get_pod_describe(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.describe_pod(&name, &namespace).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.describe_pod(&name, &namespace).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -206,10 +175,10 @@ pub fn get_pod_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.get_pod_yaml(&name, &namespace).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.get_pod_yaml(&name, &namespace).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -234,37 +203,20 @@ pub fn get_pod_yaml(name: String, namespace: String, cx: &mut App) {
 /// Force delete a pod
 pub fn force_delete_pod(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Force deleting pod {name}..."));
-  let disp = dispatcher(cx);
   let name_clone = name.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.force_delete_pod(&name, &namespace).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Pod {name_clone} force deleted"),
-          });
-        });
-        refresh_pods(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to force delete pod: {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Pod {name_clone} force deleted"),
+    "Failed to force delete pod",
+    |(), cx| refresh_pods(cx),
+  );
 }
 
 /// Restart a pod
@@ -272,10 +224,10 @@ pub fn restart_pod(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Restarting pod {name}..."));
   let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.restart_pod(&name, &namespace).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.restart_pod(&name, &namespace).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -304,10 +256,7 @@ pub fn restart_pod(name: String, namespace: String, cx: &mut App) {
 pub fn refresh_pod_metrics(cx: &mut App) {
   let state = docker_state(cx);
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.pod_metrics().await
-  });
+  let tokio_task = with_cluster(cx, move |client| async move { client.pod_metrics().await });
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| {

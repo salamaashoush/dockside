@@ -12,10 +12,10 @@ use std::io::Write as _;
 use anyhow::{Result, anyhow};
 use gpui_kit::App;
 
-use crate::kubernetes::{Distro, join_guide};
-use crate::platform::get_config_dir;
 use crate::services::{Tokio, complete_task, fail_task, start_task};
 use crate::state::{HostEntry, SettingsChanged, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::{Distro, join_guide};
+use dockside_core::platform::get_config_dir;
 
 use super::super::core::{DispatcherEvent, dispatcher};
 

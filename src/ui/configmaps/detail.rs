@@ -14,9 +14,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{ConfigMapInfo, EventInfo};
 use crate::services;
 use crate::state::{ConfigMapDetailTab, DockerState, StateChanged, docker_state};
+use dockside_core::kubernetes::{ConfigMapInfo, EventInfo};
 
 pub struct ConfigMapDetail {
   docker_state: Entity<DockerState>,

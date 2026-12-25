@@ -23,8 +23,8 @@ use gpui_kit::{
 use std::time::Duration;
 use tracing::error;
 
-use crate::colima::ColimaClient;
 use crate::services;
+use dockside_core::colima::ColimaClient;
 
 /// A single process entry with parsed fields from ps aux
 #[derive(Debug, Clone, Default)]
@@ -266,7 +266,11 @@ impl ProcessView {
   }
 
   /// Pick the right `ProcessSource` for a `Machine` and return a configured view.
-  pub fn for_machine(machine: &crate::colima::Machine, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+  pub fn for_machine(
+    machine: &dockside_core::colima::Machine,
+    window: &mut Window,
+    cx: &mut Context<'_, Self>,
+  ) -> Self {
     if machine.supports_terminal() {
       // Colima — needs SSH access via profile
       Self::for_colima(machine.profile(), window, cx)

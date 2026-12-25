@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::PvcInfo;
 use crate::services;
 use crate::state::{DockerState, PvcDetailTab, StateChanged, docker_state};
+use dockside_core::kubernetes::PvcInfo;
 
 pub struct PvcDetail {
   docker_state: Entity<DockerState>,

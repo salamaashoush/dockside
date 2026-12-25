@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use crate::docker::ContainerInfo;
+use dockside_core::docker::ContainerInfo;
 
 use super::route_map::{Backend, Route};
 

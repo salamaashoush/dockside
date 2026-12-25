@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{CronJobInfo, JobInfo};
 use crate::services;
 use crate::state::{CronJobDetailTab, DockerState, StateChanged, docker_state};
+use dockside_core::kubernetes::{CronJobInfo, JobInfo};
 
 pub struct CronJobDetail {
   docker_state: Entity<DockerState>,

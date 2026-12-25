@@ -9,7 +9,6 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::JobInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
@@ -17,6 +16,7 @@ use crate::ui::components::{
   status_badge, toolbar_button,
 };
 use crate::ui::destructive::{Destructive, K8sKind};
+use dockside_core::kubernetes::JobInfo;
 
 fn job_status(job: &JobInfo) -> (&'static str, Tone) {
   if job.failed > 0 {

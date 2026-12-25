@@ -2,10 +2,10 @@
 
 use gpui_kit::App;
 
-use crate::colima::{ColimaClient, ColimaConfig};
 use crate::services::{TaskStage, advance_stage, complete_task, fail_task, start_staged_task, start_task};
 use crate::state::{StateChanged, docker_state};
-use crate::utils::{docker_cmd, kubectl_cmd};
+use dockside_core::colima::{ColimaClient, ColimaConfig};
+use dockside_core::process::{docker_cmd, kubectl_cmd};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 use super::super::docker::refresh_containers;

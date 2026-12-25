@@ -55,10 +55,10 @@ impl ColimaVersionInfo {
 }
 
 use crate::assets::AppIcon;
-use crate::colima::{ColimaVm, Machine};
 use crate::state::{MachineLogType, MachineTabState};
 use crate::terminal::TerminalView;
 use crate::ui::components::{FileExplorer, FileExplorerConfig, FileExplorerState, ProcessView};
+use dockside_core::colima::{ColimaVm, Machine};
 
 type TabChangeCallback = Rc<dyn Fn(&MachineDetailTab, &mut Window, &mut App) + 'static>;
 type FileNavigateCallback = Rc<dyn Fn(&str, &mut Window, &mut App) + 'static>;
@@ -251,7 +251,7 @@ impl MachineDetail {
     }
   }
 
-  fn render_host_info_tab(host: &crate::docker::DockerHostInfo, cx: &App) -> gpui_kit::Div {
+  fn render_host_info_tab(host: &dockside_core::docker::DockerHostInfo, cx: &App) -> gpui_kit::Div {
     let _colors = &cx.theme().colors;
 
     let basic_info = vec![
@@ -517,7 +517,11 @@ impl MachineDetail {
     container
   }
 
-  fn render_provision_section(machine_name: &str, config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
+  fn render_provision_section(
+    machine_name: &str,
+    config: &dockside_core::colima::ColimaConfig,
+    cx: &App,
+  ) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -544,7 +548,7 @@ impl MachineDetail {
       .child(div().bg(colors.background).rounded(px(8.)).overflow_hidden().children(
         config.provision.iter().enumerate().map(|(i, script)| {
           let mode_text = script.mode.to_string();
-          let is_root = script.mode == crate::colima::ProvisionMode::System;
+          let is_root = script.mode == dockside_core::colima::ProvisionMode::System;
           let script_content = script.script.clone();
           let name = machine_name.to_string();
 
@@ -598,7 +602,7 @@ impl MachineDetail {
       ))
   }
 
-  fn render_mounts_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
+  fn render_mounts_section(config: &dockside_core::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -663,7 +667,7 @@ impl MachineDetail {
       ))
   }
 
-  fn render_environment_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
+  fn render_environment_section(config: &dockside_core::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let env_rows: Vec<(&str, String)> = config.env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
@@ -1330,7 +1334,7 @@ impl MachineDetail {
     let on_tab_change = self.on_tab_change.clone();
 
     // Tabs come from the machine's capability set
-    let tabs: &[MachineDetailTab] = machine.available_tabs();
+    let tabs: &[MachineDetailTab] = MachineDetailTab::available_for(machine);
 
     // Toolbar with just tabs - no action buttons
     let toolbar =

@@ -2,7 +2,7 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{complete_task, fail_task, finish_operation, start_task, with_cluster};
 use crate::state::{StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -25,8 +25,7 @@ pub fn refresh_services(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.list_services(namespace.as_deref()).await
   });
 
@@ -64,37 +63,19 @@ pub fn delete_service(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting service '{name}'..."));
   let name_clone = name.clone();
   let _state = docker_state(cx);
-  let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.delete_service(&name, &namespace).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Service '{name_clone}' deleted"),
-          });
-        });
-        refresh_services(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete service '{name_clone}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Service '{name_clone}' deleted"),
+    format!("Failed to delete service '{name_clone}'"),
+    |(), cx| refresh_services(cx),
+  );
 }
 
 /// Get service YAML
@@ -103,8 +84,7 @@ pub fn get_service_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.get_service_yaml(&name, &namespace).await
   });
 
@@ -131,46 +111,26 @@ pub fn get_service_yaml(name: String, namespace: String, cx: &mut App) {
 /// Create a new Kubernetes service
 pub fn apply_service_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying service '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_service_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Service '{label}' applied"),
-          });
-        });
-        refresh_services(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply service '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Service '{label}' applied"),
+    format!("Failed to apply service '{label}'"),
+    |(), cx| refresh_services(cx),
+  );
 }
 
-pub fn create_service(options: crate::kubernetes::CreateServiceOptions, cx: &mut App) {
+pub fn create_service(options: dockside_core::kubernetes::CreateServiceOptions, cx: &mut App) {
   let task_id = start_task(cx, format!("Creating service '{}'...", options.name));
   let name = options.name.clone();
   let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.create_service(options).await
-  });
+  let tokio_task = with_cluster(cx, move |client| async move { client.create_service(options).await });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));

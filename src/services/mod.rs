@@ -12,6 +12,7 @@
 //! - `init` - Initial data loading
 //! - `watchers` - Real-time resource watchers for Docker and Kubernetes
 
+mod cluster_session;
 mod colima;
 mod core;
 pub mod dns;
@@ -23,13 +24,14 @@ mod host;
 mod init;
 mod kubernetes;
 mod navigation;
+mod operation;
 pub mod proxy;
 mod prune;
 mod task_manager;
 pub mod tls;
 mod watchers;
 
-// Re-export everything for backward compatibility
+pub use cluster_session::*;
 pub use colima::*;
 pub use core::*;
 pub use docker::*;
@@ -39,9 +41,10 @@ pub use host::*;
 pub use init::*;
 pub use kubernetes::*;
 pub use navigation::*;
+pub use operation::finish_operation;
 pub use prune::*;
 pub use task_manager::*;
-pub use watchers::stop_watchers;
+pub use watchers::{stop_watchers, watch_cluster};
 
 use gpui_kit::App;
 
@@ -69,8 +72,7 @@ pub fn init_services(cx: &mut App) {
 /// The watchers monitor Docker events and Kubernetes resource changes,
 /// automatically refreshing the UI when resources are added, modified, or deleted.
 pub fn start_watchers(cx: &mut App) {
-  let docker_client = docker_client();
-  watchers::start_watchers(docker_client, cx);
+  watchers::start_watchers(cx);
   apply_dns_settings(cx);
 }
 

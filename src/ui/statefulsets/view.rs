@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::StatefulSetDetail;
 use super::list::{StatefulSetList, StatefulSetListEvent};
-use crate::kubernetes::StatefulSetInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::StatefulSetInfo;
 
 pub struct StatefulSetsView {
   docker_state: Entity<DockerState>,

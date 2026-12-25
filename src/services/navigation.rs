@@ -2,11 +2,11 @@
 
 use gpui_kit::App;
 
-use crate::colima::MachineId;
 use crate::state::{
   ContainerDetailTab, CurrentView, DeploymentDetailTab, MachineDetailTab, PodDetailTab, Selection, ServiceDetailTab,
   StateChanged, docker_state, settings_state,
 };
+use dockside_core::colima::MachineId;
 
 /// Set the current view
 pub fn set_view(view: CurrentView, cx: &mut App) {

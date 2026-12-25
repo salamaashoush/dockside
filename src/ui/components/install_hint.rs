@@ -15,7 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, ParentElement, Styled, px};
 
 use crate::assets::AppIcon;
-use crate::docker::InstallHint;
+use dockside_core::docker::InstallHint;
 
 fn render_command_row(id: usize, command: &str, cx: &App) -> gpui_kit::Div {
   let colors = &cx.theme().colors;

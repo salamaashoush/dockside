@@ -1,23 +1,16 @@
 mod app;
 mod assets;
-mod colima;
-mod docker;
 mod keybindings;
-mod kubernetes;
 mod menus;
-mod platform;
 mod services;
 mod state;
 mod terminal;
-mod time;
 // Tray icon is implemented for macOS only. gpui 0.2 has no Linux
 // `Window::hide()` and shuts the run loop down on the last window
 // close, so a tray-resident app is not viable without a fork.
 #[cfg(not(target_os = "linux"))]
 mod tray;
 mod ui;
-mod utils;
-mod yaml;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -32,7 +25,7 @@ use gpui_kit::{
 use smol::Timer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
-use platform::Platform;
+use dockside_core::platform::Platform;
 use state::AppSettings;
 #[cfg(not(target_os = "linux"))]
 use state::CurrentView;

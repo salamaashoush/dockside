@@ -1,15 +1,15 @@
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
-use crate::colima::{ColimaVm, Machine, MachineId};
-use crate::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
-use crate::kubernetes::{
+use dockside_core::colima::{ColimaVm, Machine, MachineId};
+use dockside_core::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
+use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
   NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 use super::app_state::CurrentView;
 
-use crate::docker::VolumeFileEntry;
+use dockside_core::docker::VolumeFileEntry;
 
 /// Tab indices for machine detail view
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -43,6 +43,14 @@ impl MachineDetailTab {
     MachineDetailTab::Stats,
     MachineDetailTab::Processes,
   ];
+
+  /// The host has no VM to open a shell in or browse.
+  pub fn available_for(machine: &Machine) -> &'static [Self] {
+    match machine {
+      Machine::Host(_) => &Self::HOST_TABS,
+      Machine::Colima(_) => &Self::ALL,
+    }
+  }
 
   pub fn label(self) -> &'static str {
     match self {
@@ -325,9 +333,9 @@ pub struct ImageInspectData {
   pub config_entrypoint: Option<Vec<String>>,
   pub config_exposed_ports: Vec<String>,
   pub used_by: Vec<String>,
-  pub history: Vec<crate::docker::ImageHistoryEntry>,
+  pub history: Vec<dockside_core::docker::ImageHistoryEntry>,
   /// Latest Trivy scan result. `None` until the user triggers a scan.
-  pub scan: Option<crate::docker::ScanSummary>,
+  pub scan: Option<dockside_core::docker::ScanSummary>,
   /// Set while a scan is running so the UI can show a spinner.
   pub scan_loading: bool,
   /// Last scan error, if any.
@@ -368,7 +376,7 @@ pub enum StateChanged {
   },
   ImageScanCompleted {
     image_id: String,
-    summary: crate::docker::ScanSummary,
+    summary: dockside_core::docker::ScanSummary,
   },
   ImageScanFailed {
     image_id: String,
@@ -596,7 +604,7 @@ pub struct DockerState {
   /// Engine info of the daemon the client is connected to; `None` while
   /// disconnected. On macOS the daemon lives in a VM, so this is the only
   /// place its version and OS are recorded.
-  pub docker_info: Option<crate::docker::DockerHostInfo>,
+  pub docker_info: Option<dockside_core::docker::DockerHostInfo>,
 
   // Docker Data
   pub containers: Vec<ContainerInfo>,
@@ -783,7 +791,7 @@ impl DockerState {
   }
 
   /// Get the host machine if present
-  pub fn host(&self) -> Option<&crate::docker::DockerHostInfo> {
+  pub fn host(&self) -> Option<&dockside_core::docker::DockerHostInfo> {
     self.machines.iter().find_map(|m| m.as_host())
   }
 

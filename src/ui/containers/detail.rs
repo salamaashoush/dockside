@@ -33,9 +33,9 @@ fn format_bytes(bytes: u64) -> String {
 }
 
 use crate::assets::AppIcon;
-use crate::docker::{ContainerFileEntry, ContainerInfo};
 use crate::terminal::TerminalView;
 use crate::ui::components::{FileExplorer, FileExplorerConfig, FileExplorerState, ProcessView};
+use dockside_core::docker::{ContainerFileEntry, ContainerInfo};
 
 type TabChangeCallback = Rc<dyn Fn(&ContainerDetailTab, &mut Window, &mut App) + 'static>;
 type RefreshCallback = Rc<dyn Fn(&(), &mut Window, &mut App) + 'static>;
@@ -71,10 +71,10 @@ pub struct ContainerTabState {
   /// Error when loading file content failed
   pub file_content_error: Option<String>,
   /// Structured extras from container inspect (health, `restart_count`, etc).
-  pub container_extras: Option<crate::docker::ContainerExtras>,
+  pub container_extras: Option<dockside_core::docker::ContainerExtras>,
   /// Latest container stats sample (None if not yet loaded / unavailable).
-  pub stats_latest: Option<crate::docker::ContainerStats>,
-  pub stats_rate: Option<crate::docker::StatsRate>,
+  pub stats_latest: Option<dockside_core::docker::ContainerStats>,
+  pub stats_rate: Option<dockside_core::docker::StatsRate>,
   /// Rolling history (last 60 samples) for sparkline charts.
   pub stats_cpu: Vec<f64>,
   pub stats_mem_pct: Vec<f64>,
@@ -430,7 +430,10 @@ impl ContainerDetail {
       .when(container.created.is_some(), |el| {
         el.child(info_row(
           "Created",
-          container.created.map(crate::time::format_local).unwrap_or_default(),
+          container
+            .created
+            .map(dockside_core::time::format_local)
+            .unwrap_or_default(),
         ))
       });
 
@@ -689,7 +692,7 @@ impl ContainerDetail {
         "B/s",
         rate.map_or_else(
           || "—".to_string(),
-          |r| crate::docker::format_rate(r.network_bytes_per_sec),
+          |r| dockside_core::docker::format_rate(r.network_bytes_per_sec),
         ),
         format!("{} received · {} sent", format_bytes(net_rx), format_bytes(net_tx)),
         &state.stats_net,
@@ -699,7 +702,10 @@ impl ContainerDetail {
         "Disk I/O",
         "stats-disk",
         "B/s",
-        rate.map_or_else(|| "—".to_string(), |r| crate::docker::format_rate(r.disk_bytes_per_sec)),
+        rate.map_or_else(
+          || "—".to_string(),
+          |r| dockside_core::docker::format_rate(r.disk_bytes_per_sec),
+        ),
         format!("{} read · {} written", format_bytes(blk_r), format_bytes(blk_w)),
         &state.stats_disk,
         disk_color,

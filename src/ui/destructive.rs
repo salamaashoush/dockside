@@ -7,70 +7,53 @@
 use gpui_kit::component::{WindowExt, button::ButtonVariant};
 use gpui_kit::{App, Window};
 
-use crate::colima::MachineId;
 use crate::services;
 use crate::state::{Selection, settings_state};
+use dockside_core::colima::MachineId;
+pub use dockside_core::kubernetes::K8sKind;
 
-/// Namespaced Kubernetes objects that share one delete flow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum K8sKind {
-  Pod,
-  Deployment,
-  StatefulSet,
-  DaemonSet,
-  Job,
-  CronJob,
-  Service,
-  Ingress,
-  Pvc,
-  Secret,
-  ConfigMap,
+fn noun(kind: K8sKind) -> &'static str {
+  match kind {
+    K8sKind::Pod => "pod",
+    K8sKind::Deployment => "deployment",
+    K8sKind::StatefulSet => "stateful set",
+    K8sKind::DaemonSet => "daemon set",
+    K8sKind::Job => "job",
+    K8sKind::CronJob => "cron job",
+    K8sKind::Service => "service",
+    K8sKind::Ingress => "ingress",
+    K8sKind::Pvc => "volume claim",
+    K8sKind::Secret => "secret",
+    K8sKind::ConfigMap => "config map",
+  }
 }
 
-impl K8sKind {
-  fn noun(self) -> &'static str {
-    match self {
-      Self::Pod => "pod",
-      Self::Deployment => "deployment",
-      Self::StatefulSet => "stateful set",
-      Self::DaemonSet => "daemon set",
-      Self::Job => "job",
-      Self::CronJob => "cron job",
-      Self::Service => "service",
-      Self::Ingress => "ingress",
-      Self::Pvc => "volume claim",
-      Self::Secret => "secret",
-      Self::ConfigMap => "config map",
-    }
+fn consequence(kind: K8sKind) -> &'static str {
+  match kind {
+    K8sKind::Pod => "Its controller, if it has one, will start a replacement.",
+    K8sKind::Deployment | K8sKind::StatefulSet | K8sKind::DaemonSet => "Its pods will be terminated.",
+    K8sKind::Job => "Its pods and their logs will be removed.",
+    K8sKind::CronJob => "No further runs will be scheduled.",
+    K8sKind::Service => "Clients using it will lose their connection.",
+    K8sKind::Ingress => "Its hosts will stop routing to the cluster.",
+    K8sKind::Pvc => "The data on its volume may be deleted with it.",
+    K8sKind::Secret | K8sKind::ConfigMap => "Pods that reference it may fail to start.",
   }
+}
 
-  fn consequence(self) -> &'static str {
-    match self {
-      Self::Pod => "Its controller, if it has one, will start a replacement.",
-      Self::Deployment | Self::StatefulSet | Self::DaemonSet => "Its pods will be terminated.",
-      Self::Job => "Its pods and their logs will be removed.",
-      Self::CronJob => "No further runs will be scheduled.",
-      Self::Service => "Clients using it will lose their connection.",
-      Self::Ingress => "Its hosts will stop routing to the cluster.",
-      Self::Pvc => "The data on its volume may be deleted with it.",
-      Self::Secret | Self::ConfigMap => "Pods that reference it may fail to start.",
-    }
-  }
-
-  fn delete(self, name: String, namespace: String, cx: &mut App) {
-    match self {
-      Self::Pod => services::delete_pod(name, namespace, cx),
-      Self::Deployment => services::delete_deployment(name, namespace, cx),
-      Self::StatefulSet => services::delete_statefulset(name, namespace, cx),
-      Self::DaemonSet => services::delete_daemonset(name, namespace, cx),
-      Self::Job => services::delete_job(name, namespace, cx),
-      Self::CronJob => services::delete_cronjob(name, namespace, cx),
-      Self::Service => services::delete_service(name, namespace, cx),
-      Self::Ingress => services::delete_ingress(name, namespace, cx),
-      Self::Pvc => services::delete_pvc(name, namespace, cx),
-      Self::Secret => services::delete_secret(name, namespace, cx),
-      Self::ConfigMap => services::delete_configmap(name, namespace, cx),
-    }
+fn delete_object(kind: K8sKind, name: String, namespace: String, cx: &mut App) {
+  match kind {
+    K8sKind::Pod => services::delete_pod(name, namespace, cx),
+    K8sKind::Deployment => services::delete_deployment(name, namespace, cx),
+    K8sKind::StatefulSet => services::delete_statefulset(name, namespace, cx),
+    K8sKind::DaemonSet => services::delete_daemonset(name, namespace, cx),
+    K8sKind::Job => services::delete_job(name, namespace, cx),
+    K8sKind::CronJob => services::delete_cronjob(name, namespace, cx),
+    K8sKind::Service => services::delete_service(name, namespace, cx),
+    K8sKind::Ingress => services::delete_ingress(name, namespace, cx),
+    K8sKind::Pvc => services::delete_pvc(name, namespace, cx),
+    K8sKind::Secret => services::delete_secret(name, namespace, cx),
+    K8sKind::ConfigMap => services::delete_configmap(name, namespace, cx),
   }
 }
 
@@ -225,8 +208,8 @@ impl Destructive {
         "Delete",
       ),
       Self::DeleteK8s { kind, name, namespace } => (
-        format!("Delete {} “{name}”?", kind.noun()),
-        format!("In namespace {namespace}. {}", kind.consequence()),
+        format!("Delete {} “{name}”?", noun(*kind)),
+        format!("In namespace {namespace}. {}", consequence(*kind)),
         "Delete",
       ),
       Self::ForceDeletePod { name, namespace } => (
@@ -282,7 +265,7 @@ impl Destructive {
         config_files,
       } => services::compose_down(project, working_dir, config_files, cx),
       Self::DeleteMachine { name } => services::delete_machine(name, cx),
-      Self::DeleteK8s { kind, name, namespace } => kind.delete(name, namespace, cx),
+      Self::DeleteK8s { kind, name, namespace } => delete_object(kind, name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),
       Self::DeleteNamespace { name } => services::delete_namespace(name, cx),
       Self::DrainNode { name } => services::drain_node(name, cx),

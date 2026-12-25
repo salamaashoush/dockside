@@ -4,10 +4,10 @@ use smol::Timer;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::kubernetes::{PodInfo, PodPhase};
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::{LogStream, TerminalSessionType, TerminalView};
+use dockside_core::kubernetes::{PodInfo, PodPhase};
 
 use super::detail::{PodDetail, PodDetailTab, PodTabState};
 use super::list::{PodList, PodListEvent};
@@ -287,12 +287,14 @@ impl PodsView {
     let container = self.pod_tab_state.selected_container.clone();
     let max_lines: i64 = i64::try_from(settings_state(cx).read(cx).settings.max_log_lines).unwrap_or(i64::MAX);
     let target = self.logs_stream.clone();
+    let session = services::current_session(cx);
+    let pool = services::cluster_pool(cx);
     let tokio_handle = services::Tokio::runtime_handle();
 
     let task = cx.spawn(async move |this, cx| {
       let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
       let stream_handle = tokio_handle.spawn(async move {
-        let kube = match crate::kubernetes::KubeClient::new().await {
+        let kube = match pool.client(&session).await {
           Ok(c) => c,
           Err(e) => {
             let _ = tx.send(format!("k8s client not connected: {e}\r\n").into_bytes()).await;

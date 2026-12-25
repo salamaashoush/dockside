@@ -1,14 +1,16 @@
 //! Core dispatcher types and Docker client management
 
-use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
+use anyhow::Context as _;
+use gpui_kit::{App, AppContext, Entity, EventEmitter, Global, Task};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use tokio::task::JoinError;
 
-use crate::colima::MachineId;
-use crate::docker::DockerClient;
-use crate::platform::DockerRuntime;
 use crate::services::Tokio;
 use crate::state::{StateChanged, docker_state};
+use dockside_core::colima::MachineId;
+use dockside_core::docker::DockerClient;
+use dockside_core::platform::DockerRuntime;
 
 /// Shared Docker client - initialized once in `load_initial_data`
 static DOCKER_CLIENT: std::sync::OnceLock<Arc<RwLock<Option<DockerClient>>>> = std::sync::OnceLock::new();
@@ -16,6 +18,21 @@ static DOCKER_CLIENT: std::sync::OnceLock<Arc<RwLock<Option<DockerClient>>>> = s
 /// Get the shared Docker client handle
 pub fn docker_client() -> Arc<RwLock<Option<DockerClient>>> {
   DOCKER_CLIENT.get_or_init(|| Arc::new(RwLock::new(None))).clone()
+}
+
+/// Run `work` against the connected Docker engine. The connection is fixed
+/// here, so switching engine neither redirects the work nor waits for it.
+pub fn with_docker<F, Fut, R>(cx: &mut App, work: F) -> Task<Result<anyhow::Result<R>, JoinError>>
+where
+  F: FnOnce(DockerClient) -> Fut + Send + 'static,
+  Fut: Future<Output = anyhow::Result<R>> + Send,
+  R: Send + 'static,
+{
+  let client = docker_client();
+  Tokio::spawn(cx, async move {
+    let docker = client.read().await.clone();
+    work(docker.context("Docker isn't connected")?).await
+  })
 }
 
 /// Event emitted when a task completes (for UI to show notifications)
@@ -109,6 +126,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
             message: "Runtime switched successfully".to_string(),
           });
         });
+        super::watchers::watch_docker(cx);
       });
     } else {
       cx.update(|cx| {

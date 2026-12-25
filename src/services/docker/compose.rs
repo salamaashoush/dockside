@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::services::{complete_task, fail_task, start_task};
 use crate::terminal::LogStream;
-use crate::utils::docker_cmd;
+use dockside_core::process::docker_cmd;
 
 use super::super::core::{DispatcherEvent, dispatcher};
 use super::containers::refresh_containers;

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::colima::{ColimaConfig, VmFileEntry, VmOsInfo};
+use dockside_core::colima::{ColimaConfig, VmFileEntry, VmOsInfo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CurrentView {

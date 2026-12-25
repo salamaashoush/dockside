@@ -4,7 +4,7 @@ use rust_embed::RustEmbed;
 use tray_icon::TrayIcon;
 use tray_icon::TrayIconBuilder;
 
-use crate::platform::Platform;
+use dockside_core::platform::Platform;
 
 /// Menu item IDs for handling events
 pub mod menu_ids {

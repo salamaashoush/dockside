@@ -15,11 +15,11 @@ use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px
 
 use super::dialog::{ClusterFormDialog, ImportDialog, RenameDialog};
 use crate::assets::AppIcon;
-use crate::kubernetes::KubeContextInfo;
 use crate::services;
 use crate::state::{DockerState, StateChanged, docker_state};
 use crate::ui::components::{k8s_header_title, render_k8s_header};
 use crate::ui::destructive::Destructive;
+use dockside_core::kubernetes::KubeContextInfo;
 
 pub struct ClustersView {
   docker_state: Entity<DockerState>,

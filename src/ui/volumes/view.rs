@@ -1,10 +1,10 @@
 use gpui_kit::component::{input::EditorState, theme::ActiveTheme};
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
-use crate::docker::VolumeInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state};
 use crate::ui::components::detect_language_from_path;
+use dockside_core::docker::VolumeInfo;
 
 use super::detail::{VolumeDetail, VolumeTabState};
 use super::list::{VolumeList, VolumeListEvent};

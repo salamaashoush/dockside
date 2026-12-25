@@ -2,10 +2,8 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{finish_operation, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
-
-use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_secrets(cx: &mut App) {
   let state = docker_state(cx);
@@ -20,8 +18,7 @@ pub fn refresh_secrets(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.list_secrets(namespace.as_deref()).await
   });
 
@@ -54,8 +51,7 @@ pub fn get_secret_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.get_secret_yaml(&name, &namespace).await
   });
 
@@ -80,103 +76,52 @@ pub fn get_secret_yaml(name: String, namespace: String, cx: &mut App) {
 
 pub fn apply_secret_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying secret '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_secret_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Secret '{label}' applied"),
-          });
-        });
-        refresh_secrets(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply secret '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Secret '{label}' applied"),
+    format!("Failed to apply secret '{label}'"),
+    |(), cx| refresh_secrets(cx),
+  );
 }
 
 pub fn create_secret(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {
   let task_id = start_task(cx, format!("Creating secret '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.create_secret(&name, &namespace, &entries).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Secret '{label}' created"),
-          });
-        });
-        refresh_secrets(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to create secret '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Secret '{label}' created"),
+    format!("Failed to create secret '{label}'"),
+    |(), cx| refresh_secrets(cx),
+  );
 }
 
 pub fn delete_secret(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting secret '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.delete_secret(&name, &namespace).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Secret '{label}' deleted"),
-          });
-        });
-        refresh_secrets(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete secret '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Secret '{label}' deleted"),
+    format!("Failed to delete secret '{label}'"),
+    |(), cx| refresh_secrets(cx),
+  );
 }
 
 pub fn load_secret_entries(name: String, namespace: String, cx: &mut App) {
@@ -184,8 +129,7 @@ pub fn load_secret_entries(name: String, namespace: String, cx: &mut App) {
   let label = name.clone();
   let ns = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.read_secret_entries(&name, &namespace).await
   });
 

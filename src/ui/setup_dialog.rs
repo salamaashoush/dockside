@@ -10,10 +10,10 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 use std::path::Path;
 
-use crate::platform::Platform;
+use dockside_core::platform::Platform;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::utils::colima_cmd;
-use crate::utils::{find_binary, kubectl_cmd};
+use dockside_core::process::colima_cmd;
+use dockside_core::process::{find_binary, kubectl_cmd};
 
 /// K8s diagnostic result
 #[derive(Debug, Clone, Default)]
@@ -124,7 +124,7 @@ pub fn is_colima_installed() -> bool {
 /// Check if Docker CLI is installed
 pub fn is_docker_installed() -> bool {
   if find_binary("docker").is_some() {
-    crate::utils::docker_cmd()
+    dockside_core::process::docker_cmd()
       .arg("--version")
       .output()
       .is_ok_and(|o| o.status.success())
@@ -139,7 +139,7 @@ pub fn is_docker_running() -> bool {
 
   if platform.uses_unix_socket() {
     // Native or rootless Docker socket
-    if let Some(socket) = crate::platform::get_default_docker_socket()
+    if let Some(socket) = dockside_core::platform::get_default_docker_socket()
       && Path::new(&socket).exists()
     {
       return true;
@@ -155,7 +155,7 @@ pub fn is_docker_running() -> bool {
   }
 
   // TCP-only platforms (Windows) and Unix-socket fallback both probe via `docker info`
-  crate::utils::docker_cmd()
+  dockside_core::process::docker_cmd()
     .arg("info")
     .output()
     .is_ok_and(|o| o.status.success())
@@ -610,7 +610,7 @@ impl SetupDialog {
               .ghost()
               .small()
               .on_click(|_ev, _window, cx| {
-                let mut config = crate::colima::ColimaConfig::default();
+                let mut config = dockside_core::colima::ColimaConfig::default();
                 config.kubernetes.enabled = true;
                 crate::services::create_machine("default".to_string(), config, cx);
               }),

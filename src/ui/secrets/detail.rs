@@ -14,9 +14,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{EventInfo, SecretInfo};
 use crate::services;
 use crate::state::{DockerState, SecretDetailTab, StateChanged, docker_state};
+use dockside_core::kubernetes::{EventInfo, SecretInfo};
 
 pub struct SecretDetail {
   docker_state: Entity<DockerState>,

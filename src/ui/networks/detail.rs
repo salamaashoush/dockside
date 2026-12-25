@@ -12,7 +12,7 @@ use gpui_kit::{App, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
-use crate::docker::NetworkInfo;
+use dockside_core::docker::NetworkInfo;
 
 type TabChangeCallback = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
@@ -87,7 +87,7 @@ impl NetworkDetail {
     ];
 
     if let Some(created) = network.created {
-      basic_info.push(("Created", crate::time::format_local(created)));
+      basic_info.push(("Created", dockside_core::time::format_local(created)));
     }
 
     if network.internal {

@@ -738,7 +738,7 @@ fn format_size(bytes: i64) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::colima::MachineId;
+  use dockside_core::colima::MachineId;
 
   #[test]
   fn test_format_size_bytes() {

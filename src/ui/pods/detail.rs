@@ -10,8 +10,8 @@ use gpui_kit::{App, Entity, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{PodInfo, PodPhase};
 use crate::terminal::TerminalView;
+use dockside_core::kubernetes::{PodInfo, PodPhase};
 
 // Re-export from state module for backwards compatibility
 pub use crate::state::PodDetailTab;

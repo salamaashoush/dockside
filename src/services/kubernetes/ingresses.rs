@@ -2,10 +2,8 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{finish_operation, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
-
-use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_ingresses(cx: &mut App) {
   let state = docker_state(cx);
@@ -17,8 +15,7 @@ pub fn refresh_ingresses(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.list_ingresses(namespace.as_deref()).await
   });
 
@@ -47,8 +44,7 @@ pub fn get_ingress_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.get_ingress_yaml(&name, &namespace).await
   });
 
@@ -74,66 +70,32 @@ pub fn get_ingress_yaml(name: String, namespace: String, cx: &mut App) {
 
 pub fn apply_ingress_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying ingress '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_ingress_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Ingress '{label}' applied"),
-          });
-        });
-        refresh_ingresses(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply ingress '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Ingress '{label}' applied"),
+    format!("Failed to apply ingress '{label}'"),
+    |(), cx| refresh_ingresses(cx),
+  );
 }
 
 pub fn delete_ingress(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting ingress '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.delete_ingress(&name, &namespace).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Ingress '{label}' deleted"),
-          });
-        });
-        refresh_ingresses(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete ingress '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Ingress '{label}' deleted"),
+    format!("Failed to delete ingress '{label}'"),
+    |(), cx| refresh_ingresses(cx),
+  );
 }

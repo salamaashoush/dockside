@@ -15,7 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::docker::LintReport;
+use dockside_core::docker::LintReport;
 
 pub struct LintReportDialog {
   focus_handle: FocusHandle,

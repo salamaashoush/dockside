@@ -11,12 +11,12 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::docker::ContainerState;
 use crate::services;
 use crate::state::{
   CurrentView, DockerState, FavoriteRef, SettingsChanged, SettingsState, StateChanged, docker_state, settings_state,
 };
 use crate::ui::components::{PageHeader, toolbar_button};
+use dockside_core::docker::ContainerState;
 
 pub struct DashboardView {
   docker_state: Entity<DockerState>,

@@ -10,8 +10,8 @@ use gpui_kit::{App, Entity, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
-use crate::docker::{VolumeFileEntry, VolumeInfo};
 use crate::ui::components::{FileExplorer, FileExplorerConfig, FileExplorerState};
+use dockside_core::docker::{VolumeFileEntry, VolumeInfo};
 
 type TabChangeCallback = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 type FileNavigateCallback = Rc<dyn Fn(&str, &mut Window, &mut App) + 'static>;
@@ -169,7 +169,7 @@ impl VolumeDetail {
     let mut basic_info = vec![("Name", volume.name.clone()), ("Size", volume.display_size())];
 
     if let Some(created) = volume.created {
-      basic_info.insert(1, ("Created", crate::time::format_local(created)));
+      basic_info.insert(1, ("Created", dockside_core::time::format_local(created)));
     }
 
     v_flex()

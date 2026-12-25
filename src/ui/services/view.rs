@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::ServiceDetail;
 use super::list::{ServiceList, ServiceListEvent};
-use crate::kubernetes::ServiceInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::ServiceInfo;
 
 /// Main services view with list and detail panels
 pub struct ServicesView {

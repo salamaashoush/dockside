@@ -1,8 +1,9 @@
 //! Image operations
 
+use crate::services::finish_operation;
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{Tokio, complete_task, fail_task, start_task, with_docker};
 use crate::state::{ImageInspectData, StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher, docker_client};
@@ -34,44 +35,17 @@ pub fn refresh_images(cx: &mut App) {
 
 pub fn delete_image(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Deleting image...".to_string());
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.remove_image(&id, true).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.remove_image(&id, true).await });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Image deleted".to_string(),
-          });
-        });
-        refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Image deleted",
+    "Failed to delete image",
+    |(), cx| refresh_images(cx),
+  );
 }
 
 /// Build an image and stream the daemon output into a fresh `LogStream`,
@@ -92,16 +66,11 @@ pub fn build_image(
   cx: &mut App,
 ) {
   let task_id = start_task(cx, format!("Building {tag}..."));
+  let failure = format!("Failed to build {tag}");
   let tag_for_msg = tag.clone();
-  let disp = dispatcher(cx);
-  let client = docker_client();
   let log_for_task = log_stream.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     let path = std::path::PathBuf::from(&context_dir);
     let target_ref = target.as_deref();
     let platform_ref = platform.as_deref();
@@ -152,33 +121,14 @@ pub fn build_image(
       .await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Image {tag_for_msg} built"),
-          });
-        });
-        refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Image {tag_for_msg} built"),
+    failure,
+    |(), cx| refresh_images(cx),
+  );
 }
 
 /// Scan every local image with Trivy sequentially, marking each
@@ -219,7 +169,7 @@ pub fn scan_all_images(cx: &mut App) {
 
       let result = cx
         .background_executor()
-        .spawn(async move { crate::docker::scan_image(&image_ref) })
+        .spawn(async move { dockside_core::docker::scan_image(&image_ref) })
         .await;
 
       cx.update(|cx| {
@@ -276,7 +226,7 @@ pub fn scan_image(image_id: String, image_ref: String, cx: &mut App) {
       .spawn(async move {
         // Trivy is a blocking subprocess; run on the executor's
         // background pool so we don't block any async runtime.
-        crate::docker::scan_image(&image_ref)
+        dockside_core::docker::scan_image(&image_ref)
       })
       .await;
 
@@ -300,61 +250,28 @@ pub fn scan_image(image_id: String, image_ref: String, cx: &mut App) {
 
 pub fn tag_image(source: String, repo: String, tag: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Tagging {source} as {repo}:{tag}..."));
-  let disp = dispatcher(cx);
-  let client = docker_client();
+  let failure = format!("Failed to tag {source} as {repo}:{tag}");
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-    docker.tag_image(&source, &repo, &tag).await
+  let tokio_task = with_docker(
+    cx,
+    move |docker| async move { docker.tag_image(&source, &repo, &tag).await },
+  );
+
+  finish_operation(cx, task_id, tokio_task, "Image tagged", failure, |(), cx| {
+    refresh_images(cx);
   });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Image tagged".to_string(),
-          });
-        });
-        refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
 }
 
 pub fn push_image(image: String, tag: String, username: Option<String>, password: Option<String>, cx: &mut App) {
   let task_id = start_task(cx, format!("Pushing {image}:{tag}..."));
-  let disp = dispatcher(cx);
-  let client = docker_client();
+  let failure = format!("Failed to push {image}:{tag}");
 
   let auth = match (username, password) {
     (Some(u), Some(p)) => Some((u, p)),
     _ => None,
   };
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker
       .push_image_with_progress(&image, &tag, auth, |line| {
         tracing::debug!(target: "docker.push", "{line}");
@@ -362,32 +279,7 @@ pub fn push_image(image: String, tag: String, username: Option<String>, password
       .await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Image pushed".to_string(),
-          });
-        });
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(cx, task_id, tokio_task, "Image pushed", failure, |(), _| {});
 }
 
 /// Stream `docker save` to a path the user picked. Emits progress
@@ -396,14 +288,9 @@ pub fn push_image(image: String, tag: String, username: Option<String>, password
 pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
   let task_id = start_task(cx, format!("Saving {image_ref} to {}...", dest.display()));
   let disp = dispatcher(cx);
-  let client = docker_client();
   let dest_for_msg = dest.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker
       .save_image(&image_ref, &dest, |bytes| {
         tracing::debug!(target: "docker.save", image = %image_ref, bytes);
@@ -443,14 +330,8 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
 /// list is refreshed on success.
 pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
   let task_id = start_task(cx, format!("Loading {}...", src.display()));
-  let disp = dispatcher(cx);
-  let client = docker_client();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker
       .load_image(&src, |line| {
         tracing::debug!(target: "docker.load", "{line}");
@@ -458,51 +339,29 @@ pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
       .await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Image loaded".to_string(),
-          });
-        });
-        refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    "Image loaded",
+    "Failed to load {}",
+    |(), cx| {
+      refresh_images(cx);
+    },
+  );
 }
 
 pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
   let task_id = start_task(cx, format!("Pulling image {image}..."));
-  let disp = dispatcher(cx);
-  let client = docker_client();
+  let success = format!("Pulled {image}");
+  let failure = format!("Failed to pull image {image}");
 
   // Channel for progress events emitted from the bollard stream task.
-  let (tx, mut rx) = tokio::sync::mpsc::channel::<crate::docker::PullProgressEvent>(64);
+  let (tx, mut rx) = tokio::sync::mpsc::channel::<dockside_core::docker::PullProgressEvent>(64);
 
-  let image_for_call = image.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
+  let tokio_task = with_docker(cx, move |docker| async move {
     docker
-      .pull_image_with_progress(&image_for_call, platform.as_deref(), |ev| {
+      .pull_image_with_progress(&image, platform.as_deref(), |ev| {
         let _ = tx.try_send(ev);
       })
       .await
@@ -537,46 +396,14 @@ pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
   })
   .detach();
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(())) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Image {image} pulled"),
-          });
-        });
-        refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(cx, task_id, tokio_task, success, failure, |(), cx| refresh_images(cx));
 }
 
 pub fn inspect_image(image_id: String, cx: &mut App) {
   let state = docker_state(cx);
-  let client = docker_client();
   let image_id_clone = image_id.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    let docker = guard
-      .as_ref()
-      .ok_or_else(|| anyhow::anyhow!("Docker client not connected"))?;
-
+  let tokio_task = with_docker(cx, move |docker| async move {
     // Get image inspect
     let _image = docker.image_inspect(&image_id).await?;
 

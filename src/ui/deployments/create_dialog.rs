@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
-use crate::kubernetes::{ContainerPortConfig, CreateDeploymentOptions};
+use dockside_core::kubernetes::{ContainerPortConfig, CreateDeploymentOptions};
 
 /// Type alias for tab change callback to reduce complexity
 type TabChangeCallback = Rc<dyn Fn(&usize, &mut Window, &mut App)>;

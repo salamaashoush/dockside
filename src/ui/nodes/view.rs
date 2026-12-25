@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::NodeDetail;
 use super::list::{NodeList, NodeListEvent};
-use crate::kubernetes::NodeInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::NodeInfo;
 
 /// Nodes view: list + detail split, hosted in the Cluster view's Nodes tab.
 pub struct NodesView {

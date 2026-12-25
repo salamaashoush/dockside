@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::CronJobDetail;
 use super::list::{CronJobList, CronJobListEvent};
-use crate::kubernetes::CronJobInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::CronJobInfo;
 
 pub struct CronJobsView {
   docker_state: Entity<DockerState>,

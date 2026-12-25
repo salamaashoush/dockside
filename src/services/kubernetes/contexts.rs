@@ -1,17 +1,16 @@
 //! Kubeconfig context discovery + switching.
 //!
-//! The active context is persisted to `settings.kube_context` so every
-//! subsequent `KubeClient::new()` (which loads settings from disk) binds
-//! to it. Switching wipes per-cluster state and bumps a generation guard
+//! The active context is persisted to `settings.kube_context`. Switching wipes per-cluster state and bumps a generation guard
 //! so a slow in-flight request from the previous context can't repaint.
 
 use std::path::PathBuf;
 
-use gpui_kit::App;
+use gpui_kit::{App, Task};
+use tokio::task::JoinError;
 
-use crate::kubernetes::{Kubeconfigs, NewCluster};
-use crate::services::Tokio;
+use crate::services::{Tokio, cluster_pool, custom_kubeconfig};
 use crate::state::{SettingsChanged, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::{ClusterSession, KubeClient, Kubeconfigs, NewCluster};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
@@ -25,6 +24,20 @@ fn toast_err(cx: &mut App, error: String) {
   dispatcher(cx).update(cx, |_, cx| {
     cx.emit(DispatcherEvent::TaskFailed { error });
   });
+}
+
+/// Run `edit` on the kubeconfig files, then reconnect with what they now say.
+fn edit_kubeconfig<R: Send + 'static>(
+  cx: &mut App,
+  edit: impl FnOnce(Kubeconfigs) -> anyhow::Result<R> + Send + 'static,
+) -> Task<Result<anyhow::Result<R>, JoinError>> {
+  let kubeconfig = custom_kubeconfig(cx);
+  let pool = cluster_pool(cx);
+  Tokio::spawn(cx, async move {
+    let result = edit(Kubeconfigs::discover(kubeconfig.as_deref()));
+    pool.clear().await;
+    result
+  })
 }
 
 /// Startup hook: restore the persisted active context and parse the
@@ -46,14 +59,27 @@ pub fn bootstrap_kube_contexts(cx: &mut App) {
 /// Reload the kubeconfig context list (sync parse, no API connection).
 pub fn refresh_kube_contexts(cx: &mut App) {
   let state = docker_state(cx);
-  let tokio_task = Tokio::spawn(cx, async move { crate::kubernetes::list_kube_contexts() });
+  let first_load = state.read(cx).active_kube_context.is_none();
+  let tokio_task = {
+    let kubeconfig = custom_kubeconfig(cx);
+    Tokio::spawn(cx, async move {
+      dockside_core::kubernetes::list_kube_contexts(kubeconfig.as_deref())
+    })
+  };
   cx.spawn(async move |cx| {
     let contexts = tokio_task.await.unwrap_or_default();
     cx.update(|cx| {
       state.update(cx, |s, cx| {
         s.set_kube_contexts(contexts);
+        // Stay on this cluster even if `kubectl config use-context` later
+        // changes the default underneath us.
+        let active = s.current_kube_context_name();
+        s.set_active_kube_context(active);
         cx.emit(StateChanged::KubeContextsUpdated);
       });
+      if first_load {
+        super::super::watch_cluster(cx);
+      }
     });
   })
   .detach();
@@ -68,7 +94,6 @@ pub fn set_kube_context(name: String, cx: &mut App) {
     return;
   }
 
-  // Persist so KubeClient::new() (loads settings from disk) picks it up.
   settings_state(cx).update(cx, |s, cx| {
     s.settings.kube_context.clone_from(&name);
     if let Err(e) = s.settings.save() {
@@ -99,17 +124,8 @@ pub fn set_kube_context(name: String, cx: &mut App) {
   // every resource under the new context.
   refresh_kube_contexts(cx);
   super::pods::refresh_namespaces(cx);
-  super::pods::refresh_pods(cx);
-  super::deployments::refresh_deployments(cx);
-  super::services::refresh_services(cx);
-  super::secrets::refresh_secrets(cx);
-  super::configmaps::refresh_configmaps(cx);
-  super::statefulsets::refresh_statefulsets(cx);
-  super::daemonsets::refresh_daemonsets(cx);
-  super::jobs::refresh_jobs(cx);
-  super::cronjobs::refresh_cronjobs(cx);
-  super::ingresses::refresh_ingresses(cx);
-  super::pvcs::refresh_pvcs(cx);
+  super::refresh_all_kinds(cx);
+  super::super::watch_cluster(cx);
   super::cluster::refresh_nodes(cx);
   super::cluster::refresh_events(cx);
   super::cluster::refresh_node_metrics(cx);
@@ -123,7 +139,7 @@ pub fn set_kube_context(name: String, cx: &mut App) {
 /// Add a manually-described cluster to the primary kubeconfig.
 pub fn add_cluster(spec: NewCluster, cx: &mut App) {
   let name = spec.context_name.clone();
-  let task = Tokio::spawn(cx, async move { Kubeconfigs::discover().add(&spec) });
+  let task = edit_kubeconfig(cx, move |kubeconfigs| kubeconfigs.add(&spec));
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
@@ -140,7 +156,7 @@ pub fn add_cluster(spec: NewCluster, cx: &mut App) {
 /// Merge an external kubeconfig file into the primary kubeconfig.
 pub fn import_kubeconfig_file(path: PathBuf, cx: &mut App) {
   let shown = path.display().to_string();
-  let task = Tokio::spawn(cx, async move { Kubeconfigs::discover().import_file(&path) });
+  let task = edit_kubeconfig(cx, move |kubeconfigs| kubeconfigs.import_file(&path));
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
@@ -159,7 +175,7 @@ pub fn import_kubeconfig_file(path: PathBuf, cx: &mut App) {
 pub fn remove_kube_context(name: String, cx: &mut App) {
   let was_active = docker_state(cx).read(cx).current_kube_context_name().as_deref() == Some(name.as_str());
   let label = name.clone();
-  let task = Tokio::spawn(cx, async move { Kubeconfigs::discover().remove_context(&name) });
+  let task = edit_kubeconfig(cx, move |kubeconfigs| kubeconfigs.remove_context(&name));
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
@@ -187,8 +203,8 @@ pub fn edit_kube_context(old_name: String, new_name: String, namespace: Option<S
   let old_for_call = old_name.clone();
   let new_for_call = new_name.clone();
   let ns_for_call = namespace;
-  let task = Tokio::spawn(cx, async move {
-    Kubeconfigs::discover().edit_context(&old_for_call, &new_for_call, ns_for_call.as_deref(), None, None)
+  let task = edit_kubeconfig(cx, move |kubeconfigs| {
+    kubeconfigs.edit_context(&old_for_call, &new_for_call, ns_for_call.as_deref(), None, None)
   });
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -216,7 +232,7 @@ pub fn edit_kube_context(old_name: String, new_name: String, namespace: Option<S
 /// context (full reload), so it behaves like `kubectl config use-context`.
 pub fn set_current_kube_context(name: String, cx: &mut App) {
   let for_write = name.clone();
-  let task = Tokio::spawn(cx, async move { Kubeconfigs::discover().set_current(&for_write) });
+  let task = edit_kubeconfig(cx, move |kubeconfigs| kubeconfigs.set_current(&for_write));
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
@@ -230,9 +246,12 @@ pub fn set_current_kube_context(name: String, cx: &mut App) {
 /// Probe a context: build a client for it and read the API server version.
 pub fn test_kube_connection(name: String, cx: &mut App) {
   let label = name.clone();
+  let session = ClusterSession {
+    kubeconfig: custom_kubeconfig(cx),
+    context: Some(name),
+  };
   let task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::for_context(Some(&name)).await?;
-    client.server_version().await
+    KubeClient::connect_to(&session).await?.server_version().await
   });
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));

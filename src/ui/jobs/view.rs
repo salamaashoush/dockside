@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::JobDetail;
 use super::list::{JobList, JobListEvent};
-use crate::kubernetes::JobInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::JobInfo;
 
 pub struct JobsView {
   docker_state: Entity<DockerState>,

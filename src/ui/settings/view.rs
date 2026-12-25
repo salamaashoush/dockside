@@ -13,12 +13,12 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::colima::ColimaClient;
 use crate::state::{
   ExternalEditor, SettingsChanged, SettingsState, StateChanged, TerminalCursorStyle, ThemeName, docker_state,
   settings_state,
 };
 use crate::ui::components::{PageHeader, form_field, form_section, setting_group, setting_row};
+use dockside_core::colima::ColimaClient;
 
 /// Collects settings rows into titled, bordered groups so every category
 /// reads like the others: label and help on the left, control on the right.
@@ -1369,7 +1369,7 @@ impl SettingsView {
       Switch::new("colima-enabled")
         .checked(enabled)
         .on_click(cx.listener(|this, checked: &bool, window, cx| {
-          if *checked && !crate::utils::is_colima_installed() {
+          if *checked && !dockside_core::process::is_colima_installed() {
             this.show_colima_install_dialog(window, cx);
             return;
           }
@@ -1546,7 +1546,7 @@ impl SettingsView {
 
   #[allow(clippy::unused_self)]
   fn show_colima_install_dialog(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    use crate::platform::Platform;
+    use dockside_core::platform::Platform;
     let platform = Platform::detect();
     let (install_cmd, install_description) = match platform {
       Platform::MacOS => (

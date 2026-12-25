@@ -1,8 +1,8 @@
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
-use crate::docker::NetworkInfo;
 use crate::state::{DockerState, Selection, StateChanged, docker_state};
+use dockside_core::docker::NetworkInfo;
 
 use super::detail::NetworkDetail;
 use super::list::{NetworkList, NetworkListEvent};

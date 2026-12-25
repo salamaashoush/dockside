@@ -2,10 +2,8 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{finish_operation, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
-
-use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_configmaps(cx: &mut App) {
   let state = docker_state(cx);
@@ -20,8 +18,7 @@ pub fn refresh_configmaps(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.list_configmaps(namespace.as_deref()).await
   });
 
@@ -54,8 +51,7 @@ pub fn get_configmap_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.get_configmap_yaml(&name, &namespace).await
   });
 
@@ -80,136 +76,68 @@ pub fn get_configmap_yaml(name: String, namespace: String, cx: &mut App) {
 
 pub fn apply_configmap_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying configmap '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_configmap_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("ConfigMap '{label}' applied"),
-          });
-        });
-        refresh_configmaps(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply configmap '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("ConfigMap '{label}' applied"),
+    format!("Failed to apply configmap '{label}'"),
+    |(), cx| refresh_configmaps(cx),
+  );
 }
 
 pub fn apply_configmap_data(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {
   let task_id = start_task(cx, format!("Updating configmap '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.patch_configmap_data(&name, &namespace, &entries).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("ConfigMap '{label}' updated"),
-          });
-        });
-        refresh_configmaps(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to update configmap '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("ConfigMap '{label}' updated"),
+    format!("Failed to update configmap '{label}'"),
+    |(), cx| refresh_configmaps(cx),
+  );
 }
 
 pub fn create_configmap(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {
   let task_id = start_task(cx, format!("Creating configmap '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.create_configmap(&name, &namespace, &entries).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("ConfigMap '{label}' created"),
-          });
-        });
-        refresh_configmaps(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to create configmap '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("ConfigMap '{label}' created"),
+    format!("Failed to create configmap '{label}'"),
+    |(), cx| refresh_configmaps(cx),
+  );
 }
 
 pub fn delete_configmap(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting configmap '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.delete_configmap(&name, &namespace).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("ConfigMap '{label}' deleted"),
-          });
-        });
-        refresh_configmaps(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete configmap '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("ConfigMap '{label}' deleted"),
+    format!("Failed to delete configmap '{label}'"),
+    |(), cx| refresh_configmaps(cx),
+  );
 }
 
 pub fn load_configmap_entries(name: String, namespace: String, cx: &mut App) {
@@ -217,8 +145,7 @@ pub fn load_configmap_entries(name: String, namespace: String, cx: &mut App) {
   let label = name.clone();
   let ns = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.read_configmap_entries(&name, &namespace).await
   });
 

@@ -12,9 +12,9 @@ use smol::Timer;
 use super::detail::DeploymentDetail;
 use super::list::{DeploymentList, DeploymentListEvent};
 use super::scale_dialog::ScaleDialog;
-use crate::kubernetes::DeploymentInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::DeploymentInfo;
 
 /// Main deployments view with list and detail panels
 pub struct DeploymentsView {

@@ -9,7 +9,6 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{PodInfo, PodPhase};
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
@@ -17,6 +16,7 @@ use crate::ui::components::{
   search_bar, status_badge, toolbar_button,
 };
 use crate::ui::destructive::{Destructive, K8sKind};
+use dockside_core::kubernetes::{PodInfo, PodPhase};
 
 fn pod_tone(phase: PodPhase) -> Tone {
   match phase {

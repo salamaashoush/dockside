@@ -8,9 +8,9 @@ use smol::Timer;
 
 use super::detail::SecretDetail;
 use super::list::{SecretList, SecretListEvent};
-use crate::kubernetes::SecretInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::SecretInfo;
 
 pub struct SecretsView {
   docker_state: Entity<DockerState>,

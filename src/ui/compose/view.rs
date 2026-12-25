@@ -11,7 +11,6 @@ use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelu
 use std::collections::{HashMap, HashSet};
 
 use crate::assets::AppIcon;
-use crate::docker::{ComposeProject, ComposeService, ContainerInfo, extract_compose_projects};
 use crate::services;
 use crate::state::{DockerState, StateChanged, docker_state};
 use crate::ui::components::{
@@ -19,6 +18,7 @@ use crate::ui::components::{
   toolbar_button,
 };
 use crate::ui::destructive::Destructive;
+use dockside_core::docker::{ComposeProject, ComposeService, ContainerInfo, extract_compose_projects};
 
 /// Docker Compose projects view
 pub struct ComposeView {

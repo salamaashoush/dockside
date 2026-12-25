@@ -19,7 +19,7 @@ use gpui_kit::{
   App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, Styled, Window, div, prelude::*, px,
 };
 
-use crate::docker::DockerHostInfo;
+use dockside_core::docker::DockerHostInfo;
 
 /// Tab indices for host dialog
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

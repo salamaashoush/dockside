@@ -17,7 +17,7 @@ use gpui_kit::{
   prelude::*, px,
 };
 
-use crate::colima::{
+use dockside_core::colima::{
   ColimaConfig, ColimaVm, KubernetesConfig, MountConfig, MountType, NetworkConfig, NetworkMode, PortForwarder,
   ProvisionMode, ProvisionScript, VmArch, VmRuntime, VmType,
 };
@@ -749,7 +749,7 @@ impl MachineDialog {
     let is_krunkit = vm_type == VmType::Krunkit;
     // Krunkit requires Apple Silicon macOS (libkrun-backed). Hide elsewhere.
     let krunkit_supported = cfg!(target_os = "macos") && cfg!(target_arch = "aarch64");
-    let krunkit_installed = krunkit_supported && crate::utils::find_binary("krunkit").is_some();
+    let krunkit_installed = krunkit_supported && dockside_core::process::find_binary("krunkit").is_some();
 
     v_flex()
       .w_full()

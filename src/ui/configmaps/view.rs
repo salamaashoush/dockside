@@ -8,9 +8,9 @@ use smol::Timer;
 
 use super::detail::ConfigMapDetail;
 use super::list::{ConfigMapList, ConfigMapListEvent};
-use crate::kubernetes::ConfigMapInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::ConfigMapInfo;
 
 pub struct ConfigMapsView {
   docker_state: Entity<DockerState>,

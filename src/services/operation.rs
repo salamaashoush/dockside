@@ -1,0 +1,47 @@
+//! One way to finish a user-requested action: close its task, tell the user
+//! how it went, and refresh what it changed.
+
+use gpui_kit::{App, Task};
+use tokio::task::JoinError;
+
+use super::core::{DispatcherEvent, dispatcher};
+use super::task_manager::{complete_task, fail_task};
+
+/// Report the outcome of `work`. `on_success` runs after the task is closed
+/// and the notification is sent. `failure` is what could not be done, such as
+/// `Failed to delete pod 'web'`; the cause is appended.
+pub fn finish_operation<T: 'static>(
+  cx: &mut App,
+  task_id: u64,
+  work: Task<Result<anyhow::Result<T>, JoinError>>,
+  success: impl Into<String>,
+  failure: impl Into<String>,
+  on_success: impl FnOnce(T, &mut App) + 'static,
+) {
+  let (success, failure) = (success.into(), failure.into());
+  cx.spawn(async move |cx| {
+    let result = work.await.unwrap_or_else(|e| Err(e.into()));
+    cx.update(|cx| match result {
+      Ok(value) => {
+        complete_task(cx, task_id);
+        notify(cx, DispatcherEvent::TaskCompleted { message: success });
+        on_success(value, cx);
+      }
+      Err(err) => {
+        // `{:#}` includes the underlying causes, which say what to fix.
+        fail_task(cx, task_id, format!("{err:#}"));
+        notify(
+          cx,
+          DispatcherEvent::TaskFailed {
+            error: format!("{failure}: {err:#}"),
+          },
+        );
+      }
+    });
+  })
+  .detach();
+}
+
+fn notify(cx: &mut App, event: DispatcherEvent) {
+  dispatcher(cx).update(cx, |_, cx| cx.emit(event));
+}

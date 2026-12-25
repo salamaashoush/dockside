@@ -2,7 +2,7 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{complete_task, fail_task, finish_operation, start_task, with_cluster};
 use crate::state::{StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -26,8 +26,7 @@ pub fn refresh_deployments(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.list_deployments(namespace.as_deref()).await
   });
 
@@ -65,37 +64,19 @@ pub fn delete_deployment(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting deployment '{name}'..."));
   let name_clone = name.clone();
   let _state = docker_state(cx);
-  let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.delete_deployment(&name, &namespace).await
   });
 
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Deployment '{name_clone}' deleted"),
-          });
-        });
-        refresh_deployments(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete deployment '{name_clone}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Deployment '{name_clone}' deleted"),
+    format!("Failed to delete deployment '{name_clone}'"),
+    |(), cx| refresh_deployments(cx),
+  );
 }
 
 /// Scale a deployment
@@ -104,8 +85,7 @@ pub fn scale_deployment(name: String, namespace: String, replicas: i32, cx: &mut
   let name_clone = name.clone();
   let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.scale_deployment(&name, &namespace, replicas).await
   });
 
@@ -140,8 +120,7 @@ pub fn restart_deployment(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.restart_deployment(&name, &namespace).await
   });
 
@@ -176,8 +155,7 @@ pub fn get_deployment_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.get_deployment_yaml(&name, &namespace).await
   });
 
@@ -204,43 +182,25 @@ pub fn get_deployment_yaml(name: String, namespace: String, cx: &mut App) {
 /// Create a new Kubernetes deployment
 pub fn apply_deployment_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying deployment '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_deployment_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Deployment '{label}' applied"),
-          });
-        });
-        refresh_deployments(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply deployment '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Deployment '{label}' applied"),
+    format!("Failed to apply deployment '{label}'"),
+    |(), cx| refresh_deployments(cx),
+  );
 }
 
 pub fn rollback_deployment(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Rolling back '{name}'..."));
   let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.rollback_deployment(&name, &namespace).await
   });
   cx.spawn(async move |cx| {
@@ -268,15 +228,12 @@ pub fn rollback_deployment(name: String, namespace: String, cx: &mut App) {
   .detach();
 }
 
-pub fn create_deployment(options: crate::kubernetes::CreateDeploymentOptions, cx: &mut App) {
+pub fn create_deployment(options: dockside_core::kubernetes::CreateDeploymentOptions, cx: &mut App) {
   let task_id = start_task(cx, format!("Creating deployment '{}'...", options.name));
   let name = options.name.clone();
   let disp = dispatcher(cx);
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.create_deployment(options).await
-  });
+  let tokio_task = with_cluster(cx, move |client| async move { client.create_deployment(options).await });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));

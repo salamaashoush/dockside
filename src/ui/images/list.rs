@@ -8,7 +8,6 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::docker::ImageInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
@@ -17,6 +16,7 @@ use crate::ui::components::{
 };
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs::{open_push_image_dialog, open_tag_image_dialog, prompt_save_image_tarball};
+use dockside_core::docker::ImageInfo;
 
 /// Image list events emitted to parent
 pub enum ImageListEvent {
@@ -135,7 +135,7 @@ impl ListDelegate for ImageListDelegate {
 
     let age_text = image
       .created
-      .map(|created| crate::time::format_age(created, jiff::Timestamp::now()))
+      .map(|created| dockside_core::time::format_age(created, jiff::Timestamp::now()))
       .unwrap_or_default();
 
     let platform = image.architecture.as_ref().map(|arch| {

@@ -2,10 +2,8 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
+use crate::services::{finish_operation, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
-
-use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_jobs(cx: &mut App) {
   let state = docker_state(cx);
@@ -17,10 +15,10 @@ pub fn refresh_jobs(cx: &mut App) {
   let namespace = if selected_ns == "all" { None } else { Some(selected_ns) };
 
   let ctx_gen = state.read(cx).kube_context_generation;
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.list_jobs(namespace.as_deref()).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.list_jobs(namespace.as_deref()).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
@@ -47,10 +45,10 @@ pub fn get_job_yaml(name: String, namespace: String, cx: &mut App) {
   let name_clone = name.clone();
   let namespace_clone = namespace.clone();
 
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.get_job_yaml(&name, &namespace).await
-  });
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.get_job_yaml(&name, &namespace).await },
+  );
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -74,66 +72,33 @@ pub fn get_job_yaml(name: String, namespace: String, cx: &mut App) {
 
 pub fn apply_job_yaml(name: String, namespace: String, yaml: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Applying job '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
+  let tokio_task = with_cluster(cx, move |client| async move {
     client.apply_job_yaml(&name, &namespace, &yaml).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Job '{label}' applied"),
-          });
-        });
-        refresh_jobs(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to apply job '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Job '{label}' applied"),
+    format!("Failed to apply job '{label}'"),
+    |(), cx| refresh_jobs(cx),
+  );
 }
 
 pub fn delete_job(name: String, namespace: String, cx: &mut App) {
   let task_id = start_task(cx, format!("Deleting job '{name}'..."));
-  let disp = dispatcher(cx);
   let label = name.clone();
-  let tokio_task = Tokio::spawn(cx, async move {
-    let client = crate::kubernetes::KubeClient::new().await?;
-    client.delete_job(&name, &namespace).await
-  });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Job '{label}' deleted"),
-          });
-        });
-        refresh_jobs(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to delete job '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  let tokio_task = with_cluster(
+    cx,
+    move |client| async move { client.delete_job(&name, &namespace).await },
+  );
+  finish_operation(
+    cx,
+    task_id,
+    tokio_task,
+    format!("Job '{label}' deleted"),
+    format!("Failed to delete job '{label}'"),
+    |(), cx| refresh_jobs(cx),
+  );
 }

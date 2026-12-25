@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::IngressDetail;
 use super::list::{IngressList, IngressListEvent};
-use crate::kubernetes::IngressInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::IngressInfo;
 
 pub struct IngressesView {
   docker_state: Entity<DockerState>,

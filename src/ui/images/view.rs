@@ -1,9 +1,9 @@
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
-use crate::docker::ImageInfo;
 use crate::services;
 use crate::state::{DockerState, ImageInspectData, Selection, StateChanged, docker_state};
+use dockside_core::docker::ImageInfo;
 
 use super::detail::ImageDetail;
 use super::list::{ImageList, ImageListEvent};

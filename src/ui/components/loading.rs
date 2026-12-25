@@ -12,7 +12,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, ClipboardItem, Div, Styled, div, prelude::*, px};
 
 use super::spinning_loader;
-use crate::kubernetes::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
+use dockside_core::kubernetes::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
 
 /// Render a loading state for a list view
 pub fn render_loading(resource_name: &str, cx: &App) -> Div {

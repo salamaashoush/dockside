@@ -8,7 +8,6 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::docker::NetworkInfo;
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{
@@ -16,6 +15,7 @@ use crate::ui::components::{
   search_bar, section_label, toolbar_button,
 };
 use crate::ui::destructive::Destructive;
+use dockside_core::docker::NetworkInfo;
 
 /// Network list events emitted to parent
 pub enum NetworkListEvent {

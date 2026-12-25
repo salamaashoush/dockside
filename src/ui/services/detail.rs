@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{PodInfo, ServiceInfo};
 use crate::services;
 use crate::state::{DockerState, ServiceDetailTab, StateChanged, docker_state};
+use dockside_core::kubernetes::{PodInfo, ServiceInfo};
 
 /// Detail view for a service with tabs
 pub struct ServiceDetail {

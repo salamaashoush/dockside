@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::OnceLock;
 
 use gpui_kit::{App, Global, ReadGlobal, Task};
-use tokio::task::JoinError;
+use tokio::task::{AbortHandle, JoinError};
 
 /// Shared tokio runtime handle for use outside of App context
 static TOKIO_HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
@@ -34,6 +34,15 @@ impl GlobalTokio {
   }
 }
 
+/// Cancels a tokio task when dropped. An [`AbortHandle`] alone does not.
+struct AbortOnDrop(AbortHandle);
+
+impl Drop for AbortOnDrop {
+  fn drop(&mut self) {
+    self.0.abort();
+  }
+}
+
 pub struct Tokio;
 
 impl Tokio {
@@ -45,12 +54,11 @@ impl Tokio {
     R: Send + 'static,
   {
     let join_handle = GlobalTokio::global(cx).runtime.spawn(f);
-    let abort_handle = join_handle.abort_handle();
+    let cancel = AbortOnDrop(join_handle.abort_handle());
 
     cx.background_executor().spawn(async move {
       let result = join_handle.await;
-      // Cancel the tokio task if GPUI task is dropped before completion
-      drop(abort_handle);
+      drop(cancel);
       result
     })
   }

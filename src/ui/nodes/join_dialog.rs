@@ -19,9 +19,9 @@ use gpui_kit::{
   App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px,
 };
 
-use crate::kubernetes::{JoinGuide, join_guide};
 use crate::services;
 use crate::state::{HostEntry, docker_state};
+use dockside_core::kubernetes::{JoinGuide, join_guide};
 
 pub struct AddNodeDialog {
   focus_handle: FocusHandle,

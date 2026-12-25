@@ -10,11 +10,11 @@ use gpui_kit::component::{
 use gpui_kit::{AnyElement, App, Context, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::docker::{DiskUsageSummary, PruneResult};
 use crate::services;
 use crate::state::{GlobalDockerState, StateChanged, settings_state};
 use crate::ui::components::{PAGE_INSET, PageHeader, setting_group, setting_row, toolbar_button};
 use crate::ui::destructive::{Prompt, confirm};
+use dockside_core::docker::{DiskUsageSummary, PruneResult};
 
 fn bytes(n: i64) -> String {
   bytesize::ByteSize(u64::try_from(n).unwrap_or(0)).to_string()
@@ -39,7 +39,16 @@ pub struct PruneOptions {
 }
 
 impl PruneOptions {
-  fn prompt(&self) -> Prompt {
+  pub fn wants_docker(&self) -> bool {
+    self.prune_containers || self.prune_images || self.prune_volumes || self.prune_networks || self.prune_build_cache
+  }
+
+  pub fn wants_kubernetes(&self) -> bool {
+    self.prune_k8s_pods || self.prune_k8s_deployments || self.prune_k8s_services
+  }
+
+  /// `scope` names the cluster and namespace Kubernetes objects come from.
+  fn prompt(&self, scope: &str) -> Prompt {
     let all_pods = self.prune_k8s_pods && self.prune_k8s_pods_all;
     let targets: Vec<&str> = [
       (self.prune_containers, "stopped containers"),
@@ -50,15 +59,22 @@ impl PruneOptions {
       (self.prune_build_cache, "build cache"),
       (all_pods, "all pods"),
       (self.prune_k8s_pods && !all_pods, "finished pods"),
-      (self.prune_k8s_deployments, "deployments"),
-      (self.prune_k8s_services, "services"),
+      (self.prune_k8s_deployments, "all deployments"),
+      (self.prune_k8s_services, "all services"),
     ]
     .into_iter()
     .filter_map(|(selected, name)| selected.then_some(name))
     .collect();
     Prompt {
-      title: "Prune unused resources?".into(),
-      consequence: format!("Permanently removes {}.", targets.join(", ")),
+      title: "Prune selected resources?".into(),
+      consequence: if self.wants_kubernetes() {
+        format!(
+          "Permanently removes {}. Kubernetes objects come from {scope}.",
+          targets.join(", ")
+        )
+      } else {
+        format!("Permanently removes {}.", targets.join(", "))
+      },
       action: "Prune",
     }
   }
@@ -80,7 +96,6 @@ impl PruneOptions {
 pub struct PruneResultDisplay {
   pub result: Option<PruneResult>,
   pub is_loading: bool,
-  pub error: Option<String>,
 }
 
 /// First-class Prune view: pick what to clean up, run it, see the
@@ -155,19 +170,12 @@ impl PruneView {
   pub fn set_result(&mut self, result: PruneResult) {
     self.result_display.result = Some(result);
     self.result_display.is_loading = false;
-    self.result_display.error = None;
-  }
-
-  pub fn set_error(&mut self, error: String) {
-    self.result_display.error = Some(error);
-    self.result_display.is_loading = false;
   }
 
   pub fn set_loading(&mut self, loading: bool) {
     self.result_display.is_loading = loading;
     if loading {
       self.result_display.result = None;
-      self.result_display.error = None;
     }
   }
 
@@ -250,53 +258,8 @@ impl PruneView {
         .w_full()
         .py(px(8.))
         .child(div().text_sm().text_color(colors.link).child("Pruning..."))
-    } else if let Some(error) = &display.error {
-      div()
-        .w_full()
-        .p(px(12.))
-        .rounded(px(6.))
-        .bg(colors.danger.opacity(0.1))
-        .child(
-          div()
-            .text_sm()
-            .text_color(colors.danger)
-            .child(format!("Error: {error}")),
-        )
     } else if let Some(result) = &display.result {
-      let mut parts: Vec<String> = Vec::new();
-      if !result.containers_deleted.is_empty() {
-        parts.push(format!("{} containers", result.containers_deleted.len()));
-      }
-      if !result.images_deleted.is_empty() {
-        parts.push(format!("{} images", result.images_deleted.len()));
-      }
-      if !result.volumes_deleted.is_empty() {
-        parts.push(format!("{} volumes", result.volumes_deleted.len()));
-      }
-      if !result.networks_deleted.is_empty() {
-        parts.push(format!("{} networks", result.networks_deleted.len()));
-      }
-      if !result.build_cache_deleted.is_empty() {
-        parts.push(format!("{} build cache", result.build_cache_deleted.len()));
-      }
-      if !result.pods_deleted.is_empty() {
-        parts.push(format!("{} pods", result.pods_deleted.len()));
-      }
-      if !result.deployments_deleted.is_empty() {
-        parts.push(format!("{} deployments", result.deployments_deleted.len()));
-      }
-      if !result.services_deleted.is_empty() {
-        parts.push(format!("{} services", result.services_deleted.len()));
-      }
-      let summary = if result.is_empty() {
-        "Nothing to prune".to_string()
-      } else {
-        format!(
-          "Removed {} · {} reclaimed",
-          parts.join(", "),
-          result.display_space_reclaimed()
-        )
-      };
+      let clean = result.failures.is_empty();
       v_flex()
         .w_full()
         .p(px(12.))
@@ -307,14 +270,41 @@ impl PruneView {
           div()
             .text_sm()
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(colors.success)
-            .child("Prune completed"),
+            .text_color(if clean { colors.success } else { colors.danger })
+            .child(if clean {
+              "Prune completed"
+            } else {
+              "Some resources couldn't be pruned"
+            }),
         )
-        .child(div().text_sm().text_color(colors.secondary_foreground).child(summary))
+        .child(
+          div()
+            .text_sm()
+            .text_color(colors.secondary_foreground)
+            .child(result.summary()),
+        )
+        .children(
+          result
+            .failures
+            .iter()
+            .map(|failure| div().text_sm().text_color(colors.danger).child(failure.clone())),
+        )
     } else {
       return None;
     };
     Some(el)
+  }
+}
+
+/// Such as `namespace shop on cluster staging`.
+fn cluster_scope(cx: &App) -> String {
+  let namespace = services::selected_namespace(cx).map_or_else(
+    || "every namespace".to_string(),
+    |namespace| format!("namespace {namespace}"),
+  );
+  match services::current_session(cx).context {
+    Some(context) => format!("{namespace} on cluster {context}"),
+    None => namespace,
   }
 }
 
@@ -450,7 +440,7 @@ impl Render for PruneView {
       let mut rows: Vec<AnyElement> = vec![
         setting_row(
           "Finished pods",
-          Some("Remove completed and failed pods in the selected namespace"),
+          Some("Remove completed and failed pods"),
           toggle(
             "k8s-pods",
             o.prune_k8s_pods,
@@ -485,7 +475,7 @@ impl Render for PruneView {
       rows.push(
         setting_row(
           "Deployments",
-          Some("Remove all deployments and their pods"),
+          Some("Remove every deployment and its pods"),
           toggle(
             "k8s-deployments",
             o.prune_k8s_deployments,
@@ -502,7 +492,7 @@ impl Render for PruneView {
       rows.push(
         setting_row(
           "Services",
-          Some("Remove all services"),
+          Some("Remove every service"),
           toggle(
             "k8s-services",
             o.prune_k8s_services,
@@ -513,7 +503,7 @@ impl Render for PruneView {
         )
         .into_any_element(),
       );
-      setting_group("Kubernetes", rows, cx)
+      setting_group(format!("Kubernetes, {}", cluster_scope(cx)), rows, cx)
     });
 
     let prune_label = if is_loading {
@@ -549,8 +539,8 @@ impl Render for PruneView {
               return;
             }
             let view = cx.entity();
-            confirm(options.prompt(), window, cx, move |_, cx| {
-              services::prune_docker(view.clone(), &options, cx);
+            confirm(options.prompt(&cluster_scope(cx)), window, cx, move |_, cx| {
+              services::prune(view.clone(), &options, cx);
             });
           })),
       );
@@ -664,7 +654,6 @@ mod tests {
     let display = PruneResultDisplay::default();
     assert!(display.result.is_none());
     assert!(!display.is_loading);
-    assert!(display.error.is_none());
   }
 
   #[gpui_kit::test]
@@ -676,7 +665,6 @@ mod tests {
       assert!(options.is_empty());
       assert!(!view.result_display.is_loading);
       assert!(view.result_display.result.is_none());
-      assert!(view.result_display.error.is_none());
     });
   }
 
@@ -690,7 +678,6 @@ mod tests {
     view.read_with(cx, |view, _| {
       assert!(view.result_display.is_loading);
       assert!(view.result_display.result.is_none());
-      assert!(view.result_display.error.is_none());
     });
 
     view.update(cx, |view, _| {
@@ -718,7 +705,6 @@ mod tests {
 
     view.read_with(cx, |view, _| {
       assert!(!view.result_display.is_loading);
-      assert!(view.result_display.error.is_none());
       let stored = view.result_display.result.as_ref().unwrap();
       assert_eq!(stored.containers_deleted.len(), 1);
       assert_eq!(stored.images_deleted.len(), 2);
@@ -726,21 +712,28 @@ mod tests {
     });
   }
 
+  fn failed(message: &str) -> PruneResult {
+    PruneResult {
+      failures: vec![message.to_string()],
+      ..PruneResult::default()
+    }
+  }
+
   #[gpui_kit::test]
-  fn test_prune_view_set_error(cx: &mut gpui_kit::TestAppContext) {
+  fn test_prune_view_shows_failures(cx: &mut gpui_kit::TestAppContext) {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {
       view.set_loading(true);
     });
     view.update(cx, |view, _| {
-      view.set_error("Connection refused".to_string());
+      view.set_result(failed("Connection refused"));
     });
 
     view.read_with(cx, |view, _| {
       assert!(!view.result_display.is_loading);
-      assert!(view.result_display.result.is_none());
-      assert_eq!(view.result_display.error, Some("Connection refused".to_string()));
+      let result = view.result_display.result.as_ref().unwrap();
+      assert_eq!(result.failures, ["Connection refused"]);
     });
   }
 
@@ -770,7 +763,7 @@ mod tests {
     let view = cx.new(PruneView::new);
 
     view.update(cx, |view, _| {
-      view.set_error("Previous error".to_string());
+      view.set_result(failed("Previous error"));
     });
     view.update(cx, |view, _| {
       view.set_loading(true);
@@ -778,7 +771,6 @@ mod tests {
 
     view.read_with(cx, |view, _| {
       assert!(view.result_display.is_loading);
-      assert!(view.result_display.error.is_none());
       assert!(view.result_display.result.is_none());
     });
   }

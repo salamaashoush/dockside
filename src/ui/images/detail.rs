@@ -11,9 +11,9 @@ use gpui_kit::{App, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
-use crate::docker::ImageInfo;
 use crate::state::ImageInspectData;
 use crate::ui::components::{render_error_panel, render_install_hint};
+use dockside_core::docker::ImageInfo;
 
 type TabChangeCallback = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
@@ -94,7 +94,7 @@ impl ImageDetail {
     ];
 
     if let Some(created) = image.created {
-      basic_info.insert(2, ("Created", crate::time::format_local(created)));
+      basic_info.insert(2, ("Created", dockside_core::time::format_local(created)));
     }
 
     // Platform
@@ -457,7 +457,7 @@ impl ImageDetail {
       );
 
     let rows = history.into_iter().enumerate().map(|(i, entry)| {
-      let created = entry.created.map(crate::time::format_local).unwrap_or_default();
+      let created = entry.created.map(dockside_core::time::format_local).unwrap_or_default();
       let zebra = if i % 2 == 0 {
         colors.background
       } else {
@@ -546,8 +546,8 @@ impl ImageDetail {
       // panel modeled after the Setup dialog: headline + per-platform
       // copy-able command list + docs link. Anything else falls back to
       // the raw error message, also dressed up.
-      if err == crate::docker::ERR_TRIVY_NOT_INSTALLED {
-        return render_install_hint(&crate::docker::trivy_install_hint(), cx);
+      if err == dockside_core::docker::ERR_TRIVY_NOT_INSTALLED {
+        return render_install_hint(&dockside_core::docker::trivy_install_hint(), cx);
       }
       return render_error_panel("Scan failed", err, colors);
     }

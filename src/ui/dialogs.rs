@@ -14,7 +14,6 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, AppContext, IntoElement, ParentElement, Styled, Window, div, px};
 
-use crate::docker::LintReport;
 use crate::services;
 use crate::ui::components::{KvCreateDialog, KvResourceKind};
 use crate::ui::containers::CreateContainerDialog;
@@ -29,6 +28,7 @@ use crate::ui::machines::MachineDialog;
 use crate::ui::networks::create_dialog::CreateNetworkDialog;
 use crate::ui::services::create_dialog::CreateServiceDialog;
 use crate::ui::volumes::create_dialog::CreateVolumeDialog;
+use dockside_core::docker::LintReport;
 
 /// Opens the Pull Image dialog with Pull button configured
 pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {

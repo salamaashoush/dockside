@@ -7,11 +7,11 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
-use crate::colima::{ColimaVm, Machine, MachineId};
 use crate::services;
 use crate::state::{DockerState, MachineTabState, Selection, StateChanged, docker_state};
 use crate::terminal::TerminalView;
 use crate::ui::components::ProcessView;
+use dockside_core::colima::{ColimaVm, Machine, MachineId};
 
 use super::detail::{MachineDetail, MachineDetailTab};
 use super::host_dialog::HostDialog;
@@ -154,7 +154,11 @@ impl MachinesView {
     }
   }
 
-  fn show_host_dialog(host_info: crate::docker::DockerHostInfo, window: &mut Window, cx: &mut Context<'_, Self>) {
+  fn show_host_dialog(
+    host_info: dockside_core::docker::DockerHostInfo,
+    window: &mut Window,
+    cx: &mut Context<'_, Self>,
+  ) {
     let dialog_entity = cx.new(|cx| HostDialog::new(host_info, window, cx));
 
     window.open_dialog(cx, move |dialog, _window, _cx| {
@@ -297,7 +301,7 @@ impl MachinesView {
             .map(|s| s.lines().take(20).collect::<Vec<_>>().join("\n"))
             .unwrap_or_default();
           // os_info type is colima-specific (VmOsInfo); leave None for host.
-          let os_info: Option<crate::colima::VmOsInfo> = None;
+          let os_info: Option<dockside_core::colima::VmOsInfo> = None;
           // Best-effort: pull recent docker daemon journal entries.
           let logs = run_local("journalctl", &["-u", "docker.service", "-n", "200", "--no-pager"])
             .unwrap_or_else(|_| "Host log stream not available (journalctl missing or unprivileged).".to_string());
@@ -334,7 +338,7 @@ impl MachinesView {
       let (os_info, disk_usage, memory_info, processes, colima_version) = cx
         .background_executor()
         .spawn(async move {
-          use crate::colima::ColimaClient;
+          use dockside_core::colima::ColimaClient;
           let name_opt = if machine_name == "default" {
             None
           } else {
@@ -366,7 +370,7 @@ impl MachinesView {
       let logs = cx
         .background_executor()
         .spawn(async move {
-          use crate::colima::ColimaClient;
+          use dockside_core::colima::ColimaClient;
           let name_opt = if machine_name2 == "default" {
             None
           } else {
@@ -389,7 +393,7 @@ impl MachinesView {
       let files = cx
         .background_executor()
         .spawn(async move {
-          use crate::colima::ColimaClient;
+          use dockside_core::colima::ColimaClient;
           let name_opt = if machine_name3 == "default" {
             None
           } else {
@@ -413,7 +417,7 @@ impl MachinesView {
       let (config, ssh_config) = cx
         .background_executor()
         .spawn(async move {
-          use crate::colima::ColimaClient;
+          use dockside_core::colima::ColimaClient;
           let name_opt = if machine_name4 == "default" {
             None
           } else {
@@ -446,7 +450,7 @@ impl MachinesView {
         let logs = cx
           .background_executor()
           .spawn(async move {
-            use crate::colima::ColimaClient;
+            use dockside_core::colima::ColimaClient;
             let name_opt = if machine_name == "default" {
               None
             } else {
@@ -484,7 +488,7 @@ impl MachinesView {
         let content = cx
           .background_executor()
           .spawn(async move {
-            use crate::colima::ColimaClient;
+            use dockside_core::colima::ColimaClient;
             let name_opt = if machine_name == "default" {
               None
             } else {
@@ -516,7 +520,7 @@ impl MachinesView {
         let (files, current_path) = cx
           .background_executor()
           .spawn(async move {
-            use crate::colima::ColimaClient;
+            use dockside_core::colima::ColimaClient;
             let name_opt = if machine_name == "default" {
               None
             } else {
@@ -592,7 +596,7 @@ impl MachinesView {
         let result = cx
           .background_executor()
           .spawn(async move {
-            use crate::colima::ColimaClient;
+            use dockside_core::colima::ColimaClient;
             let name_opt = if machine_name == "default" {
               None
             } else {
@@ -625,7 +629,7 @@ impl MachinesView {
                   let files = cx
                     .background_executor()
                     .spawn(async move {
-                      use crate::colima::ColimaClient;
+                      use dockside_core::colima::ColimaClient;
                       let name_opt = if machine_name == "default" {
                         None
                       } else {
@@ -659,7 +663,7 @@ impl MachinesView {
                   let content = cx
                     .background_executor()
                     .spawn(async move {
-                      use crate::colima::ColimaClient;
+                      use dockside_core::colima::ColimaClient;
                       let name_opt = if machine_name == "default" {
                         None
                       } else {

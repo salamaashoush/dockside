@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::{DeploymentInfo, PodInfo};
 use crate::services;
 use crate::state::{DeploymentDetailTab, DockerState, StateChanged, docker_state};
+use dockside_core::kubernetes::{DeploymentInfo, PodInfo};
 
 /// Detail view for a deployment with tabs
 pub struct DeploymentDetail {

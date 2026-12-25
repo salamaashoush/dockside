@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-use crate::platform::get_config_dir;
 use crate::state::CurrentView;
+use dockside_core::platform::get_config_dir;
 
 /// Available themes (matching themes in themes/ directory JSON files)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

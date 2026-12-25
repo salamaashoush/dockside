@@ -23,7 +23,6 @@ use crate::keybindings::{
 };
 
 use crate::assets::AppIcon;
-use crate::colima::MachineId;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
 use crate::state::{CurrentView, DockerState, Selection, StateChanged, docker_state};
 use crate::ui::activity::ActivityMonitorView;
@@ -61,6 +60,7 @@ use crate::ui::statefulsets::StatefulSetsView;
 use crate::ui::storage::StorageView;
 use crate::ui::volumes::VolumesView;
 use crate::ui::workloads::WorkloadsView;
+use dockside_core::colima::MachineId;
 
 /// Main application - only handles layout and view switching
 pub struct DocksideApp {

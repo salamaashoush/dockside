@@ -74,7 +74,7 @@ pub trait FileEntry: Clone {
 
 // Implement FileEntry for all file types
 
-impl FileEntry for crate::docker::ContainerFileEntry {
+impl FileEntry for dockside_core::docker::ContainerFileEntry {
   fn name(&self) -> &str {
     &self.name
   }
@@ -95,7 +95,7 @@ impl FileEntry for crate::docker::ContainerFileEntry {
   }
 }
 
-impl FileEntry for crate::docker::VolumeFileEntry {
+impl FileEntry for dockside_core::docker::VolumeFileEntry {
   fn name(&self) -> &str {
     &self.name
   }
@@ -116,7 +116,7 @@ impl FileEntry for crate::docker::VolumeFileEntry {
   }
 }
 
-impl FileEntry for crate::colima::VmFileEntry {
+impl FileEntry for dockside_core::colima::VmFileEntry {
   fn name(&self) -> &str {
     &self.name
   }

@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::kubernetes::IngressInfo;
 use crate::services;
 use crate::state::{IngressDetailTab, StateChanged, docker_state};
+use dockside_core::kubernetes::IngressInfo;
 
 pub struct IngressDetail {
   item: Option<IngressInfo>,

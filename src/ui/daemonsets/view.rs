@@ -6,9 +6,9 @@ use smol::Timer;
 
 use super::detail::DaemonSetDetail;
 use super::list::{DaemonSetList, DaemonSetListEvent};
-use crate::kubernetes::DaemonSetInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::DaemonSetInfo;
 
 pub struct DaemonSetsView {
   docker_state: Entity<DockerState>,

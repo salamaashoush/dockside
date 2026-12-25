@@ -18,8 +18,8 @@ use smol::Timer;
 use std::time::Duration;
 
 use super::pull_dialog::PullPlatform;
-use crate::docker::{ERR_HADOLINT_NOT_INSTALLED, LintReport, hadolint_install_hint};
 use crate::ui::components::{render_error_panel, render_install_hint};
+use dockside_core::docker::{ERR_HADOLINT_NOT_INSTALLED, LintReport, hadolint_install_hint};
 
 /// Debounce window before auto-lint actually fires after the user
 /// stops typing in `context_dir` / `dockerfile`. Long enough to feel
@@ -136,7 +136,7 @@ impl BuildImageDialog {
     cx.spawn(async move |cx| {
       let result = cx
         .background_executor()
-        .spawn(async move { crate::docker::lint_dockerfile(&path_for_task) })
+        .spawn(async move { dockside_core::docker::lint_dockerfile(&path_for_task) })
         .await;
       cx.update(|cx| {
         if let Some(this) = weak.upgrade() {

@@ -9,11 +9,11 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use crate::assets::AppIcon;
-use crate::docker::{AggregateStats, ContainerStats, StatsRate, StatsSampler, format_bytes, format_rate};
-use crate::kubernetes::PodPhase;
 use crate::services;
 use crate::state::{CurrentView, DockerState, docker_state, settings_state};
 use crate::ui::components::{PAGE_INSET, PageHeader, empty_state, render_loading};
+use dockside_core::docker::{AggregateStats, ContainerStats, StatsRate, StatsSampler, format_bytes, format_rate};
+use dockside_core::kubernetes::PodPhase;
 
 const PER_ROW_SAMPLES: usize = 60;
 

@@ -11,8 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 
-use crate::kubernetes::{AuthMethod, NewCluster};
 use crate::ui::components::form_field;
+use dockside_core::kubernetes::{AuthMethod, NewCluster};
 
 /// Manual "Add cluster" form (token / insecure / CA). Exec, OIDC and
 /// client-cert configs are richer than a form — import those from a file.

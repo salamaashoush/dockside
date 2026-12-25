@@ -12,7 +12,7 @@ use bollard::query_parameters::EventsOptions;
 use futures::StreamExt;
 use tokio::sync::{RwLock, oneshot};
 
-use crate::docker::DockerClient;
+use dockside_core::docker::DockerClient;
 
 use super::route_builder::{RuntimeKind, route_from_container};
 use super::route_map::{Route, SharedRouteMap};

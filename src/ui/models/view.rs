@@ -12,9 +12,9 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::colima::{ColimaClient, ModelRunner};
 use crate::state::{DockerState, docker_state};
 use crate::terminal::{TerminalSessionType, TerminalView};
+use dockside_core::colima::{ColimaClient, ModelRunner};
 
 /// Top-level Models view. Holds inputs + last-command output.
 pub struct ModelsView {

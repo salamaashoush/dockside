@@ -10,8 +10,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Hsla, Render, Styled, Task, Window, div, prelude::*, px};
 
-use crate::docker::RegistrySearchResult;
 use crate::services;
+use dockside_core::docker::RegistrySearchResult;
 
 pub struct RegistryBrowserDialog {
   focus_handle: FocusHandle,

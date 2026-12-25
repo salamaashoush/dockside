@@ -193,7 +193,7 @@ pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
       });
     }
     FavoriteRef::Machine { id, .. } => {
-      use crate::colima::MachineId;
+      use dockside_core::colima::MachineId;
       let parsed = if id == "host" {
         Some(MachineId::Host)
       } else {

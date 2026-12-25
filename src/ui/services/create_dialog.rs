@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
-use crate::kubernetes::{CreateServiceOptions, ServicePortConfig};
+use dockside_core::kubernetes::{CreateServiceOptions, ServicePortConfig};
 
 /// Type alias for tab change callback to reduce complexity
 type TabChangeCallback = Rc<dyn Fn(&usize, &mut Window, &mut App)>;

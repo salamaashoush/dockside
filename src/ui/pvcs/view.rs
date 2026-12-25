@@ -8,9 +8,9 @@ use smol::Timer;
 
 use super::detail::PvcDetail;
 use super::list::{PvcList, PvcListEvent};
-use crate::kubernetes::PvcInfo;
 use crate::services;
 use crate::state::{DockerState, Selection, StateChanged, docker_state, settings_state};
+use dockside_core::kubernetes::PvcInfo;
 
 pub struct PvcsView {
   docker_state: Entity<DockerState>,

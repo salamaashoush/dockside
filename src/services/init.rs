@@ -2,13 +2,13 @@
 
 use gpui_kit::App;
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::colima::ColimaClient;
-use crate::colima::Machine;
-use crate::docker::DockerClient;
-use crate::platform::{DockerRuntime, Platform, get_default_docker_socket};
 use crate::services::Tokio;
 use crate::state::{StateChanged, docker_state, settings_state};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use dockside_core::colima::ColimaClient;
+use dockside_core::colima::Machine;
+use dockside_core::docker::DockerClient;
+use dockside_core::platform::{DockerRuntime, Platform, get_default_docker_socket};
 
 use super::core::docker_client;
 

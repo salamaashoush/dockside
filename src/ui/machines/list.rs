@@ -8,7 +8,6 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
-use crate::colima::{Machine, MachineId};
 use crate::services;
 use crate::state::{DockerState, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::ui::components::{
@@ -16,6 +15,7 @@ use crate::ui::components::{
   row_action, search_bar, status_badge, toolbar_button,
 };
 use crate::ui::destructive::Destructive;
+use dockside_core::colima::{Machine, MachineId};
 
 /// Machine list events emitted to parent
 pub enum MachineListEvent {
