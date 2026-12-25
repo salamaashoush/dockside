@@ -2,7 +2,10 @@ mod client;
 mod diagnostics;
 mod distro;
 mod kubeconfig;
+mod prune;
+mod session;
 mod types;
+mod watch;
 
 pub use client::{
   ContainerPortConfig, CreateDeploymentOptions, CreateServiceOptions, KubeClient, ServicePortConfig, list_kube_contexts,
@@ -10,7 +13,10 @@ pub use client::{
 pub use diagnostics::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
 pub use distro::{Distro, JoinGuide, join_guide};
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
+pub use prune::{ClusterPrune, ClusterPruneResult};
+pub use session::{ClusterPool, ClusterSession};
 pub use types::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
   NodeInfo, NodeTaint, PodInfo, PodPhase, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo, is_reserved_node_label,
 };
+pub use watch::{ClusterChange, K8sKind};

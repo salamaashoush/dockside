@@ -20,9 +20,57 @@ pub struct PruneResult {
   pub pods_deleted: Vec<String>,
   pub deployments_deleted: Vec<String>,
   pub services_deleted: Vec<String>,
+  /// What could not be removed, and why.
+  pub failures: Vec<String>,
 }
 
 impl PruneResult {
+  /// Add the outcome of pruning one kind of resource.
+  pub fn merge(&mut self, what: &str, outcome: Result<Self>) {
+    match outcome {
+      Ok(other) => {
+        self.containers_deleted.extend(other.containers_deleted);
+        self.images_deleted.extend(other.images_deleted);
+        self.volumes_deleted.extend(other.volumes_deleted);
+        self.networks_deleted.extend(other.networks_deleted);
+        self.build_cache_deleted.extend(other.build_cache_deleted);
+        self.space_reclaimed += other.space_reclaimed;
+      }
+      Err(err) => self.failures.push(format!("{what}: {err:#}")),
+    }
+  }
+
+  /// One line for a notification, such as `Removed 1 volume, 512 B reclaimed`.
+  pub fn summary(&self) -> String {
+    let counts = [
+      (self.containers_deleted.len(), "container", "containers"),
+      (self.images_deleted.len(), "image", "images"),
+      (self.volumes_deleted.len(), "volume", "volumes"),
+      (self.networks_deleted.len(), "network", "networks"),
+      (
+        self.build_cache_deleted.len(),
+        "build cache entry",
+        "build cache entries",
+      ),
+      (self.pods_deleted.len(), "pod", "pods"),
+      (self.deployments_deleted.len(), "deployment", "deployments"),
+      (self.services_deleted.len(), "service", "services"),
+    ];
+    let parts: Vec<String> = counts
+      .into_iter()
+      .filter(|(count, ..)| *count > 0)
+      .map(|(count, one, many)| format!("{count} {}", if count == 1 { one } else { many }))
+      .collect();
+    if parts.is_empty() {
+      return "Nothing to prune".into();
+    }
+    let removed = format!("Removed {}", parts.join(", "));
+    if self.space_reclaimed == 0 {
+      return removed;
+    }
+    format!("{removed}, {} reclaimed", self.display_space_reclaimed())
+  }
+
   pub fn display_space_reclaimed(&self) -> String {
     bytesize::ByteSize(self.space_reclaimed).to_string()
   }
@@ -179,6 +227,7 @@ mod tests {
       pods_deleted: vec!["p1".to_string()],
       deployments_deleted: vec![],
       services_deleted: vec!["s1".to_string(), "s2".to_string()],
+      failures: vec![],
       space_reclaimed: 0,
     };
     assert_eq!(result.total_items_deleted(), 10);
@@ -215,5 +264,31 @@ mod tests {
       ..Default::default()
     };
     assert!(!with_k8s.is_empty());
+  }
+
+  #[test]
+  fn summary_counts_only_what_was_removed() {
+    assert_eq!(PruneResult::default().summary(), "Nothing to prune");
+    let result = PruneResult {
+      volumes_deleted: vec!["a".into()],
+      networks_deleted: vec!["b".into(), "c".into()],
+      ..PruneResult::default()
+    };
+    assert_eq!(result.summary(), "Removed 1 volume, 2 networks");
+  }
+
+  #[test]
+  fn a_failed_kind_is_reported_and_keeps_the_rest() {
+    let mut result = PruneResult::default();
+    result.merge(
+      "images",
+      Ok(PruneResult {
+        images_deleted: vec!["img".into()],
+        ..PruneResult::default()
+      }),
+    );
+    result.merge("volumes", Err(anyhow::anyhow!("engine is busy")));
+    assert_eq!(result.images_deleted, ["img"]);
+    assert_eq!(result.failures, ["volumes: engine is busy"]);
   }
 }

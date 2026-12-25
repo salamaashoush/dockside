@@ -69,10 +69,10 @@ jobs:
             ${{ runner.os }}-${{ matrix.target }}-cargo-
 
       - name: Check formatting
-        run: cargo fmt -- --check
+        run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings -W clippy::pedantic -A clippy::too_many_lines -A clippy::struct_excessive_bools
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic -A clippy::too_many_lines -A clippy::struct_excessive_bools
 
       - name: Build
         run: cargo build --release --target ${{ matrix.target }}
@@ -84,7 +84,7 @@ jobs:
         # also avoids the same fixup on the host's default toolchain.
         env:
           RUSTFLAGS: ${{ matrix.os == 'macos-latest' && '-C link-arg=-Wl,-ld_classic' || '' }}
-        run: cargo test --all-features
+        run: cargo test --workspace --all-features
 
   typos:
     name: Typos

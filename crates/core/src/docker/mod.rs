@@ -8,6 +8,7 @@ mod scan;
 mod stats;
 mod system;
 mod volumes;
+mod watch;
 
 pub use client::*;
 pub use compose::*;
@@ -19,3 +20,4 @@ pub use scan::*;
 pub use stats::*;
 pub use system::*;
 pub use volumes::*;
+pub use watch::DockerChange;

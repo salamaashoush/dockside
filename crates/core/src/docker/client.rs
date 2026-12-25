@@ -6,13 +6,14 @@ use std::path::Path;
 
 use crate::platform::DockerRuntime;
 
-/// Docker client with support for multiple runtime configurations
+/// Docker client with support for multiple runtime configurations. Cloning
+/// shares the connection.
+#[derive(Clone)]
 pub struct DockerClient {
   inner: Option<Docker>,
   runtime: DockerRuntime,
 }
 
-#[allow(dead_code)]
 impl DockerClient {
   /// Create a new Docker client with a specific runtime configuration
   pub fn new(runtime: DockerRuntime) -> Self {
@@ -121,6 +122,14 @@ impl DockerClient {
   /// Get the inner Docker client
   pub fn client(&self) -> Result<&Docker> {
     self.inner.as_ref().ok_or_else(|| anyhow!("Not connected to Docker"))
+  }
+
+  /// Whether the engine answers.
+  pub async fn ping(&self) -> bool {
+    match self.client() {
+      Ok(docker) => docker.ping().await.is_ok(),
+      Err(_) => false,
+    }
   }
 
   /// Check if the client is connected

@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use crate::platform::Platform;
-use crate::utils::find_binary;
+use crate::process::find_binary;
 
 /// Detected state of the local Kubernetes setup.
 #[derive(Debug, Clone, PartialEq, Eq)]

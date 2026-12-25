@@ -63,13 +63,13 @@ pub struct Kubeconfigs {
 }
 
 impl Kubeconfigs {
-  /// Discover the active kubeconfig file set with `kubectl` precedence.
+  /// Discover the kubeconfig file set with `kubectl` precedence. `custom`
+  /// replaces the search.
   #[must_use]
-  pub fn discover() -> Self {
-    let settings_path = crate::state::AppSettings::load().kubeconfig_path;
-    if !settings_path.is_empty() {
+  pub fn discover(custom: Option<&Path>) -> Self {
+    if let Some(path) = custom {
       return Self {
-        files: vec![PathBuf::from(settings_path)],
+        files: vec![path.to_path_buf()],
       };
     }
 

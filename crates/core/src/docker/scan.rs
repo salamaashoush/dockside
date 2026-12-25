@@ -266,7 +266,7 @@ struct HadolintEntry {
 /// Parse the JSON body of `hadolint --format json` into a `LintReport`.
 /// Pulled out of `lint_dockerfile` so we can unit-test the parsing
 /// logic without spawning the binary.
-pub(crate) fn parse_hadolint_json(stdout: &str) -> Result<LintReport> {
+pub fn parse_hadolint_json(stdout: &str) -> Result<LintReport> {
   let raw: Vec<HadolintEntry> =
     serde_json::from_str(stdout).map_err(|e| anyhow!("Failed to parse hadolint output: {e}"))?;
   let mut report = LintReport::default();

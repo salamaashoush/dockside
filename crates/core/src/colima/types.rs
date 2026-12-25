@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::docker::DockerHostInfo;
-use crate::state::MachineDetailTab;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum VmStatus {
@@ -729,16 +728,6 @@ impl Machine {
     match self {
       Machine::Host(h) => Some(h),
       Machine::Colima(_) => None,
-    }
-  }
-
-  /// Tabs supported by this machine type in the detail view.
-  ///
-  /// Host machines lack SSH-backed tabs (Terminal, Files, Logs, Config).
-  pub fn available_tabs(&self) -> &'static [MachineDetailTab] {
-    match self {
-      Machine::Host(_) => &MachineDetailTab::HOST_TABS,
-      Machine::Colima(_) => &MachineDetailTab::ALL,
     }
   }
 

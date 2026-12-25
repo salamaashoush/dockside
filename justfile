@@ -51,7 +51,7 @@ watch:
 
 # Run all tests
 test:
-    cargo nextest run
+    cargo nextest run --workspace
 
 # Run tests with output
 test-verbose:
@@ -65,15 +65,15 @@ test-one NAME:
 
 # Format code
 fmt:
-    cargo fmt
+    cargo fmt --all
 
 # Check formatting without changes
 fmt-check:
-    cargo fmt -- --check
+    cargo fmt --all -- --check
 
 # Run clippy lints
 lint:
-    cargo clippy --all-targets --all-features -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # Fix clippy warnings automatically
 lint-fix:

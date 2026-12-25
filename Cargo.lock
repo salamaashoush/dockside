@@ -1829,8 +1829,8 @@ dependencies = [
  "bollard",
  "bytes",
  "bytesize",
- "criterion",
  "dirs 7.0.0",
+ "dockside-core",
  "futures",
  "gpui-kit",
  "hex",
@@ -1860,6 +1860,34 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "url",
+ "which",
+]
+
+[[package]]
+name = "dockside-core"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "bollard",
+ "bytes",
+ "bytesize",
+ "dirs 7.0.0",
+ "futures",
+ "hex",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "jiff 1.1.1",
+ "k8s-openapi",
+ "kube",
+ "serde",
+ "serde-saphyr 3.2.0",
+ "serde_json",
+ "tar",
+ "tokio",
+ "tracing",
  "url",
  "which",
 ]

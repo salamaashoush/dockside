@@ -50,6 +50,21 @@ pub enum ContainerState {
   Unknown,
 }
 
+impl From<&str> for ContainerState {
+  fn from(s: &str) -> Self {
+    match s.to_lowercase().as_str() {
+      "running" => ContainerState::Running,
+      "paused" => ContainerState::Paused,
+      "restarting" => ContainerState::Restarting,
+      "exited" => ContainerState::Exited,
+      "dead" => ContainerState::Dead,
+      "created" => ContainerState::Created,
+      "removing" => ContainerState::Removing,
+      _ => ContainerState::Unknown,
+    }
+  }
+}
+
 impl std::fmt::Display for ContainerState {
   fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     match self {
@@ -72,19 +87,6 @@ impl ContainerState {
 
   pub fn is_paused(self) -> bool {
     matches!(self, ContainerState::Paused)
-  }
-
-  pub fn from_str(s: &str) -> Self {
-    match s.to_lowercase().as_str() {
-      "running" => ContainerState::Running,
-      "paused" => ContainerState::Paused,
-      "restarting" => ContainerState::Restarting,
-      "exited" => ContainerState::Exited,
-      "dead" => ContainerState::Dead,
-      "created" => ContainerState::Created,
-      "removing" => ContainerState::Removing,
-      _ => ContainerState::Unknown,
-    }
   }
 }
 
@@ -308,7 +310,7 @@ impl DockerClient {
         name,
         image: container.image.unwrap_or_default(),
         image_id: container.image_id.unwrap_or_default(),
-        state: ContainerState::from_str(&container.state.map(|s| format!("{s:?}")).unwrap_or_default()),
+        state: ContainerState::from(container.state.map(|s| format!("{s:?}")).unwrap_or_default().as_str()),
         status: container.status.unwrap_or_default(),
         created,
         ports,
@@ -1196,17 +1198,17 @@ mod tests {
 
   #[test]
   fn test_container_state_from_str() {
-    assert_eq!(ContainerState::from_str("running"), ContainerState::Running);
-    assert_eq!(ContainerState::from_str("Running"), ContainerState::Running);
-    assert_eq!(ContainerState::from_str("RUNNING"), ContainerState::Running);
-    assert_eq!(ContainerState::from_str("paused"), ContainerState::Paused);
-    assert_eq!(ContainerState::from_str("restarting"), ContainerState::Restarting);
-    assert_eq!(ContainerState::from_str("exited"), ContainerState::Exited);
-    assert_eq!(ContainerState::from_str("dead"), ContainerState::Dead);
-    assert_eq!(ContainerState::from_str("created"), ContainerState::Created);
-    assert_eq!(ContainerState::from_str("removing"), ContainerState::Removing);
-    assert_eq!(ContainerState::from_str("unknown"), ContainerState::Unknown);
-    assert_eq!(ContainerState::from_str("invalid"), ContainerState::Unknown);
+    assert_eq!(ContainerState::from("running"), ContainerState::Running);
+    assert_eq!(ContainerState::from("Running"), ContainerState::Running);
+    assert_eq!(ContainerState::from("RUNNING"), ContainerState::Running);
+    assert_eq!(ContainerState::from("paused"), ContainerState::Paused);
+    assert_eq!(ContainerState::from("restarting"), ContainerState::Restarting);
+    assert_eq!(ContainerState::from("exited"), ContainerState::Exited);
+    assert_eq!(ContainerState::from("dead"), ContainerState::Dead);
+    assert_eq!(ContainerState::from("created"), ContainerState::Created);
+    assert_eq!(ContainerState::from("removing"), ContainerState::Removing);
+    assert_eq!(ContainerState::from("unknown"), ContainerState::Unknown);
+    assert_eq!(ContainerState::from("invalid"), ContainerState::Unknown);
   }
 
   #[test]
@@ -1350,9 +1352,9 @@ mod tests {
   #[test]
   fn test_container_state_case_insensitive() {
     // Docker API can return states in different cases
-    assert_eq!(ContainerState::from_str("RUNNING"), ContainerState::Running);
-    assert_eq!(ContainerState::from_str("Running"), ContainerState::Running);
-    assert_eq!(ContainerState::from_str("RuNnInG"), ContainerState::Running);
+    assert_eq!(ContainerState::from("RUNNING"), ContainerState::Running);
+    assert_eq!(ContainerState::from("Running"), ContainerState::Running);
+    assert_eq!(ContainerState::from("RuNnInG"), ContainerState::Running);
   }
 
   #[test]

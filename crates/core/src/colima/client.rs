@@ -4,7 +4,7 @@ use std::process::Stdio;
 use super::{
   ColimaConfig, ColimaVm, ModelRunner, MountType, VmArch, VmFileEntry, VmOsInfo, VmRuntime, VmStatus, VmType,
 };
-use crate::utils::colima_cmd;
+use crate::process::colima_cmd;
 
 pub struct ColimaClient;
 

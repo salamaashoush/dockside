@@ -14,8 +14,8 @@ pub enum PodPhase {
   Unknown,
 }
 
-impl PodPhase {
-  pub fn from_str(s: &str) -> Self {
+impl From<&str> for PodPhase {
+  fn from(s: &str) -> Self {
     match s {
       "Running" => PodPhase::Running,
       "Pending" => PodPhase::Pending,
@@ -24,7 +24,9 @@ impl PodPhase {
       _ => PodPhase::Unknown,
     }
   }
+}
 
+impl PodPhase {
   pub fn is_running(self) -> bool {
     matches!(self, PodPhase::Running)
   }
@@ -112,7 +114,7 @@ impl PodInfo {
 
     let phase = status
       .and_then(|s| s.phase.as_ref())
-      .map(|p| PodPhase::from_str(p))
+      .map(|p| PodPhase::from(p.as_str()))
       .unwrap_or_default();
 
     let node = spec.and_then(|s| s.node_name.clone());
@@ -1023,12 +1025,12 @@ mod tests {
 
   #[test]
   fn test_pod_phase_from_str() {
-    assert_eq!(PodPhase::from_str("Running"), PodPhase::Running);
-    assert_eq!(PodPhase::from_str("Pending"), PodPhase::Pending);
-    assert_eq!(PodPhase::from_str("Succeeded"), PodPhase::Succeeded);
-    assert_eq!(PodPhase::from_str("Failed"), PodPhase::Failed);
-    assert_eq!(PodPhase::from_str("Unknown"), PodPhase::Unknown);
-    assert_eq!(PodPhase::from_str("invalid"), PodPhase::Unknown);
+    assert_eq!(PodPhase::from("Running"), PodPhase::Running);
+    assert_eq!(PodPhase::from("Pending"), PodPhase::Pending);
+    assert_eq!(PodPhase::from("Succeeded"), PodPhase::Succeeded);
+    assert_eq!(PodPhase::from("Failed"), PodPhase::Failed);
+    assert_eq!(PodPhase::from("Unknown"), PodPhase::Unknown);
+    assert_eq!(PodPhase::from("invalid"), PodPhase::Unknown);
   }
 
   #[test]
@@ -1219,9 +1221,9 @@ mod tests {
   fn test_pod_phase_case_sensitive() {
     // Unlike Docker ContainerState, Kubernetes PodPhase is case-sensitive
     // This documents the expected behavior
-    assert_eq!(PodPhase::from_str("running"), PodPhase::Unknown); // lowercase
-    assert_eq!(PodPhase::from_str("RUNNING"), PodPhase::Unknown); // uppercase
-    assert_eq!(PodPhase::from_str("Running"), PodPhase::Running); // correct case
+    assert_eq!(PodPhase::from("running"), PodPhase::Unknown); // lowercase
+    assert_eq!(PodPhase::from("RUNNING"), PodPhase::Unknown); // uppercase
+    assert_eq!(PodPhase::from("Running"), PodPhase::Running); // correct case
   }
 
   #[test]

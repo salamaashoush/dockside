@@ -1,3 +1,13 @@
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+repository = "https://github.com/salamaashoush/dockside"
+
 [package]
 name = "dockside"
 version = "0.5.0"
@@ -28,6 +38,7 @@ path = "src/bin/dockside_helper.rs"
 driver = ["gpui-kit/driver"]
 
 [dependencies]
+dockside-core = { path = "crates/core" }
 gpui-kit = "1.1"
 
 anyhow = "1"
@@ -80,7 +91,7 @@ libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "2ebb50
 portable-pty = "0.9"
 
 [dev-dependencies]
-criterion = "0.8"
+tokio = { version = "1", features = ["test-util"] }
 gpui-kit = { version = "1.1", features = ["test-support"] }
 
 # ==================== cargo-packager ====================
@@ -196,7 +207,7 @@ lto = true
 
 # ==================== Lints ====================
 
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 rust_2018_idioms = { level = "warn", priority = -1 }
 trivial_casts = "warn"
@@ -204,7 +215,7 @@ trivial_numeric_casts = "warn"
 unused_lifetimes = "warn"
 unused_qualifications = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 # Restriction lints
 dbg_macro = "warn"
 todo = "warn"
@@ -248,3 +259,6 @@ redundant_else = "warn"
 semicolon_if_nothing_returned = "warn"
 unnested_or_patterns = "warn"
 unused_self = "warn"
+
+[lints]
+workspace = true

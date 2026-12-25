@@ -11,51 +11,32 @@ use kube::{
 };
 use serde_json::json;
 use std::fmt::Write as _;
+use std::path::Path;
 use std::time::Duration;
 
 use k8s_openapi::api::core::v1::Service;
 
+use super::ClusterSession;
 use super::diagnostics::first_existing_known_kubeconfig;
 use super::types::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
   NamespaceInfo, NodeInfo, NodeTaint, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
-/// Kubernetes client wrapper
+/// Kubernetes client wrapper. Cloning shares the connection.
+#[derive(Clone)]
 pub struct KubeClient {
-  client: Client,
+  pub(super) client: Client,
 }
 
 impl KubeClient {
-  /// Create a `KubeClient` for the user's active context.
+  /// Connect to the cluster `session` names, without changing the kubeconfig.
   ///
-  /// Resolves the context from `settings.kube_context` (empty = the
-  /// kubeconfig's own `current-context`). Includes VPN-aware fallback:
-  /// if the server URL uses a VM IP that's unreachable, automatically
-  /// tries localhost with the same port.
-  pub async fn new() -> Result<Self> {
-    let settings = crate::state::AppSettings::load();
-    let ctx = if settings.kube_context.is_empty() {
-      None
-    } else {
-      Some(settings.kube_context.clone())
-    };
-    Self::for_context(ctx.as_deref()).await
-  }
-
-  /// Create a `KubeClient` bound to a specific kubeconfig context.
-  ///
-  /// `None` keeps prior behaviour: standard `Config::infer` (respects
-  /// `KUBECONFIG`, `~/.kube/config`, in-cluster) with a fallback to known
-  /// distro paths. `Some(name)` activates that named context without
-  /// mutating the on-disk kubeconfig.
-  pub async fn for_context(context: Option<&str>) -> Result<Self> {
-    // Honor the user's `kubeconfig_path` setting if set, then standard
-    // `Config::infer` (which respects KUBECONFIG and ~/.kube/config),
-    // then fall back to known distro paths (k3s, kubeadm, microk8s) so
-    // a fresh native install with no `~/.kube/config` still works.
-    let custom_path = crate::state::AppSettings::load().kubeconfig_path;
-    let config = if custom_path.is_empty() && context.is_none() {
+  /// Falls back to the kubeconfig of a locally installed distribution (k3s,
+  /// kubeadm, microk8s), and to localhost when a VM address is unreachable.
+  pub async fn connect_to(session: &ClusterSession) -> Result<Self> {
+    let context = session.context.as_deref();
+    let config = if session.kubeconfig.is_none() && context.is_none() {
       match Config::infer().await {
         Ok(c) => c,
         Err(infer_err) => {
@@ -73,7 +54,7 @@ impl KubeClient {
         }
       }
     } else {
-      let kubeconfig = resolve_kubeconfig()?;
+      let kubeconfig = resolve_kubeconfig(session.kubeconfig.as_deref())?;
       let options = KubeConfigOptions {
         context: context.map(str::to_string),
         ..KubeConfigOptions::default()
@@ -1703,13 +1684,11 @@ pub struct ServicePortConfig {
 // Kubeconfig context discovery
 // ============================================================================
 
-/// Resolve the kubeconfig the same way `KubeClient::new` does, but as a raw
-/// parsed document (no API connection). Honors `settings.kubeconfig_path`,
-/// then `$KUBECONFIG`/`~/.kube/config` (with merge), then known distro paths.
-fn resolve_kubeconfig() -> Result<Kubeconfig> {
-  let custom_path = crate::state::AppSettings::load().kubeconfig_path;
-  if !custom_path.is_empty() {
-    return Kubeconfig::read_from(&custom_path).with_context(|| format!("Failed to read kubeconfig at {custom_path}"));
+/// Read the kubeconfig without connecting: `custom` if given, else
+/// `$KUBECONFIG` or `~/.kube/config`, else a known distribution's path.
+fn resolve_kubeconfig(custom: Option<&Path>) -> Result<Kubeconfig> {
+  if let Some(path) = custom {
+    return Kubeconfig::read_from(path).with_context(|| format!("Failed to read kubeconfig at {}", path.display()));
   }
   match Kubeconfig::read() {
     Ok(kc) => Ok(kc),
@@ -1728,8 +1707,8 @@ fn resolve_kubeconfig() -> Result<Kubeconfig> {
 /// file + resolved server. Mirrors `kubectl config get-contexts` but
 /// keeps per-file provenance for the Clusters editor.
 #[must_use]
-pub fn list_kube_contexts() -> Vec<KubeContextInfo> {
-  let (entries, _current) = super::kubeconfig::Kubeconfigs::discover().list();
+pub fn list_kube_contexts(kubeconfig: Option<&Path>) -> Vec<KubeContextInfo> {
+  let (entries, _current) = super::kubeconfig::Kubeconfigs::discover(kubeconfig).list();
   entries
     .into_iter()
     .map(|e| KubeContextInfo {
