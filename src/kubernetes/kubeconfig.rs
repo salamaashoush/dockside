@@ -7,12 +7,12 @@
 //! to the first file (the "primary"). Writes are atomic (temp file in
 //! the same dir + rename) with a one-time `<file>.dockside.bak` backup,
 //! and unknown YAML keys are preserved because we mutate a
-//! `serde_yaml::Value` tree rather than the typed `kube` struct.
+//! `serde_json::Value` tree rather than the typed `kube` struct.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use serde_yaml::Value;
+use serde_json::{Map, Value};
 
 use super::diagnostics::first_existing_known_kubeconfig;
 
@@ -238,20 +238,18 @@ impl Kubeconfigs {
         .iter_mut()
         .find(|c| c.get("name").and_then(Value::as_str) == Some(old_name))
         .ok_or_else(|| anyhow!("context '{old_name}' not found in {}", path.display()))?;
-      if let Value::Mapping(m) = entry {
-        m.insert(Value::String("name".into()), Value::String(new_name.to_string()));
-        let inner = m
-          .entry(Value::String("context".into()))
-          .or_insert_with(|| Value::Mapping(serde_yaml::Mapping::new()));
-        if let Value::Mapping(cm) = inner {
+      if let Value::Object(m) = entry {
+        m.insert("name".into(), Value::String(new_name.to_string()));
+        let inner = m.entry("context").or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(cm) = inner {
           if let Some(ns) = namespace {
-            cm.insert(Value::String("namespace".into()), Value::String(ns.to_string()));
+            cm.insert("namespace".into(), Value::String(ns.to_string()));
           }
           if let Some(u) = user {
-            cm.insert(Value::String("user".into()), Value::String(u.to_string()));
+            cm.insert("user".into(), Value::String(u.to_string()));
           }
           if let Some(cl) = cluster {
-            cm.insert(Value::String("cluster".into()), Value::String(cl.to_string()));
+            cm.insert("cluster".into(), Value::String(cl.to_string()));
           }
         }
       }
@@ -277,43 +275,37 @@ impl Kubeconfigs {
     let cluster_name = n.context_name.clone();
     let user_name = format!("{}-user", n.context_name);
 
-    let mut cluster_map = serde_yaml::Mapping::new();
-    cluster_map.insert(Value::String("server".into()), Value::String(n.server.clone()));
+    let mut cluster_map = Map::new();
+    cluster_map.insert("server".into(), Value::String(n.server.clone()));
     if n.insecure {
-      cluster_map.insert(Value::String("insecure-skip-tls-verify".into()), Value::Bool(true));
+      cluster_map.insert("insecure-skip-tls-verify".into(), Value::Bool(true));
     } else if let Some(ca) = &n.ca_pem
       && !ca.trim().is_empty()
     {
       use base64::Engine;
       let b64 = base64::engine::general_purpose::STANDARD.encode(ca.as_bytes());
-      cluster_map.insert(Value::String("certificate-authority-data".into()), Value::String(b64));
+      cluster_map.insert("certificate-authority-data".into(), Value::String(b64));
     }
     upsert_named(
       &mut doc,
       "clusters",
       &cluster_name,
       "cluster",
-      Value::Mapping(cluster_map),
+      Value::Object(cluster_map),
     );
 
     let user_map = build_user(&n.auth);
     upsert_named(&mut doc, "users", &user_name, "user", user_map);
 
-    let mut ctx_map = serde_yaml::Mapping::new();
-    ctx_map.insert(Value::String("cluster".into()), Value::String(cluster_name));
-    ctx_map.insert(Value::String("user".into()), Value::String(user_name));
+    let mut ctx_map = Map::new();
+    ctx_map.insert("cluster".into(), Value::String(cluster_name));
+    ctx_map.insert("user".into(), Value::String(user_name));
     if let Some(ns) = &n.namespace
       && !ns.trim().is_empty()
     {
-      ctx_map.insert(Value::String("namespace".into()), Value::String(ns.clone()));
+      ctx_map.insert("namespace".into(), Value::String(ns.clone()));
     }
-    upsert_named(
-      &mut doc,
-      "contexts",
-      &n.context_name,
-      "context",
-      Value::Mapping(ctx_map),
-    );
+    upsert_named(&mut doc, "contexts", &n.context_name, "context", Value::Object(ctx_map));
 
     ensure_header(&mut doc);
     save_doc(&path, &doc)
@@ -336,10 +328,7 @@ impl Kubeconfigs {
         let Some(name) = item.get("name").and_then(Value::as_str) else {
           continue;
         };
-        let payload = item
-          .get(inner)
-          .cloned()
-          .unwrap_or(Value::Mapping(serde_yaml::Mapping::new()));
+        let payload = item.get(inner).cloned().unwrap_or(Value::Object(Map::new()));
         upsert_named(&mut dst, kind, name, inner, payload);
       }
     }
@@ -351,73 +340,74 @@ impl Kubeconfigs {
 }
 
 fn build_user(auth: &AuthMethod) -> Value {
-  let mut m = serde_yaml::Mapping::new();
+  let mut m = Map::new();
   match auth {
     AuthMethod::Token(t) => {
-      m.insert(Value::String("token".into()), Value::String(t.clone()));
+      m.insert("token".into(), Value::String(t.clone()));
     }
     AuthMethod::ClientCert { cert_pem, key_pem } => {
       use base64::Engine;
       let enc = |s: &str| base64::engine::general_purpose::STANDARD.encode(s.as_bytes());
-      m.insert(
-        Value::String("client-certificate-data".into()),
-        Value::String(enc(cert_pem)),
-      );
-      m.insert(Value::String("client-key-data".into()), Value::String(enc(key_pem)));
+      m.insert("client-certificate-data".into(), Value::String(enc(cert_pem)));
+      m.insert("client-key-data".into(), Value::String(enc(key_pem)));
     }
     AuthMethod::Exec { command, args, env } => {
-      let mut exec = serde_yaml::Mapping::new();
+      let mut exec = Map::new();
       exec.insert(
-        Value::String("apiVersion".into()),
+        "apiVersion".into(),
         Value::String("client.authentication.k8s.io/v1beta1".into()),
       );
-      exec.insert(Value::String("command".into()), Value::String(command.clone()));
+      exec.insert("command".into(), Value::String(command.clone()));
       if !args.is_empty() {
         exec.insert(
-          Value::String("args".into()),
-          Value::Sequence(args.iter().cloned().map(Value::String).collect()),
+          "args".into(),
+          Value::Array(args.iter().cloned().map(Value::String).collect()),
         );
       }
       if !env.is_empty() {
         let seq = env
           .iter()
           .map(|(k, v)| {
-            let mut em = serde_yaml::Mapping::new();
-            em.insert(Value::String("name".into()), Value::String(k.clone()));
-            em.insert(Value::String("value".into()), Value::String(v.clone()));
-            Value::Mapping(em)
+            let mut em = Map::new();
+            em.insert("name".into(), Value::String(k.clone()));
+            em.insert("value".into(), Value::String(v.clone()));
+            Value::Object(em)
           })
           .collect();
-        exec.insert(Value::String("env".into()), Value::Sequence(seq));
+        exec.insert("env".into(), Value::Array(seq));
       }
-      m.insert(Value::String("exec".into()), Value::Mapping(exec));
+      m.insert("exec".into(), Value::Object(exec));
     }
   }
-  Value::Mapping(m)
+  Value::Object(m)
 }
 
-// ---- serde_yaml::Value helpers (preserve unknown keys) ----------------------
+// ---- document helpers (preserve unknown keys) ----------------------
 
 fn load_doc(path: &Path) -> Result<Value> {
   if !path.exists() {
-    let mut m = serde_yaml::Mapping::new();
-    m.insert(Value::String("apiVersion".into()), Value::String("v1".into()));
-    m.insert(Value::String("kind".into()), Value::String("Config".into()));
-    m.insert(Value::String("clusters".into()), Value::Sequence(vec![]));
-    m.insert(Value::String("contexts".into()), Value::Sequence(vec![]));
-    m.insert(Value::String("users".into()), Value::Sequence(vec![]));
-    return Ok(Value::Mapping(m));
+    let mut m = Map::new();
+    m.insert("apiVersion".into(), Value::String("v1".into()));
+    m.insert("kind".into(), Value::String("Config".into()));
+    m.insert("clusters".into(), Value::Array(vec![]));
+    m.insert("contexts".into(), Value::Array(vec![]));
+    m.insert("users".into(), Value::Array(vec![]));
+    return Ok(Value::Object(m));
   }
   let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-  let val: Value = serde_yaml::from_str(&text).with_context(|| format!("parsing {} as YAML", path.display()))?;
-  if !val.is_mapping() {
+  let val: Value = crate::yaml::from_str(&text).with_context(|| format!("parsing {} as YAML", path.display()))?;
+  if !val.is_object() {
     return Err(anyhow!("{} is not a kubeconfig mapping", path.display()));
   }
   Ok(val)
 }
 
 /// Backup once, then write atomically via a temp file in the same dir.
+/// Writes through a symlinked config and keeps the file's permissions: these
+/// files hold cluster credentials.
 fn save_doc(path: &Path, doc: &Value) -> Result<()> {
+  let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+  let path = resolved.as_path();
   if let Some(dir) = path.parent()
     && !dir.as_os_str().is_empty()
   {
@@ -429,38 +419,50 @@ fn save_doc(path: &Path, doc: &Value) -> Result<()> {
       std::fs::copy(path, &bak).with_context(|| format!("backing up to {}", bak.display()))?;
     }
   }
-  let yaml = serde_yaml::to_string(doc).context("serializing kubeconfig")?;
+  let yaml = crate::yaml::to_string(doc).context("serializing kubeconfig")?;
   let fname = path
     .file_name()
     .map_or_else(|| "config".to_string(), |f| f.to_string_lossy().into_owned());
   let tmp = path.with_file_name(format!(".{fname}.dockside.tmp"));
-  std::fs::write(&tmp, yaml).with_context(|| format!("writing {}", tmp.display()))?;
+  write_private(&tmp, yaml.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
+  if let Ok(existing) = std::fs::metadata(path) {
+    std::fs::set_permissions(&tmp, existing.permissions())
+      .with_context(|| format!("setting permissions on {}", tmp.display()))?;
+  }
   std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
   Ok(())
+}
+
+/// Write a file only its owner can read.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+  use std::io::Write;
+  let mut options = std::fs::OpenOptions::new();
+  options.write(true).create(true).truncate(true);
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  options.open(path)?.write_all(bytes)
 }
 
 fn seq<'a>(doc: &'a Value, key: &str) -> Vec<&'a Value> {
   doc
     .get(key)
-    .and_then(Value::as_sequence)
+    .and_then(Value::as_array)
     .map(|s| s.iter().collect())
     .unwrap_or_default()
 }
 
 fn seq_mut<'a>(doc: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
-  let map = doc.as_mapping_mut().expect("kubeconfig root is a mapping");
-  let entry = map
-    .entry(Value::String(key.to_string()))
-    .or_insert_with(|| Value::Sequence(vec![]));
-  if !entry.is_sequence() {
-    *entry = Value::Sequence(vec![]);
+  let map = doc.as_object_mut().expect("kubeconfig root is a mapping");
+  let entry = map.entry(key).or_insert_with(|| Value::Array(vec![]));
+  if !entry.is_array() {
+    *entry = Value::Array(vec![]);
   }
-  entry.as_sequence_mut().unwrap()
+  entry.as_array_mut().unwrap()
 }
 
 fn set_key(doc: &mut Value, key: &str, val: Value) {
-  if let Some(m) = doc.as_mapping_mut() {
-    m.insert(Value::String(key.to_string()), val);
+  if let Some(m) = doc.as_object_mut() {
+    m.insert(key.to_string(), val);
   }
 }
 
@@ -472,25 +474,23 @@ fn remove_named(doc: &mut Value, kind: &str, name: &str) {
 /// Insert-or-replace a `{ name, <inner>: payload }` entry in `kind`.
 fn upsert_named(doc: &mut Value, kind: &str, name: &str, inner: &str, payload: Value) {
   let list = seq_mut(doc, kind);
-  let mut entry = serde_yaml::Mapping::new();
-  entry.insert(Value::String("name".into()), Value::String(name.to_string()));
-  entry.insert(Value::String(inner.to_string()), payload);
+  let mut entry = Map::new();
+  entry.insert("name".into(), Value::String(name.to_string()));
+  entry.insert(inner.to_string(), payload);
   if let Some(slot) = list
     .iter_mut()
     .find(|c| c.get("name").and_then(Value::as_str) == Some(name))
   {
-    *slot = Value::Mapping(entry);
+    *slot = Value::Object(entry);
   } else {
-    list.push(Value::Mapping(entry));
+    list.push(Value::Object(entry));
   }
 }
 
 fn ensure_header(doc: &mut Value) {
-  if let Some(m) = doc.as_mapping_mut() {
-    m.entry(Value::String("apiVersion".into()))
-      .or_insert_with(|| Value::String("v1".into()));
-    m.entry(Value::String("kind".into()))
-      .or_insert_with(|| Value::String("Config".into()));
+  if let Some(m) = doc.as_object_mut() {
+    m.entry("apiVersion").or_insert_with(|| Value::String("v1".into()));
+    m.entry("kind").or_insert_with(|| Value::String("Config".into()));
   }
 }
 
@@ -585,6 +585,37 @@ custom-vendor-key: keep-me
     assert_eq!(n, 1);
     let (ctxs, _) = kc.list();
     assert_eq!(ctxs.len(), 2);
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn saving_keeps_permissions_and_symlinks() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = std::env::temp_dir().join(format!("kc-test4-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = write(&dir, "real", SAMPLE);
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let link = dir.join("config");
+    symlink(&target, &link).unwrap();
+
+    Kubeconfigs {
+      files: vec![link.clone()],
+    }
+    .set_current("beta")
+    .unwrap();
+
+    assert!(link.is_symlink());
+    assert!(std::fs::read_to_string(&target).unwrap().contains("beta"));
+    assert_eq!(target.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+
+    let fresh = dir.join("fresh");
+    Kubeconfigs {
+      files: vec![fresh.clone()],
+    }
+    .set_current("gamma")
+    .unwrap();
+    assert_eq!(fresh.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     std::fs::remove_dir_all(&dir).ok();
   }
 }
