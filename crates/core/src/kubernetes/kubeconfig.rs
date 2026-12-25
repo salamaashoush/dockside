@@ -16,6 +16,7 @@ use anyhow::{Context, Result, anyhow};
 use serde_json::{Map, Value};
 
 use super::diagnostics::first_existing_known_kubeconfig;
+use crate::files::replace_file;
 
 /// One context as shown in the Clusters view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -500,9 +501,7 @@ fn load_doc(path: &Path) -> Result<Value> {
   Ok(val)
 }
 
-/// Backup once, then write atomically via a temp file in the same dir.
-/// Writes through a symlinked config and keeps the file's permissions: these
-/// files hold cluster credentials.
+/// Backup once, then replace the file.
 fn save_doc(path: &Path, doc: &Value) -> Result<()> {
   let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
   let path = resolved.as_path();
@@ -518,27 +517,7 @@ fn save_doc(path: &Path, doc: &Value) -> Result<()> {
     }
   }
   let yaml = crate::yaml::to_string(doc).context("serializing kubeconfig")?;
-  let fname = path
-    .file_name()
-    .map_or_else(|| "config".to_string(), |f| f.to_string_lossy().into_owned());
-  let tmp = path.with_file_name(format!(".{fname}.dockside.tmp"));
-  write_private(&tmp, yaml.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-  if let Ok(existing) = std::fs::metadata(path) {
-    std::fs::set_permissions(&tmp, existing.permissions())
-      .with_context(|| format!("setting permissions on {}", tmp.display()))?;
-  }
-  std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
-  Ok(())
-}
-
-/// Write a file only its owner can read.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-  use std::io::Write;
-  let mut options = std::fs::OpenOptions::new();
-  options.write(true).create(true).truncate(true);
-  #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  options.open(path)?.write_all(bytes)
+  replace_file(path, yaml.as_bytes())
 }
 
 fn seq<'a>(doc: &'a Value, key: &str) -> Vec<&'a Value> {

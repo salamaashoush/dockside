@@ -4,7 +4,7 @@ use gpui_kit::App;
 
 use crate::services::{TaskStage, advance_stage, complete_task, fail_task, start_staged_task, start_task};
 use crate::state::{StateChanged, docker_state};
-use dockside_core::colima::ColimaClient;
+use dockside_core::colima::{ColimaClient, ColimaConfig};
 use dockside_core::process::{colima_cmd, kubectl_cmd};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -300,7 +300,11 @@ pub fn enable_kubernetes(name: String, cx: &mut App) {
         async move {
           // Read existing config and enable kubernetes
           let name_opt = if name == "default" { None } else { Some(name.as_str()) };
-          let mut config = ColimaClient::read_config(name_opt).unwrap_or_default();
+          let mut config = if ColimaClient::config_path(name_opt).exists() {
+            ColimaClient::read_config(name_opt)?
+          } else {
+            ColimaConfig::default()
+          };
           config.kubernetes.enabled = true;
           ColimaClient::start_with_config(&name, &config)
         }

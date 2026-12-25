@@ -60,6 +60,11 @@ pub fn finish_operation<T: 'static>(
   });
 }
 
+/// Tell the user about something that failed before there was a task for it.
+pub fn report_failure(error: String, cx: &mut App) {
+  notify(cx, DispatcherEvent::TaskFailed { error });
+}
+
 fn notify(cx: &mut App, event: DispatcherEvent) {
   dispatcher(cx).update(cx, |_, cx| cx.emit(event));
 }

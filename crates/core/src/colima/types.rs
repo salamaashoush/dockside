@@ -324,6 +324,7 @@ pub struct VmOsInfo {
 /// Kubernetes cluster configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct KubernetesConfig {
+  #[serde(default)]
   pub enabled: bool,
   #[serde(default)]
   pub version: String,
@@ -392,12 +393,12 @@ pub struct ColimaConfig {
   #[serde(default = "default_disk")]
   pub disk: u32,
   #[serde(default = "default_memory")]
-  pub memory: u32,
+  pub memory: f64,
   #[serde(default)]
   pub arch: VmArch,
   #[serde(default)]
   pub runtime: VmRuntime,
-  #[serde(default, skip_serializing_if = "String::is_empty")]
+  #[serde(default)]
   pub hostname: String,
   #[serde(default)]
   pub kubernetes: KubernetesConfig,
@@ -407,7 +408,7 @@ pub struct ColimaConfig {
   pub network: NetworkConfig,
   #[serde(default, rename = "forwardAgent")]
   pub forward_agent: bool,
-  #[serde(default, skip_serializing_if = "is_empty_object")]
+  #[serde(default)]
   pub docker: serde_json::Value,
   #[serde(default, rename = "vmType")]
   pub vm_type: VmType,
@@ -425,32 +426,28 @@ pub struct ColimaConfig {
   pub mount_inotify: bool,
   #[serde(default = "default_cpu_type", rename = "cpuType")]
   pub cpu_type: String,
-  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[serde(default)]
   pub provision: Vec<ProvisionScript>,
   #[serde(default = "default_true", rename = "sshConfig")]
   pub ssh_config: bool,
   #[serde(default, rename = "sshPort")]
   pub ssh_port: u32,
-  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  #[serde(default)]
   pub mounts: Vec<MountConfig>,
-  #[serde(default, skip_serializing_if = "String::is_empty", rename = "diskImage")]
+  #[serde(default, rename = "diskImage")]
   pub disk_image: String,
   #[serde(default = "default_root_disk", rename = "rootDisk")]
   pub root_disk: u32,
-  #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+  #[serde(default)]
   pub env: HashMap<String, String>,
-}
-
-fn is_empty_object(v: &serde_json::Value) -> bool {
-  v.as_object().is_some_and(serde_json::Map::is_empty)
 }
 
 fn default_cpu() -> u32 {
   2
 }
 
-fn default_memory() -> u32 {
-  2
+fn default_memory() -> f64 {
+  2.0
 }
 
 fn default_disk() -> u32 {
@@ -959,7 +956,7 @@ mod tests {
   fn test_colima_config_default() {
     let config = ColimaConfig::default();
     assert_eq!(config.cpu, 2);
-    assert_eq!(config.memory, 2);
+    assert!((config.memory - 2.0).abs() < f64::EPSILON);
     assert_eq!(config.disk, 100);
     assert_eq!(config.arch, VmArch::Host);
     assert_eq!(config.runtime, VmRuntime::Docker);

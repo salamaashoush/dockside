@@ -50,6 +50,10 @@ mod client_stub {
       unsupported()
     }
 
+    pub fn create(_profile: &str, _config: &ColimaConfig) -> Result<()> {
+      unsupported()
+    }
+
     pub fn start_existing(_name: Option<&str>) -> Result<()> {
       unsupported()
     }
@@ -64,10 +68,6 @@ mod client_stub {
 
     pub fn delete(_name: Option<&str>, _force: bool) -> Result<()> {
       unsupported()
-    }
-
-    pub fn socket_path(_name: Option<&str>) -> String {
-      String::new()
     }
 
     pub fn run_command(_name: Option<&str>, _command: &str) -> Result<String> {

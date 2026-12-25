@@ -18,8 +18,8 @@ use gpui_kit::{
 };
 
 use dockside_core::colima::{
-  ColimaConfig, ColimaVm, KubernetesConfig, MountConfig, MountType, NetworkConfig, NetworkMode, PortForwarder,
-  ProvisionMode, ProvisionScript, VmArch, VmRuntime, VmType,
+  ColimaConfig, KubernetesConfig, MountConfig, MountType, NetworkConfig, NetworkMode, PortForwarder, ProvisionMode,
+  ProvisionScript, VmArch, VmRuntime, VmType,
 };
 
 /// Tab indices for machine dialog
@@ -38,26 +38,6 @@ pub enum MachineDialogTab {
   Provision = 8,
 }
 
-/// Mode for the machine dialog - Create new or Edit existing
-#[derive(Clone)]
-pub enum MachineDialogMode {
-  Create,
-  Edit(ColimaVm),
-}
-
-impl MachineDialogMode {
-  pub fn is_edit(&self) -> bool {
-    matches!(self, MachineDialogMode::Edit(_))
-  }
-
-  pub fn machine(&self) -> Option<&ColimaVm> {
-    match self {
-      MachineDialogMode::Create => None,
-      MachineDialogMode::Edit(m) => Some(m),
-    }
-  }
-}
-
 /// Type alias for tab change callback
 type TabChangeCallback = Rc<dyn Fn(&MachineDialogTab, &mut Window, &mut App)>;
 
@@ -73,7 +53,10 @@ struct DialogColors {
 /// Unified form state for creating or editing a Colima machine
 pub struct MachineDialog {
   focus_handle: FocusHandle,
-  mode: MachineDialogMode,
+  /// The machine being edited, or `None` for a new one.
+  editing: Option<String>,
+  /// What the machine is set to now. Settings without a field are kept.
+  config: ColimaConfig,
   active_tab: MachineDialogTab,
 
   // Basic inputs
@@ -149,69 +132,61 @@ pub struct MachineDialog {
 impl MachineDialog {
   /// Create a new dialog for creating a machine
   pub fn new_create(cx: &mut Context<'_, Self>) -> Self {
-    Self::new_with_mode(MachineDialogMode::Create, cx)
+    let settings = &crate::state::settings_state(cx).read(cx).settings;
+    let config = ColimaConfig {
+      cpu: settings.colima_default_cpus,
+      memory: f64::from(settings.colima_default_memory_gb),
+      disk: settings.colima_default_disk_gb,
+      ..ColimaConfig::default()
+    };
+    Self::with_config(None, config, cx)
   }
 
   /// Create a new dialog for editing an existing machine
-  pub fn new_edit(machine: ColimaVm, cx: &mut Context<'_, Self>) -> Self {
-    Self::new_with_mode(MachineDialogMode::Edit(machine), cx)
+  pub fn new_edit(name: String, config: ColimaConfig, cx: &mut Context<'_, Self>) -> Self {
+    Self::with_config(Some(name), config, cx)
   }
 
-  fn new_with_mode(mode: MachineDialogMode, cx: &mut Context<'_, Self>) -> Self {
+  fn with_config(editing: Option<String>, config: ColimaConfig, cx: &mut Context<'_, Self>) -> Self {
     let focus_handle = cx.focus_handle();
-
-    // Extract initial values from machine if editing
-    let (runtime, vm_type, arch, mount_type, kubernetes, network_address, rosetta, ssh_agent) =
-      if let Some(machine) = mode.machine() {
-        (
-          machine.runtime,
-          machine.vm_type.unwrap_or(VmType::Vz),
-          machine.arch,
-          machine.mount_type.unwrap_or(MountType::Virtiofs),
-          machine.kubernetes,
-          machine.address.is_some(),
-          machine.rosetta,
-          machine.ssh_agent,
-        )
-      } else {
-        (
-          VmRuntime::Docker,
-          VmType::default(),
-          VmArch::default(),
-          MountType::default(),
-          false,
-          false,
-          false,
-          false,
-        )
-      };
+    let sorted = |map: &std::collections::HashMap<String, String>| {
+      let mut pairs: Vec<_> = map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+      pairs.sort();
+      pairs
+    };
+    let docker_list = |key: &str| {
+      config.docker[key]
+        .as_array()
+        .map(|values| values.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+    };
 
     Self {
       focus_handle,
-      mode,
+      editing,
       active_tab: MachineDialogTab::Basic,
       name_input: None,
       cpus_input: None,
       memory_input: None,
       disk_input: None,
       hostname_input: None,
-      runtime,
-      vm_type,
-      arch,
-      mount_type,
-      network_mode: NetworkMode::default(),
-      port_forwarder: PortForwarder::default(),
-      kubernetes,
-      network_address,
-      network_host_addresses: false,
-      network_preferred_route: false,
-      rosetta,
-      ssh_agent,
-      ssh_config: true,
-      nested_virtualization: false,
-      binfmt: true,
-      mount_inotify: false,
-      activate: true,
+      runtime: config.runtime,
+      vm_type: config.vm_type,
+      arch: config.arch,
+      mount_type: config.mount_type,
+      network_mode: config.network.mode,
+      port_forwarder: config.port_forwarder,
+      kubernetes: config.kubernetes.enabled,
+      network_address: config.network.address,
+      network_host_addresses: config.network.host_addresses,
+      network_preferred_route: config.network.preferred_route,
+      rosetta: config.rosetta,
+      ssh_agent: config.forward_agent,
+      ssh_config: config.ssh_config,
+      nested_virtualization: config.nested_virtualization,
+      binfmt: config.binfmt,
+      mount_inotify: config.mount_inotify,
+      activate: config.auto_activate,
       cpu_type_input: None,
       disk_image_input: None,
       root_disk_input: None,
@@ -220,181 +195,67 @@ impl MachineDialog {
       dns_input: None,
       dns_host_name_input: None,
       dns_host_ip_input: None,
-      dns_servers: Vec::new(),
-      dns_hosts: Vec::new(),
+      dns_servers: config.network.dns.clone(),
+      dns_hosts: sorted(&config.network.dns_hosts),
       mount_location_input: None,
       mount_writable: true,
-      mounts: Vec::new(),
+      mounts: config.mounts.clone(),
       k8s_version_input: None,
       k3s_args_input: None,
       k3s_port_input: None,
       env_key_input: None,
       env_value_input: None,
-      env_vars: Vec::new(),
-      docker_buildkit: true,
+      env_vars: sorted(&config.env),
+      docker_buildkit: config.docker["features"]["buildkit"].as_bool().unwrap_or(true),
       insecure_registry_input: None,
-      insecure_registries: Vec::new(),
+      insecure_registries: docker_list("insecure-registries"),
       registry_mirror_input: None,
-      registry_mirrors: Vec::new(),
+      registry_mirrors: docker_list("registry-mirrors"),
       provision_script_input: None,
       provision_mode: ProvisionMode::System,
-      provision_scripts: Vec::new(),
+      provision_scripts: config.provision.clone(),
+      config,
     }
   }
 
   fn ensure_inputs(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    let machine = self.mode.machine();
-
-    // Name input (only for create mode)
-    if self.name_input.is_none() {
-      let default_name = machine.map_or_else(|| "default".to_string(), |m| m.name.clone());
-      self.name_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("Machine name");
-        state.insert(&default_name, window, cx);
-        state
-      }));
+    if self.name_input.is_some() {
+      return;
     }
-
-    // Default CPU/Mem/Disk pulled from app settings when creating a
-    // brand new machine (no existing machine to clone from).
-    let app = crate::state::settings_state(cx).read(cx).settings.clone();
-
-    // CPUs input
-    if self.cpus_input.is_none() {
-      let default_cpus = machine.map_or_else(|| app.colima_default_cpus.to_string(), |m| m.cpus.to_string());
-      self.cpus_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("CPUs");
-        state.insert(&default_cpus, window, cx);
-        state
-      }));
-    }
-
-    // Memory input
-    if self.memory_input.is_none() {
-      let default_memory = machine.map_or_else(
-        || app.colima_default_memory_gb.to_string(),
-        |m| format!("{:.0}", m.memory_gb()),
-      );
-      self.memory_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("Memory (GB)");
-        state.insert(&default_memory, window, cx);
-        state
-      }));
-    }
-
-    // Disk input
-    if self.disk_input.is_none() {
-      let default_disk = machine.map_or_else(
-        || app.colima_default_disk_gb.to_string(),
-        |m| format!("{:.0}", m.disk_gb()),
-      );
-      self.disk_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("Disk (GB)");
-        state.insert(&default_disk, window, cx);
-        state
-      }));
-    }
-
-    // Hostname input
-    if self.hostname_input.is_none() {
-      self.hostname_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Hostname (optional)")));
-    }
-
-    // Advanced inputs
-    if self.cpu_type_input.is_none() {
-      self.cpu_type_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("CPU type (optional)")));
-    }
-
-    if self.disk_image_input.is_none() {
-      self.disk_image_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Path to disk image")));
-    }
-
-    if self.root_disk_input.is_none() {
-      self.root_disk_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("Root disk (GB)");
-        state.insert("20", window, cx);
-        state
-      }));
-    }
-
-    // Network inputs
-    if self.network_interface_input.is_none() {
-      self.network_interface_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("Interface (e.g., en0)");
-        state.insert("en0", window, cx);
-        state
-      }));
-    }
-
-    if self.ssh_port_input.is_none() {
-      self.ssh_port_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("SSH port (0 = auto)")));
-    }
-
-    if self.dns_input.is_none() {
-      self.dns_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("DNS server (e.g., 8.8.8.8)")));
-    }
-
-    if self.dns_host_name_input.is_none() {
-      self.dns_host_name_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Hostname")));
-    }
-
-    if self.dns_host_ip_input.is_none() {
-      self.dns_host_ip_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("IP address")));
-    }
-
-    // Mount inputs
-    if self.mount_location_input.is_none() {
-      self.mount_location_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("Path (e.g., /Users)")));
-    }
-
-    // Kubernetes inputs
-    if self.k8s_version_input.is_none() {
-      self.k8s_version_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("K8s version (e.g., v1.28)")));
-    }
-
-    if self.k3s_args_input.is_none() {
-      self.k3s_args_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("K3s args (space separated)");
-        state.insert("--disable=traefik", window, cx);
-        state
-      }));
-    }
-
-    if self.k3s_port_input.is_none() {
-      self.k3s_port_input = Some(cx.new(|cx| {
-        let mut state = InputState::new(window, cx).placeholder("K3s port");
-        state.insert("6443", window, cx);
-        state
-      }));
-    }
-
-    // Environment variable inputs
-    if self.env_key_input.is_none() {
-      self.env_key_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("KEY")));
-    }
-
-    if self.env_value_input.is_none() {
-      self.env_value_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("value")));
-    }
-
-    // Docker engine inputs
-    if self.insecure_registry_input.is_none() {
-      self.insecure_registry_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("registry:port")));
-    }
-
-    if self.registry_mirror_input.is_none() {
-      self.registry_mirror_input =
-        Some(cx.new(|cx| InputState::new(window, cx).placeholder("https://mirror.example.com")));
-    }
-
-    // Provision script input (multiline with bash syntax)
-    if self.provision_script_input.is_none() {
-      self.provision_script_input = Some(cx.new(|cx| {
-        EditorState::new(window, cx)
-          .language("bash")
-          .placeholder("Enter your bash script here...")
-      }));
-    }
+    let mut input = |hint: &'static str, value: String| {
+      Some(cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value)))
+    };
+    let config = &self.config;
+    let blank = String::new;
+    self.name_input = input(
+      "Machine name",
+      self.editing.clone().unwrap_or_else(|| "default".to_string()),
+    );
+    self.cpus_input = input("CPUs", config.cpu.to_string());
+    self.memory_input = input("Memory (GB)", config.memory.to_string());
+    self.disk_input = input("Disk (GB)", config.disk.to_string());
+    self.hostname_input = input("Hostname (optional)", config.hostname.clone());
+    self.cpu_type_input = input("CPU type (optional)", config.cpu_type.clone());
+    self.disk_image_input = input("Path to disk image", config.disk_image.clone());
+    self.root_disk_input = input("Root disk (GB)", config.root_disk.to_string());
+    self.network_interface_input = input("Interface (e.g., en0)", config.network.interface.clone());
+    self.ssh_port_input = input("SSH port (0 = auto)", config.ssh_port.to_string());
+    self.dns_input = input("DNS server (e.g., 8.8.8.8)", blank());
+    self.dns_host_name_input = input("Hostname", blank());
+    self.dns_host_ip_input = input("IP address", blank());
+    self.mount_location_input = input("Path (e.g., /Users)", blank());
+    self.k8s_version_input = input("K8s version (e.g., v1.28)", config.kubernetes.version.clone());
+    self.k3s_args_input = input("K3s args (space separated)", config.kubernetes.k3s_args.join(" "));
+    self.k3s_port_input = input("K3s port", config.kubernetes.port.to_string());
+    self.env_key_input = input("KEY", blank());
+    self.env_value_input = input("value", blank());
+    self.insecure_registry_input = input("registry:port", blank());
+    self.registry_mirror_input = input("https://mirror.example.com", blank());
+    self.provision_script_input = Some(cx.new(|cx| {
+      EditorState::new(window, cx)
+        .language("bash")
+        .placeholder("Enter your bash script here...")
+    }));
   }
 
   /// Get the profile name for this machine
@@ -407,110 +268,38 @@ impl MachineDialog {
 
   /// Build a `ColimaConfig` from the dialog state
   pub fn get_config(&self, cx: &App) -> ColimaConfig {
-    let cpus: u32 = self
-      .cpus_input
-      .as_ref()
-      .map_or(2, |s| s.read(cx).text().to_string().parse().unwrap_or(2));
-    let memory: u32 = self
-      .memory_input
-      .as_ref()
-      .map_or(2, |s| s.read(cx).text().to_string().parse().unwrap_or(2));
-    let disk: u32 = self
-      .disk_input
-      .as_ref()
-      .map_or(100, |s| s.read(cx).text().to_string().parse().unwrap_or(100));
-
-    let hostname = self
-      .hostname_input
-      .as_ref()
-      .map(|s| s.read(cx).text().to_string())
-      .unwrap_or_default();
-
-    let cpu_type = self
-      .cpu_type_input
-      .as_ref()
-      .map(|s| s.read(cx).text().to_string())
-      .filter(|s| !s.is_empty())
-      .unwrap_or_else(|| "host".to_string());
-
-    let disk_image = self
-      .disk_image_input
-      .as_ref()
-      .map(|s| s.read(cx).text().to_string())
-      .unwrap_or_default();
-
-    let root_disk: u32 = self
-      .root_disk_input
-      .as_ref()
-      .and_then(|s| s.read(cx).text().to_string().parse().ok())
-      .unwrap_or(20);
-
-    let network_interface = self
-      .network_interface_input
-      .as_ref()
-      .map(|s| s.read(cx).text().to_string())
-      .filter(|s| !s.is_empty())
-      .unwrap_or_else(|| "en0".to_string());
-
-    let ssh_port: u32 = self
-      .ssh_port_input
-      .as_ref()
-      .and_then(|s| s.read(cx).text().to_string().parse().ok())
-      .unwrap_or(0);
-
-    let kubernetes_version = self
-      .k8s_version_input
-      .as_ref()
-      .map(|s| s.read(cx).text().to_string())
-      .unwrap_or_default();
-
-    let k3s_args: Vec<String> = self.k3s_args_input.as_ref().map_or_else(
-      || vec!["--disable=traefik".to_string()],
-      |s| {
-        s.read(cx)
-          .text()
-          .to_string()
-          .split_whitespace()
-          .map(String::from)
-          .collect()
-      },
-    );
-
-    let k3s_port: u32 = self
-      .k3s_port_input
-      .as_ref()
-      .and_then(|s| s.read(cx).text().to_string().parse().ok())
-      .unwrap_or(0);
-
-    // Build DNS hosts map
-    let dns_hosts: std::collections::HashMap<String, String> =
-      self.dns_hosts.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-
-    // Build env map
-    let env: std::collections::HashMap<String, String> =
-      self.env_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-
+    let text = |input: &Option<Entity<InputState>>, unset: &str| {
+      input
+        .as_ref()
+        .map_or_else(|| unset.to_string(), |input| input.read(cx).value().trim().to_string())
+    };
+    // A number that isn't one leaves the setting as it is.
+    let number = |input: &Option<Entity<InputState>>, now: u32| text(input, "").parse().unwrap_or(now);
+    let now = &self.config;
     ColimaConfig {
-      cpu: cpus,
-      disk,
-      memory,
+      cpu: number(&self.cpus_input, now.cpu),
+      disk: number(&self.disk_input, now.disk),
+      memory: text(&self.memory_input, "").parse().unwrap_or(now.memory),
       arch: self.arch,
       runtime: self.runtime,
-      hostname,
+      hostname: text(&self.hostname_input, &now.hostname),
       kubernetes: KubernetesConfig {
         enabled: self.kubernetes,
-        version: kubernetes_version,
-        k3s_args,
-        port: k3s_port,
+        version: text(&self.k8s_version_input, &now.kubernetes.version),
+        k3s_args: self.k3s_args_input.as_ref().map_or_else(
+          || now.kubernetes.k3s_args.clone(),
+          |input| input.read(cx).value().split_whitespace().map(String::from).collect(),
+        ),
+        port: number(&self.k3s_port_input, now.kubernetes.port),
       },
       auto_activate: self.activate,
       network: NetworkConfig {
         address: self.network_address,
         mode: self.network_mode,
-        interface: network_interface,
+        interface: text(&self.network_interface_input, &now.network.interface),
         preferred_route: self.network_preferred_route,
         dns: self.dns_servers.clone(),
-        dns_hosts,
+        dns_hosts: self.dns_hosts.iter().cloned().collect(),
         host_addresses: self.network_host_addresses,
       },
       forward_agent: self.ssh_agent,
@@ -522,55 +311,37 @@ impl MachineDialog {
       nested_virtualization: self.nested_virtualization,
       mount_type: self.mount_type,
       mount_inotify: self.mount_inotify,
-      cpu_type,
+      cpu_type: text(&self.cpu_type_input, &now.cpu_type),
       provision: self.provision_scripts.clone(),
       ssh_config: self.ssh_config,
-      ssh_port,
+      ssh_port: number(&self.ssh_port_input, now.ssh_port),
       mounts: self.mounts.clone(),
-      disk_image,
-      root_disk,
-      env,
+      disk_image: text(&self.disk_image_input, &now.disk_image),
+      root_disk: number(&self.root_disk_input, now.root_disk),
+      env: self.env_vars.iter().cloned().collect(),
     }
   }
 
-  /// Get Docker engine configuration as JSON for the colima config
-  pub fn get_docker_config(&self) -> serde_json::Value {
-    let mut config = serde_json::Map::new();
-
-    // BuildKit feature
-    let mut features = serde_json::Map::new();
-    features.insert("buildkit".to_string(), serde_json::Value::Bool(self.docker_buildkit));
-    config.insert("features".to_string(), serde_json::Value::Object(features));
-
-    // Insecure registries
-    if !self.insecure_registries.is_empty() {
-      config.insert(
-        "insecure-registries".to_string(),
-        serde_json::Value::Array(
-          self
-            .insecure_registries
-            .iter()
-            .map(|s| serde_json::Value::String(s.clone()))
-            .collect(),
-        ),
-      );
+  /// The Docker engine's settings, including those this dialog has no field
+  /// for.
+  fn get_docker_config(&self) -> serde_json::Value {
+    let mut docker = self.config.docker.as_object().cloned().unwrap_or_default();
+    let buildkit = &self.config.docker["features"]["buildkit"];
+    if buildkit.as_bool().unwrap_or(true) != self.docker_buildkit {
+      let features = docker.entry("features").or_insert_with(|| serde_json::json!({}));
+      features["buildkit"] = self.docker_buildkit.into();
     }
-
-    // Registry mirrors
-    if !self.registry_mirrors.is_empty() {
-      config.insert(
-        "registry-mirrors".to_string(),
-        serde_json::Value::Array(
-          self
-            .registry_mirrors
-            .iter()
-            .map(|s| serde_json::Value::String(s.clone()))
-            .collect(),
-        ),
-      );
+    for (key, values) in [
+      ("insecure-registries", &self.insecure_registries),
+      ("registry-mirrors", &self.registry_mirrors),
+    ] {
+      if values.is_empty() {
+        docker.remove(key);
+      } else {
+        docker.insert(key.to_string(), values.clone().into());
+      }
     }
-
-    serde_json::Value::Object(config)
+    docker.into()
   }
 
   fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui_kit::Div {
@@ -624,8 +395,8 @@ impl MachineDialog {
     let memory_input = self.memory_input.clone().unwrap();
     let disk_input = self.disk_input.clone().unwrap();
     let hostname_input = self.hostname_input.clone().unwrap();
-    let is_edit = self.mode.is_edit();
-    let machine_name = self.mode.machine().map(|m| m.name.clone());
+    let is_edit = self.editing.is_some();
+    let machine_name = self.editing.clone();
     let activate = self.activate;
 
     v_flex()
@@ -1505,7 +1276,7 @@ impl MachineDialog {
     let k8s_version_input = self.k8s_version_input.clone().unwrap();
     let k3s_args_input = self.k3s_args_input.clone().unwrap();
     let k3s_port_input = self.k3s_port_input.clone().unwrap();
-    let is_edit = self.mode.is_edit();
+    let is_edit = self.editing.is_some();
 
     v_flex()
       .w_full()
@@ -1878,5 +1649,40 @@ impl Render for MachineDialog {
           .when(current_tab == MachineDialogTab::Docker, |el| el.child(self.render_docker_tab(&colors, cx)))
           .when(current_tab == MachineDialogTab::Provision, |el| el.child(self.render_provision_tab(&colors, cx))),
       )
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[gpui_kit::test]
+  fn saving_without_a_change_changes_nothing(cx: &mut gpui_kit::TestAppContext) {
+    let config = ColimaConfig {
+      cpu: 6,
+      memory: 4.5,
+      mounts: vec![MountConfig::new("/srv", true)],
+      env: [("KEY".to_string(), "value".to_string())].into(),
+      provision: vec![ProvisionScript {
+        mode: ProvisionMode::User,
+        script: "true".into(),
+      }],
+      docker: serde_json::json!({
+        "data-root": "/data",
+        "features": { "buildkit": true, "other": true },
+        "registry-mirrors": ["https://mirror.example.com"],
+      }),
+      ..ColimaConfig::default()
+    };
+    let before = serde_json::to_value(&config).unwrap();
+    cx.update(gpui_kit::init);
+    let window = cx.add_window(|_, cx| MachineDialog::new_edit("work".into(), config, cx));
+    let after = window
+      .update(cx, |dialog, window, cx| {
+        dialog.ensure_inputs(window, cx);
+        serde_json::to_value(dialog.get_config(cx)).unwrap()
+      })
+      .unwrap();
+    assert_eq!(after, before);
   }
 }

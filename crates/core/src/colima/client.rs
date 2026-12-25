@@ -1,8 +1,12 @@
-use anyhow::{Result, anyhow};
+use std::path::PathBuf;
 use std::process::Stdio;
 
+use anyhow::{Context as _, Result, anyhow};
+use serde_json::{Map, Value};
+
 use super::{ColimaConfig, ColimaVm, ModelRunner, MountType, VmArch, VmOsInfo, VmRuntime, VmStatus, VmType};
-use crate::files::{FileEntry, parse_listing, shell_quote};
+use crate::files::{FileEntry, parse_listing, replace_file, shell_quote};
+use crate::platform::colima_home;
 use crate::process::colima_cmd;
 
 pub struct ColimaClient;
@@ -78,7 +82,7 @@ impl ColimaClient {
   }
 
   fn parse_list_json(json_str: &str) -> Result<ColimaVm> {
-    let value: serde_json::Value = serde_json::from_str(json_str)?;
+    let value: Value = serde_json::from_str(json_str)?;
 
     let name = value["name"].as_str().unwrap_or("default").to_string();
 
@@ -122,7 +126,7 @@ impl ColimaClient {
   }
 
   fn parse_status_json(json_str: &str, profile_name: Option<&str>) -> Result<ColimaVm> {
-    let value: serde_json::Value = serde_json::from_str(json_str)?;
+    let value: Value = serde_json::from_str(json_str)?;
 
     // Use the profile_name we were called with, falling back to parsing display_name
     let name = if let Some(p) = profile_name {
@@ -229,6 +233,15 @@ impl ColimaClient {
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     Self::parse_status_json(&stdout, name)
+  }
+
+  /// Create a VM. Fails when the profile exists, whose settings and disk
+  /// would otherwise be taken over.
+  pub fn create(profile: &str, config: &ColimaConfig) -> Result<()> {
+    if Self::config_path(Some(profile)).exists() {
+      return Err(anyhow!("there is already a machine named {profile}"));
+    }
+    Self::start_with_config(profile, config)
   }
 
   /// Start a VM using config file approach
@@ -342,14 +355,6 @@ impl ColimaClient {
     }
 
     Ok(())
-  }
-
-  /// Get the docker socket path for a VM
-  #[allow(dead_code)]
-  pub fn socket_path(name: Option<&str>) -> String {
-    let home = dirs::home_dir().unwrap_or_default();
-    let profile = name.unwrap_or("default");
-    format!("{}/.colima/{}/docker.sock", home.display(), profile)
   }
 
   /// Run a command in the VM via SSH
@@ -548,36 +553,32 @@ impl ColimaClient {
   }
 
   /// Get the config file path for a profile
-  pub fn config_path(name: Option<&str>) -> std::path::PathBuf {
-    let home = dirs::home_dir().unwrap_or_default();
-    let profile = name.unwrap_or("default");
-    home.join(".colima").join(profile).join("colima.yaml")
+  pub fn config_path(name: Option<&str>) -> PathBuf {
+    colima_home().join(name.unwrap_or("default")).join("colima.yaml")
   }
 
-  /// Read the configuration for a profile
+  /// Read a profile's settings. Fails rather than guess when there are none
+  /// or they make no sense, since what is read may be written back.
   pub fn read_config(name: Option<&str>) -> Result<ColimaConfig> {
     let path = Self::config_path(name);
-    if !path.exists() {
-      return Ok(ColimaConfig::default());
-    }
-
-    let content =
-      std::fs::read_to_string(&path).map_err(|e| anyhow!("Failed to read config at {}: {e}", path.display()))?;
-
-    crate::yaml::from_str(&content).map_err(|e| anyhow!("Failed to parse config: {e}"))
+    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    parse_config(&text).with_context(|| format!("reading {}", path.display()))
   }
 
-  /// Write the configuration for a profile
+  /// Change a profile's settings, keeping the ones [`ColimaConfig`] does not
+  /// know.
   pub fn write_config(name: Option<&str>, config: &ColimaConfig) -> Result<()> {
     let path = Self::config_path(name);
-
-    // Ensure directory exists
-    if let Some(parent) = path.parent() {
-      std::fs::create_dir_all(parent)?;
+    let existing = match std::fs::read_to_string(&path) {
+      Ok(text) => Some(text),
+      Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+      Err(err) => return Err(err).with_context(|| format!("reading {}", path.display())),
+    };
+    let text = merge_config(existing.as_deref(), config).with_context(|| format!("updating {}", path.display()))?;
+    if let Some(folder) = path.parent() {
+      std::fs::create_dir_all(folder)?;
     }
-
-    let content = crate::yaml::to_string(config)?;
-    std::fs::write(&path, content).map_err(|e| anyhow!("Failed to write config at {}: {e}", path.display()))
+    replace_file(&path, text.as_bytes())
   }
 
   /// Update the container runtime in the VM
@@ -649,8 +650,7 @@ impl ColimaClient {
 
   /// Get the cache directory size
   pub fn cache_size() -> Result<String> {
-    let home = dirs::home_dir().unwrap_or_default();
-    let cache_path = home.join(".colima").join("_wrapper");
+    let cache_path = colima_home().join("_wrapper");
 
     if !cache_path.exists() {
       return Ok("0 B".to_string());
@@ -686,9 +686,8 @@ impl ColimaClient {
   }
 
   /// Get the path to the default template file
-  pub fn template_path() -> std::path::PathBuf {
-    let home = dirs::home_dir().unwrap_or_default();
-    home.join(".colima").join("_templates").join("default.yaml")
+  pub fn template_path() -> PathBuf {
+    colima_home().join("_templates").join("default.yaml")
   }
 
   /// Read the default template content
@@ -729,5 +728,108 @@ impl ColimaClient {
 impl Default for ColimaClient {
   fn default() -> Self {
     Self::new()
+  }
+}
+
+/// Settings that hold further settings, rather than something the user listed.
+const GROUPS: [&str; 2] = ["kubernetes", "network"];
+
+fn parse_config(text: &str) -> Result<ColimaConfig> {
+  let mut settings: Map<String, Value> = crate::yaml::from_str(text)?;
+  // Colima takes both of these to mean that a setting was left out.
+  let is_set = |value: &Value| !value.is_null() && value != "";
+  settings.retain(|_, value| is_set(value));
+  for group in GROUPS {
+    if let Some(Value::Object(group)) = settings.get_mut(group) {
+      group.retain(|_, value| is_set(value));
+    }
+  }
+  Ok(serde_json::from_value(settings.into())?)
+}
+
+/// `existing` with the settings that differ from it in `config`. The others
+/// stay as they are written, since a default may mean something else to Colima
+/// than to us.
+fn merge_config(existing: Option<&str>, config: &ColimaConfig) -> Result<String> {
+  let Some(existing) = existing.filter(|text| !text.trim().is_empty()) else {
+    return crate::yaml::to_string(config);
+  };
+  let mut settings: Map<String, Value> = crate::yaml::from_str(existing)?;
+  let before = serde_json::to_value(parse_config(existing)?)?;
+  let after = serde_json::to_value(config)?;
+  apply_changes(&mut settings, &before, &after);
+  crate::yaml::to_string(&settings)
+}
+
+fn apply_changes(settings: &mut Map<String, Value>, before: &Value, after: &Value) {
+  for (key, value) in after.as_object().into_iter().flatten() {
+    if before[key] == *value {
+      continue;
+    }
+    match settings.get_mut(key) {
+      Some(Value::Object(group)) if GROUPS.contains(&key.as_str()) => apply_changes(group, &before[key], value),
+      _ => {
+        settings.insert(key.clone(), value.clone());
+      }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::colima::MountConfig;
+
+  const CONFIG: &str = "\
+cpu: 4
+arch: ''
+memory: 4.5
+runtime: docker
+modelRunner: docker
+kubernetes:
+  enabled: false
+  k3sArgs:
+    - --disable=traefik
+network:
+  dns: null
+  gatewayAddress: 192.168.5.2
+docker:
+  data-root: /data
+mounts:
+  - location: /srv
+    writable: true
+env:
+  KEEP: 'yes'
+  DROP: 'no'
+";
+
+  #[test]
+  fn changing_one_setting_keeps_the_others() {
+    let mut config = parse_config(CONFIG).unwrap();
+    assert!((config.memory - 4.5).abs() < f64::EPSILON);
+    assert_eq!(config.network.dns, Vec::<String>::new());
+    config.kubernetes.enabled = true;
+    config.env.remove("DROP");
+    config.env.insert("EMPTY".into(), String::new());
+
+    let text = merge_config(Some(CONFIG), &config).unwrap();
+    let value: Value = crate::yaml::from_str(&text).unwrap();
+    assert_eq!((&value["arch"], &value["vmType"]), (&"".into(), &Value::Null));
+    assert_eq!(value["modelRunner"], "docker");
+    assert_eq!(value["network"]["gatewayAddress"], "192.168.5.2");
+    assert_eq!(value["kubernetes"]["enabled"], true);
+    assert_eq!(value["env"], serde_json::json!({ "KEEP": "yes", "EMPTY": "" }));
+    let config = parse_config(&text).unwrap();
+    assert_eq!(config.cpu, 4);
+    assert_eq!(config.mounts, [MountConfig::new("/srv", true)]);
+    assert_eq!(config.docker["data-root"], "/data");
+    assert_eq!(config.env["EMPTY"], "");
+  }
+
+  #[test]
+  fn settings_that_cannot_be_read_are_not_replaced() {
+    assert!(parse_config("cpu: many\n").is_err());
+    assert!(merge_config(Some("cpu: [\n"), &ColimaConfig::default()).is_err());
+    assert!(merge_config(Some("- cpu\n"), &ColimaConfig::default()).is_err());
   }
 }

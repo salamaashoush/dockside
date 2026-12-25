@@ -40,8 +40,7 @@ pub fn create_machine(profile: String, config: ColimaConfig, cx: &mut App) {
     let result = cx
       .background_executor()
       .spawn(async move {
-        // Start using config file approach
-        match ColimaClient::start_with_config(&profile, &config) {
+        match ColimaClient::create(&profile, &config) {
           Ok(()) => {
             let vms = ColimaClient::list().unwrap_or_default();
 

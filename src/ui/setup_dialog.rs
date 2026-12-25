@@ -600,9 +600,7 @@ impl SetupDialog {
               .ghost()
               .small()
               .on_click(|_ev, _window, cx| {
-                let mut config = dockside_core::colima::ColimaConfig::default();
-                config.kubernetes.enabled = true;
-                crate::services::create_machine("default".to_string(), config, cx);
+                crate::services::enable_kubernetes("default".to_string(), cx);
               }),
           ),
       )

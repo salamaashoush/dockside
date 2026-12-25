@@ -50,6 +50,22 @@ pub fn get_home_dir() -> Option<PathBuf> {
   None
 }
 
+/// Where Colima keeps its profiles, found the way Colima itself does it.
+#[must_use]
+pub fn colima_home() -> PathBuf {
+  let set = |name| {
+    std::env::var_os(name)
+      .filter(|value| !value.is_empty())
+      .map(PathBuf::from)
+  };
+  let in_home = get_home_dir().unwrap_or_default().join(".colima");
+  match (set("COLIMA_HOME"), set("XDG_CONFIG_HOME")) {
+    (Some(home), _) => home,
+    (None, Some(config)) if !in_home.exists() => config.join("colima"),
+    _ => in_home,
+  }
+}
+
 /// Get the configuration directory for Dockside
 /// - macOS: `~/Library/Application Support/dockside/`
 /// - Linux: `~/.config/dockside/` (`XDG_CONFIG_HOME`)

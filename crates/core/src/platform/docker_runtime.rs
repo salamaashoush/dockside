@@ -57,10 +57,11 @@ impl DockerRuntime {
   #[must_use]
   pub fn connection_string(&self) -> String {
     match self {
-      Self::Colima { profile } => {
-        let home = dirs::home_dir().unwrap_or_default();
-        format!("{}/.colima/{}/docker.sock", home.display(), profile)
-      }
+      Self::Colima { profile } => super::colima_home()
+        .join(profile)
+        .join("docker.sock")
+        .display()
+        .to_string(),
       Self::NativeDocker { socket_path } | Self::RootlessDocker { socket_path } => socket_path.clone(),
       Self::Wsl2Docker { distro: _, port } => {
         format!("http://localhost:{port}")
@@ -250,16 +251,12 @@ impl DockerRuntime {
 
   /// Detect Colima profiles and add them to the runtimes list
   fn detect_colima_profiles(runtimes: &mut Vec<Self>) {
-    let Some(home) = dirs::home_dir() else {
-      return;
-    };
-
-    let colima_dir = home.join(".colima");
+    let colima_dir = super::colima_home();
     if !colima_dir.exists() {
       return;
     }
 
-    // List directories in ~/.colima that contain docker.sock
+    // Every profile with a socket
     if let Ok(entries) = std::fs::read_dir(&colima_dir) {
       for entry in entries.flatten() {
         let path = entry.path();
@@ -322,7 +319,10 @@ mod tests {
       profile: "default".to_string(),
     };
     let conn = runtime.connection_string();
-    assert!(conn.ends_with("/.colima/default/docker.sock"));
+    assert_eq!(
+      Path::new(&conn),
+      crate::platform::colima_home().join("default/docker.sock")
+    );
   }
 
   #[test]

@@ -11,7 +11,7 @@ use crate::services;
 use crate::state::{DockerState, MachineTabState, Selection, StateChanged, docker_state};
 use crate::terminal::TerminalView;
 use crate::ui::components::ProcessView;
-use dockside_core::colima::{ColimaVm, Machine, MachineId};
+use dockside_core::colima::{ColimaClient, ColimaVm, Machine, MachineId};
 
 use super::detail::{MachineDetail, MachineDetailTab};
 use super::host_dialog::HostDialog;
@@ -170,15 +170,21 @@ impl MachinesView {
   }
 
   fn show_edit_dialog(machine: &ColimaVm, window: &mut Window, cx: &mut Context<'_, Self>) {
-    let machine_clone = machine.clone();
-    let dialog_entity = cx.new(|cx| MachineDialog::new_edit(machine_clone.clone(), cx));
+    let name = machine.name.clone();
+    let config = match ColimaClient::read_config(Some(&name)) {
+      Ok(config) => config,
+      Err(err) => {
+        services::report_failure(format!("Can't edit {name}: {err:#}"), cx);
+        return;
+      }
+    };
+    let dialog_entity = cx.new(|cx| MachineDialog::new_edit(name.clone(), config, cx));
 
     window.open_dialog(cx, move |dialog, _window, _cx| {
       let dialog_clone = dialog_entity.clone();
-      let machine = machine_clone.clone();
 
       dialog
-        .title(format!("Edit Machine: {}", machine.name))
+        .title(format!("Edit Machine: {name}"))
         .min_w(px(550.))
         .child(dialog_entity.clone())
         .footer(DialogFooter::new().children({
