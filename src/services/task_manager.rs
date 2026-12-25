@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Entity, Global};
+use gpui_kit::{App, AppContext, Entity, Global};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -91,7 +91,7 @@ impl Task {
     } else {
       (self.current_stage as f32) / ((self.stages.len() - 1) as f32)
     };
-    // Clamp to valid range for gpui::relative()
+    // Clamp to valid range for gpui_kit::relative()
     progress.clamp(0.0, 1.0)
   }
 }

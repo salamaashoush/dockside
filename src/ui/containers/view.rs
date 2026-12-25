@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
   input::EditorState,
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
 use smol::Timer;
 use std::time::Duration;
 
@@ -174,7 +174,7 @@ impl ContainersView {
   }
 
   fn show_rename_dialog(container_id: String, current_name: String, window: &mut Window, cx: &mut Context<'_, Self>) {
-    use gpui_component::input::{Input, InputState};
+    use gpui_kit::component::input::{Input, InputState};
 
     let name_input = cx.new(|cx| InputState::new(window, cx).default_value(current_name));
 
@@ -208,7 +208,7 @@ impl ContainersView {
   }
 
   fn show_commit_dialog(container_id: &str, container_name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
-    use gpui_component::{
+    use gpui_kit::component::{
       input::{Input, InputState},
       v_flex,
     };
@@ -290,7 +290,7 @@ impl ContainersView {
   }
 
   fn show_export_dialog(container_id: &str, container_name: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
-    use gpui_component::{
+    use gpui_kit::component::{
       input::{Input, InputState},
       v_flex,
     };
@@ -419,7 +419,7 @@ impl ContainersView {
     {
       let container_id = container.id.clone();
       self.terminal_view =
-        Some(cx.new(|cx| TerminalView::new(TerminalSessionType::docker_exec(container_id, None), window, cx)));
+        Some(cx.new(|cx| TerminalView::new(TerminalSessionType::docker_exec(container_id, None), cx)));
     }
 
     // If switching to processes tab, create process view
@@ -1032,7 +1032,7 @@ impl Render for ContainersView {
           .when(has_selection, |el| {
             el.w(px(320.)).border_r_1().border_color(colors.border)
           })
-          .when(!has_selection, gpui::Styled::flex_1)
+          .when(!has_selection, gpui_kit::Styled::flex_1)
           .h_full()
           .flex_shrink_0()
           .overflow_hidden()

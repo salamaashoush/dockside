@@ -1,8 +1,4 @@
-use gpui::{
-  App, AppContext, Context, Entity, FocusHandle, Focusable, Hsla, PathPromptOptions, Render, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -13,6 +9,10 @@ use gpui_component::{
   switch::Switch,
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, AppContext, Context, Entity, FocusHandle, Focusable, Hsla, PathPromptOptions, Render, Styled, Window, div,
+  prelude::*, px,
 };
 use smol::Timer;
 use std::time::Duration;
@@ -261,7 +261,7 @@ impl Render for BuildImageDialog {
     let no_cache = self.no_cache;
     let pull = self.pull;
 
-    let row = |label: &'static str, content: gpui::AnyElement, border: Hsla, fg: Hsla| {
+    let row = |label: &'static str, content: gpui_kit::AnyElement, border: Hsla, fg: Hsla| {
       h_flex()
         .w_full()
         .py(px(12.))
@@ -274,7 +274,7 @@ impl Render for BuildImageDialog {
         .child(content)
     };
 
-    let lint_banner: Option<gpui::Div> =
+    let lint_banner: Option<gpui_kit::Div> =
       if self.lint_loading {
         Some(
           div()

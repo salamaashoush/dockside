@@ -3,8 +3,8 @@
 //! headers between groups. Use these instead of bare placeholder-only
 //! inputs.
 
-use gpui::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
-use gpui_component::theme::ActiveTheme;
+use gpui_kit::component::theme::ActiveTheme;
+use gpui_kit::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
 
 /// A labelled form field: `label` (xs, muted) stacked above `control`,
 /// full width. Optional `hint` renders muted under the control.
@@ -24,7 +24,7 @@ pub fn form_field(
     .child(
       div()
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child(label.into()),
     )
@@ -41,7 +41,7 @@ pub fn form_section(title: impl Into<String>, cx: &App) -> impl IntoElement {
     .w_full()
     .pt(px(4.))
     .text_sm()
-    .font_weight(gpui::FontWeight::SEMIBOLD)
+    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
     .text_color(colors.foreground)
     .child(title.into())
 }

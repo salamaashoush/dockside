@@ -3,7 +3,7 @@
 //! Operations specific to the native Docker host (Linux systems with Docker daemon).
 //! These operations are not applicable to Colima VMs.
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::services::{Tokio, complete_task, fail_task, start_task};
 

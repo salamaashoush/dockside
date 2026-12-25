@@ -9,6 +9,7 @@ mod platform;
 mod services;
 mod state;
 mod terminal;
+mod time;
 // Tray icon is implemented for macOS only. gpui 0.2 has no Linux
 // `Window::hide()` and shuts the run loop down on the last window
 // close, so a tray-resident app is not viable without a fork.
@@ -16,18 +17,16 @@ mod terminal;
 mod tray;
 mod ui;
 mod utils;
+mod yaml;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(not(target_os = "linux"))]
 use std::time::Duration;
 
-use gpui::{
-  App, AppContext, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, px, size,
-};
-use gpui_component::{
-  Root,
-  theme::{Theme, ThemeConfig, ThemeRegistry, ThemeSet},
+use gpui_kit::component::theme::{Theme, ThemeConfig, ThemeRegistry, ThemeSet};
+use gpui_kit::{
+  App, AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 #[cfg(not(target_os = "linux"))]
 use smol::Timer;
@@ -50,7 +49,7 @@ fn get_titlebar_options() -> TitlebarOptions {
     Platform::MacOS => TitlebarOptions {
       title: Some("Dockside".into()),
       appears_transparent: true,
-      traffic_light_position: Some(gpui::point(px(9.), px(9.))),
+      traffic_light_position: Some(gpui_kit::point(px(9.), px(9.))),
     },
     // Linux and Windows don't have traffic lights
     Platform::Linux | Platform::WindowsWsl2 | Platform::Windows => TitlebarOptions {
@@ -62,27 +61,21 @@ fn get_titlebar_options() -> TitlebarOptions {
 }
 
 /// Open the main application window
-fn open_main_window(cx: &mut App) -> WindowHandle<Root> {
-  let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-
-  let handle = cx
-    .open_window(
-      WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(get_titlebar_options()),
-        ..Default::default()
-      },
-      |window, cx| {
-        let view = cx.new(|cx| app::DocksideApp::new(window, cx));
-        cx.new(|cx| Root::new(view, window, cx))
-      },
-    )
-    .expect("Failed to open window");
-
-  // Activate the window to ensure it receives keyboard focus
+fn open_main_window(cx: &mut App) {
+  let options = WindowOptions {
+    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+      None,
+      size(px(1200.), px(800.)),
+      cx,
+    ))),
+    window_min_size: Some(size(px(880.), px(560.))),
+    titlebar: Some(get_titlebar_options()),
+    ..Default::default()
+  };
+  gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| app::DocksideApp::new(window, cx)))
+    .detach_and_log_err(cx);
+  // Bring the app forward so the window receives keyboard focus.
   cx.activate(true);
-
-  handle
 }
 
 /// Get the themes directory path. Probes (in priority order):
@@ -198,15 +191,13 @@ fn main() {
     .with(tracing_subscriber::fmt::layer())
     .init();
 
-  // Install the default rustls crypto provider (ring) for the whole process
-  // before any TLS code runs (kube client, hyper-rustls, our own reverse
-  // proxy). rustls 0.23 stopped picking a provider automatically when
-  // multiple are linked; failing to install one panics on first use.
-  rustls::crypto::ring::default_provider()
+  // The dependency graph links two rustls crypto providers, so rustls cannot
+  // choose one itself and panics on first use unless the process does.
+  rustls::crypto::aws_lc_rs::default_provider()
     .install_default()
     .expect("install default rustls CryptoProvider");
 
-  let app = gpui_platform::application().with_assets(Assets);
+  let app = gpui_kit::application().with_assets(Assets);
 
   // Handle dock icon click when no windows are open (macOS-specific)
   #[cfg(target_os = "macos")]
@@ -219,8 +210,7 @@ fn main() {
   });
 
   app.run(|cx: &mut App| {
-    // Initialize gpui-component
-    gpui_component::init(cx);
+    gpui_kit::init(cx);
 
     // Load saved settings to get the user's preferred theme
     let settings = AppSettings::load();

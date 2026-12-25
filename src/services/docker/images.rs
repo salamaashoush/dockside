@@ -1,6 +1,6 @@
 //! Image operations
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::services::{Tokio, complete_task, fail_task, start_task};
 use crate::state::{ImageInspectData, StateChanged, docker_state};
@@ -582,7 +582,9 @@ pub fn inspect_image(image_id: String, cx: &mut App) {
 
     // Get full inspect data from bollard
     let bollard_docker = docker.client()?;
-    let inspect = bollard_docker.inspect_image(&image_id).await?;
+    let inspect = bollard_docker
+      .inspect_image(&image_id, None::<bollard::query_parameters::InspectImageOptions>)
+      .await?;
 
     // Parse config
     let config = inspect.config.unwrap_or_default();

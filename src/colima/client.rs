@@ -633,7 +633,7 @@ impl ColimaClient {
     let content =
       std::fs::read_to_string(&path).map_err(|e| anyhow!("Failed to read config at {}: {e}", path.display()))?;
 
-    serde_yaml::from_str(&content).map_err(|e| anyhow!("Failed to parse config: {e}"))
+    crate::yaml::from_str(&content).map_err(|e| anyhow!("Failed to parse config: {e}"))
   }
 
   /// Write the configuration for a profile
@@ -645,7 +645,7 @@ impl ColimaClient {
       std::fs::create_dir_all(parent)?;
     }
 
-    let content = serde_yaml::to_string(config)?;
+    let content = crate::yaml::to_string(config)?;
     std::fs::write(&path, content).map_err(|e| anyhow!("Failed to write config at {}: {e}", path.display()))
   }
 

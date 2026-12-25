@@ -1,5 +1,5 @@
-use gpui::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
+use gpui_kit::component::{
   Icon, IconName, Sizable, h_flex,
   input::{Input, InputState},
   theme::ActiveTheme,
@@ -21,11 +21,11 @@ impl SearchBar {
     }
   }
 
-  pub fn query(&self, cx: &gpui::App) -> String {
+  pub fn query(&self, cx: &gpui_kit::App) -> String {
     self.input_state.read(cx).text().to_string()
   }
 
-  pub fn is_empty(&self, cx: &gpui::App) -> bool {
+  pub fn is_empty(&self, cx: &gpui_kit::App) -> bool {
     self.input_state.read(cx).text().to_string().is_empty()
   }
 

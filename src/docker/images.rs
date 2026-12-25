@@ -4,8 +4,8 @@ use bollard::query_parameters::{
   BuildImageOptionsBuilder, CreateImageOptions, ImportImageOptionsBuilder, ListImagesOptions, PushImageOptionsBuilder,
   RemoveImageOptions, SearchImagesOptionsBuilder, TagImageOptionsBuilder,
 };
-use chrono::{DateTime, Utc};
 use futures::StreamExt;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -18,7 +18,7 @@ pub struct ImageInfo {
   pub id: String,
   pub repo_tags: Vec<String>,
   pub repo_digests: Vec<String>,
-  pub created: Option<DateTime<Utc>>,
+  pub created: Option<Timestamp>,
   pub size: i64,
   pub labels: HashMap<String, String>,
   pub architecture: Option<String>,
@@ -87,7 +87,7 @@ fn format_push_event(info: &bollard::models::PushImageInfo) -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageHistoryEntry {
   pub id: String,
-  pub created: Option<DateTime<Utc>>,
+  pub created: Option<Timestamp>,
   pub created_by: String,
   pub size: i64,
   pub comment: String,
@@ -146,7 +146,7 @@ impl DockerClient {
 
     let mut result = Vec::new();
     for image in images {
-      let created = DateTime::from_timestamp(image.created, 0);
+      let created = crate::time::from_unix(image.created);
 
       result.push(ImageInfo {
         id: image.id,
@@ -182,13 +182,11 @@ impl DockerClient {
 
   pub async fn image_inspect(&self, id: &str) -> Result<ImageInfo> {
     let docker = self.client()?;
-    let inspect = docker.inspect_image(id).await?;
+    let inspect = docker
+      .inspect_image(id, None::<bollard::query_parameters::InspectImageOptions>)
+      .await?;
 
-    let created = inspect
-      .created
-      .as_ref()
-      .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-      .map(|dt| dt.with_timezone(&Utc));
+    let created = inspect.created.as_ref().and_then(|s| crate::time::parse(s));
 
     Ok(ImageInfo {
       id: inspect.id.unwrap_or_default(),
@@ -211,7 +209,7 @@ impl DockerClient {
         .into_iter()
         .map(|h| ImageHistoryEntry {
           id: h.id,
-          created: DateTime::from_timestamp(h.created, 0),
+          created: crate::time::from_unix(h.created),
           created_by: h.created_by,
           size: h.size,
           comment: h.comment,
@@ -382,7 +380,7 @@ impl DockerClient {
   {
     use tokio::io::AsyncWriteExt;
     let docker = self.client()?;
-    let mut stream = docker.export_image(image_ref);
+    let mut stream = docker.export_image(image_ref, None::<bollard::query_parameters::ExportImageOptions>);
     let mut file = tokio::fs::File::create(dest).await?;
     let mut total: u64 = 0;
     while let Some(chunk) = stream.next().await {
@@ -484,7 +482,10 @@ impl DockerClient {
     let docker = self.client()?;
 
     // Try to inspect the image to see if it exists
-    match docker.inspect_image(image).await {
+    match docker
+      .inspect_image(image, None::<bollard::query_parameters::InspectImageOptions>)
+      .await
+    {
       Ok(_) => Ok(()), // Image exists
       Err(_) => {
         // Image doesn't exist, pull it

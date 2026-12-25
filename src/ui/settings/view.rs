@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Disableable, Icon, IconName, IndexPath, Sizable, WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
@@ -11,6 +10,7 @@ use gpui_component::{
   theme::{ActiveTheme, Theme, ThemeRegistry},
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::colima::ColimaClient;
@@ -23,7 +23,7 @@ use crate::ui::components::{PageHeader, form_field, form_section, setting_group,
 /// Collects settings rows into titled, bordered groups so every category
 /// reads like the others: label and help on the left, control on the right.
 struct SettingsBody {
-  groups: Vec<(SharedString, Vec<gpui::AnyElement>)>,
+  groups: Vec<(SharedString, Vec<gpui_kit::AnyElement>)>,
 }
 
 impl SettingsBody {
@@ -36,7 +36,7 @@ impl SettingsBody {
     self
   }
 
-  fn field(mut self, label: &'static str, control: impl IntoElement, hint: Option<&str>, cx: &gpui::App) -> Self {
+  fn field(mut self, label: &'static str, control: impl IntoElement, hint: Option<&str>, cx: &gpui_kit::App) -> Self {
     let control = div().w(px(280.)).flex().justify_end().child(control);
     let row = setting_row(label, hint, control, cx).into_any_element();
     match self.groups.last_mut() {
@@ -46,7 +46,7 @@ impl SettingsBody {
     self
   }
 
-  fn finish(self, cx: &gpui::App) -> gpui::AnyElement {
+  fn finish(self, cx: &gpui_kit::App) -> gpui_kit::AnyElement {
     v_flex()
       .w_full()
       .gap(px(24.))
@@ -306,7 +306,7 @@ impl SettingsView {
     let theme_select = cx.new(|cx| SelectState::new(themes, Some(IndexPath::new(current_theme_idx)), window, cx));
     cx.subscribe(
       &theme_select,
-      |this, select, _event: &gpui_component::select::SelectEvent<Vec<ThemeOption>>, cx| {
+      |this, select, _event: &gpui_kit::component::select::SelectEvent<Vec<ThemeOption>>, cx| {
         let current_index = select.read(cx).selected_index(cx).map(|idx| idx.row);
         if current_index != this.last_theme_index {
           this.last_theme_index = current_index;
@@ -338,7 +338,7 @@ impl SettingsView {
     let editor_select = cx.new(|cx| SelectState::new(editors, Some(IndexPath::new(current_editor_idx)), window, cx));
     cx.subscribe(
       &editor_select,
-      |this, select, _event: &gpui_component::select::SelectEvent<Vec<EditorOption>>, cx| {
+      |this, select, _event: &gpui_kit::component::select::SelectEvent<Vec<EditorOption>>, cx| {
         if let Some(opt) = select.read(cx).selected_value() {
           let chosen = opt.editor.clone();
           this.settings_state.update(cx, |state, cx| {
@@ -362,7 +362,7 @@ impl SettingsView {
       cx.new(|cx| SelectState::new(cursor_styles, Some(IndexPath::new(current_cursor_idx)), window, cx));
     cx.subscribe(
       &cursor_select,
-      |this, select, _event: &gpui_component::select::SelectEvent<Vec<CursorStyleOption>>, cx| {
+      |this, select, _event: &gpui_kit::component::select::SelectEvent<Vec<CursorStyleOption>>, cx| {
         if let Some(opt) = select.read(cx).selected_value() {
           let chosen = opt.style;
           this.settings_state.update(cx, |state, cx| {
@@ -671,7 +671,7 @@ impl SettingsView {
 
   /// One settings column. Every field inside uses the shared
   /// `form_field` / `form_section`; this only sets the shared spacing.
-  fn body() -> gpui::Div {
+  fn body() -> gpui_kit::Div {
     v_flex().w_full().gap(px(16.))
   }
 
@@ -698,7 +698,7 @@ impl SettingsView {
         let bg = if is_active {
           colors.accent
         } else {
-          gpui::transparent_black()
+          gpui_kit::transparent_black()
         };
         let fg = if is_active {
           colors.accent_foreground
@@ -743,7 +743,7 @@ impl SettingsView {
   // Category bodies
   // ==========================================================================
 
-  fn render_general(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_general(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let container_input = self.container_refresh_input.clone().unwrap();
     let stats_input = self.stats_refresh_input.clone().unwrap();
     let log_input = self.log_lines_input.clone().unwrap();
@@ -803,7 +803,7 @@ impl SettingsView {
       .finish(cx)
   }
 
-  fn render_appearance(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_appearance(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let theme_select = self.theme_select.clone().unwrap();
     SettingsBody::new()
       .section("Theme")
@@ -816,7 +816,7 @@ impl SettingsView {
       .finish(cx)
   }
 
-  fn render_terminal(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_terminal(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let font_input = self.font_size_input.clone().unwrap();
     let line_input = self.line_height_input.clone().unwrap();
     let scroll_input = self.scrollback_lines_input.clone().unwrap();
@@ -875,7 +875,7 @@ impl SettingsView {
       .finish(cx)
   }
 
-  fn render_docker(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_docker(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let socket_input = self.docker_socket_input.clone().unwrap();
     let platform_input = self.default_platform_input.clone().unwrap();
     SettingsBody::new()
@@ -895,7 +895,7 @@ impl SettingsView {
       .finish(cx)
   }
 
-  fn render_kubernetes(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_kubernetes(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let enabled = self.settings_state.read(cx).settings.kubernetes_enabled;
     let kubeconfig_input = self.kubeconfig_input.clone().unwrap();
     let namespace_input = self.default_namespace_input.clone().unwrap();
@@ -931,7 +931,7 @@ impl SettingsView {
       .finish(cx)
   }
 
-  fn render_dns(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_dns(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     // The DNS screen is a feature control panel, not a flat form:
     // resolver + reverse proxy + host integration with a one-time
     // privileged setup gate. Lay it out as status hero → setup gate →
@@ -963,7 +963,7 @@ impl SettingsView {
     // Label + hint on the left, control on the right. The conventional
     // toggle/action layout — keeps a switch next to what it controls
     // instead of stranding it full-width above its own caption.
-    let feature_row = move |label: &'static str, hint: &'static str, control: gpui::AnyElement| {
+    let feature_row = move |label: &'static str, hint: &'static str, control: gpui_kit::AnyElement| {
       h_flex()
         .w_full()
         .py(px(10.))
@@ -1011,7 +1011,7 @@ impl SettingsView {
 
     // A status line: leading dot, then label, value on the right. The
     // dot column is fixed so every label starts at the same x.
-    let stat = move |ok: bool, label: &'static str, value: gpui::AnyElement| {
+    let stat = move |ok: bool, label: &'static str, value: gpui_kit::AnyElement| {
       h_flex()
         .w_full()
         .py(px(7.))
@@ -1030,7 +1030,7 @@ impl SettingsView {
     };
     // An info line: no dot (it has no on/off state) but a same-width
     // spacer so its label aligns with the status labels above.
-    let info = move |label: &'static str, value: gpui::AnyElement| {
+    let info = move |label: &'static str, value: gpui_kit::AnyElement| {
       h_flex()
         .w_full()
         .py(px(7.))
@@ -1098,7 +1098,7 @@ impl SettingsView {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(colors.foreground)
                   .child("Local DNS"),
               ),
@@ -1238,7 +1238,7 @@ impl SettingsView {
       .child(
         div()
           .text_sm()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.danger)
           .child("Restart Dockside to bind 80/443"),
       )
@@ -1358,7 +1358,7 @@ impl SettingsView {
       .into_any_element()
   }
 
-  fn render_colima(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_colima(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let enabled = self.settings_state.read(cx).settings.colima_enabled;
     let cache_size = self.cache_size.clone();
     let is_pruning = self.is_pruning;
@@ -1460,7 +1460,7 @@ impl SettingsView {
     col.finish(cx)
   }
 
-  fn render_editor(&self, cx: &Context<'_, Self>) -> gpui::AnyElement {
+  fn render_editor(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
     let editor_select = self.editor_select.clone().unwrap();
     let wait_close = self.settings_state.read(cx).settings.editor_wait_close;
     SettingsBody::new()
@@ -1621,7 +1621,7 @@ impl SettingsView {
                 .label("Copy command")
                 .primary()
                 .on_click(move |_, window, cx| {
-                  cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd.clone()));
+                  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.clone()));
                   window.close_dialog(cx);
                 }),
             );

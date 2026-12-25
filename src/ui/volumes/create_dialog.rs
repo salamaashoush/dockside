@@ -1,8 +1,4 @@
-use gpui::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, IndexPath, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -12,6 +8,10 @@ use gpui_component::{
   select::{Select, SelectItem, SelectState},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
+  prelude::*, px,
 };
 
 /// Driver options for volume
@@ -146,7 +146,7 @@ impl Render for CreateVolumeDialog {
     let label_value_input = self.label_value_input.clone();
 
     // Helper to render form row
-    let render_form_row = |label: &'static str, content: gpui::AnyElement, border: Hsla, fg: Hsla| {
+    let render_form_row = |label: &'static str, content: gpui_kit::AnyElement, border: Hsla, fg: Hsla| {
       h_flex()
         .w_full()
         .py(px(12.))
@@ -162,7 +162,7 @@ impl Render for CreateVolumeDialog {
     // Helper to render form row with description
     let render_form_row_with_desc = |label: &'static str,
                                      description: &'static str,
-                                     content: gpui::AnyElement,
+                                     content: gpui_kit::AnyElement,
                                      border: Hsla,
                                      fg: Hsla,
                                      muted: Hsla| {
@@ -363,8 +363,8 @@ mod tests {
 
   // GPUI Component Tests
 
-  #[gpui::test]
-  fn test_create_volume_dialog_creation(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_volume_dialog_creation(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateVolumeDialog::new);
 
     dialog.read_with(cx, |dialog, _| {
@@ -374,8 +374,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_create_volume_dialog_add_labels(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_volume_dialog_add_labels(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateVolumeDialog::new);
 
     // Add labels directly
@@ -391,8 +391,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_create_volume_dialog_remove_label(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_volume_dialog_remove_label(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateVolumeDialog::new);
 
     // Add then remove labels
@@ -413,8 +413,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_volume_driver_select_item_title(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_volume_driver_select_item_title(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|_| {
       let driver = VolumeDriver::Local;
       assert_eq!(driver.title().as_ref(), "local");

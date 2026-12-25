@@ -2,14 +2,14 @@
 //!
 //! Displays loading indicators and error states while data is being fetched.
 
-use gpui::{App, ClipboardItem, Div, Styled, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, ClipboardItem, Div, Styled, div, prelude::*, px};
 
 use super::spinning_loader;
 use crate::kubernetes::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
@@ -38,7 +38,7 @@ pub fn render_loading(resource_name: &str, cx: &App) -> Div {
     .child(
       div()
         .text_lg()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child(format!("Loading {resource_name}...")),
     )
@@ -48,7 +48,7 @@ pub fn render_loading(resource_name: &str, cx: &App) -> Div {
 pub fn render_error(
   resource_name: &str,
   error_message: &str,
-  on_retry: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+  on_retry: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut App) + 'static,
   cx: &App,
 ) -> Div {
   let colors = &cx.theme().colors;
@@ -73,7 +73,7 @@ pub fn render_error(
     .child(
       div()
         .text_xl()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.secondary_foreground)
         .child(format!("Failed to load {resource_name}")),
     )
@@ -98,7 +98,7 @@ pub fn render_error(
 pub fn render_k8s_error(
   resource_name: &str,
   error_message: &str,
-  on_retry: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+  on_retry: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut App) + 'static,
   cx: &App,
 ) -> Div {
   match K8sStatus::diagnose(error_message) {
@@ -127,7 +127,7 @@ fn render_setup_panel(
   description: &'static str,
   hint: (&'static str, &'static str),
   copy_id: &'static str,
-  on_retry: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static,
+  on_retry: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut App) + 'static,
   cx: &App,
 ) -> Div {
   let colors = &cx.theme().colors;
@@ -155,7 +155,7 @@ fn render_setup_panel(
     .child(
       div()
         .text_xl()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.secondary_foreground)
         .child(title),
     )

@@ -1,6 +1,6 @@
 //! Favorite item persistence and navigation.
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::state::{CurrentView, FavoriteRef, Selection, SettingsChanged, StateChanged, docker_state, settings_state};
 

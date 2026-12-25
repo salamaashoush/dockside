@@ -3,21 +3,21 @@
 //! A fuzzy search overlay that lets users quickly access any action in the app.
 //! Triggered by Cmd+K.
 
-use gpui::{
-  App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, Render, SharedString, Styled,
-  Window, anchored, div, point, prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName,
   input::{Input, InputState},
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{
+  App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, Render, SharedString, Styled,
+  Window, anchored, div, point, prelude::*, px,
+};
 
 use crate::state::CurrentView;
 
 // Actions for keyboard navigation within the palette
-gpui::actions!(command_palette, [Cancel, SelectUp, SelectDown, Confirm]);
+gpui_kit::actions!(command_palette, [Cancel, SelectUp, SelectDown, Confirm]);
 
 const CONTEXT: &str = "CommandPalette";
 
@@ -659,7 +659,7 @@ impl Render for CommandPalette {
           .track_focus(&self.focus_handle)
           .w(view_size.width)
           .h(view_size.height)
-          .bg(gpui::hsla(0.0, 0.0, 0.0, 0.7))
+          .bg(gpui_kit::hsla(0.0, 0.0, 0.0, 0.7))
           .flex()
           .justify_center()
           .pt(px(100.))

@@ -1,10 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -15,6 +11,10 @@ use gpui_component::{
   tab::{Tab, TabBar},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
+  prelude::*, px,
 };
 
 use crate::colima::{
@@ -573,7 +573,7 @@ impl MachineDialog {
     serde_json::Value::Object(config)
   }
 
-  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui::Div {
+  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -591,7 +591,7 @@ impl MachineDialog {
     description: &'static str,
     content: impl IntoElement,
     colors: &DialogColors,
-  ) -> gpui::Div {
+  ) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -609,7 +609,7 @@ impl MachineDialog {
       .child(content)
   }
 
-  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui::Div {
+  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui_kit::Div {
     div()
       .w_full()
       .py(px(8.))
@@ -1194,7 +1194,7 @@ impl MachineDialog {
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(muted_color)
                   .child(format!("Script {} - {}", idx + 1, mode_label)),
               )

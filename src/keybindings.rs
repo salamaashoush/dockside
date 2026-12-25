@@ -6,7 +6,7 @@
 //! - Command palette (Cmd+K)
 //! - Help overlay (?)
 
-use gpui::{App, KeyBinding, actions};
+use gpui_kit::{App, KeyBinding, actions};
 
 // ==================== Global Navigation Actions ====================
 actions!(

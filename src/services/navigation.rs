@@ -1,6 +1,6 @@
 //! View and tab navigation functions
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::colima::MachineId;
 use crate::state::{

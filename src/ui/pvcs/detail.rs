@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::PvcInfo;
@@ -97,7 +97,7 @@ impl PvcDetail {
       .collect()
   }
 
-  fn render_info_tab(&self, item: &PvcInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(&self, item: &PvcInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let info_row = |label: &str, value: String| {
       h_flex()
@@ -109,7 +109,7 @@ impl PvcDetail {
             .w(px(140.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -149,7 +149,7 @@ impl PvcDetail {
       .child(
         div()
           .text_sm()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.foreground)
           .child("Mounted by"),
       )
@@ -185,7 +185,7 @@ impl PvcDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -214,7 +214,7 @@ impl PvcDetail {
       .child(div().w_full().h_full().p(px(16.)).overflow_y_scrollbar().child(content))
   }
 
-  fn render_yaml_tab(&self, item: &PvcInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, item: &PvcInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.yaml_content.is_empty() {
       return v_flex().size_full().p(px(16.)).child(
@@ -303,7 +303,7 @@ impl PvcDetail {
     )
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     div().size_full().flex().items_center().justify_center().child(
       v_flex()
@@ -326,7 +326,7 @@ impl PvcDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a PVC"),
         )

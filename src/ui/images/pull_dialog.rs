@@ -1,7 +1,4 @@
-use gpui::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, Render, SharedString, Styled, Window, div, prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IndexPath, Sizable, h_flex,
   input::{Input, InputState},
   label::Label,
@@ -9,6 +6,9 @@ use gpui_component::{
   select::{Select, SelectItem, SelectState},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Hsla, Render, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 /// Platform options for pulling images
@@ -136,7 +136,7 @@ impl Render for PullImageDialog {
     let platform_select = self.platform_select.clone().unwrap();
 
     // Helper to render form row
-    let render_form_row = |label: &'static str, content: gpui::AnyElement, border: Hsla, fg: Hsla| {
+    let render_form_row = |label: &'static str, content: gpui_kit::AnyElement, border: Hsla, fg: Hsla| {
       h_flex()
         .w_full()
         .py(px(12.))
@@ -152,7 +152,7 @@ impl Render for PullImageDialog {
     // Helper to render form row with description
     let render_form_row_with_desc = |label: &'static str,
                                      description: &'static str,
-                                     content: gpui::AnyElement,
+                                     content: gpui_kit::AnyElement,
                                      border: Hsla,
                                      fg: Hsla,
                                      muted: Hsla| {
@@ -256,8 +256,8 @@ mod tests {
 
   // GPUI Component Tests
 
-  #[gpui::test]
-  fn test_pull_image_dialog_creation(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_pull_image_dialog_creation(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(PullImageDialog::new);
 
     dialog.read_with(cx, |dialog, _| {
@@ -267,8 +267,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_pull_image_dialog_focus_handle(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_pull_image_dialog_focus_handle(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(PullImageDialog::new);
 
     // Verify focus handle can be obtained
@@ -278,8 +278,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_pull_image_dialog_initial_state(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_pull_image_dialog_initial_state(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(PullImageDialog::new);
 
     // Before render, inputs should not be initialized (lazy init)
@@ -289,8 +289,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_pull_image_dialog_update_state(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_pull_image_dialog_update_state(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(PullImageDialog::new);
 
     // Verify we can update state
@@ -300,8 +300,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_pull_image_dialog_multiple_reads(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_pull_image_dialog_multiple_reads(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(PullImageDialog::new);
 
     // Multiple reads should work consistently

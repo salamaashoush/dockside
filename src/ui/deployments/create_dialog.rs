@@ -1,8 +1,4 @@
-use gpui::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, IndexPath, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -13,6 +9,10 @@ use gpui_component::{
   tab::{Tab, TabBar},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
+  prelude::*, px,
 };
 use std::rc::Rc;
 
@@ -339,7 +339,7 @@ impl CreateDeploymentDialog {
     }
   }
 
-  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui::Div {
+  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -357,7 +357,7 @@ impl CreateDeploymentDialog {
     description: &'static str,
     content: impl IntoElement,
     colors: &DialogColors,
-  ) -> gpui::Div {
+  ) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -375,7 +375,7 @@ impl CreateDeploymentDialog {
       .child(content)
   }
 
-  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui::Div {
+  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui_kit::Div {
     div()
       .w_full()
       .py(px(8.))

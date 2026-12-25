@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bollard::query_parameters::ListNetworksOptions;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ pub struct NetworkInfo {
   pub scope: String,
   pub internal: bool,
   pub enable_ipv6: bool,
-  pub created: Option<DateTime<Utc>>,
+  pub created: Option<Timestamp>,
   pub labels: HashMap<String, String>,
   pub options: HashMap<String, String>,
   pub ipam: Option<IpamInfo>,
@@ -83,11 +83,7 @@ impl DockerClient {
 
     let mut result = Vec::new();
     for network in networks {
-      let created = network
-        .created
-        .as_ref()
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.with_timezone(&Utc));
+      let created = network.created.as_ref().and_then(|s| crate::time::parse(s));
 
       let ipam = network.ipam.map(|ipam| IpamInfo {
         driver: ipam.driver,
@@ -202,7 +198,7 @@ impl DockerClient {
       scope: "local".to_string(),
       internal: false,
       enable_ipv6,
-      created: Some(Utc::now()),
+      created: Some(Timestamp::now()),
       labels: HashMap::new(),
       options: HashMap::new(),
       ipam: subnet.map(|s| IpamInfo {

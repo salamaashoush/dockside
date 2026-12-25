@@ -1,8 +1,8 @@
 // Allow precision loss for display formatting of resource statistics
 #![allow(clippy::cast_precision_loss)]
 
-use gpui::{AnyElement, Context, Entity, Hsla, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{Icon, h_flex, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
+use gpui_kit::component::{Icon, h_flex, scroll::ScrollableElement, theme::ActiveTheme, v_flex};
+use gpui_kit::{AnyElement, Context, Entity, Hsla, Render, Styled, Window, div, prelude::*, px};
 use smol::Timer;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
@@ -227,7 +227,13 @@ impl ActivityMonitorView {
 
   /// Fixed metric columns shared by the group header, the column titles
   /// and every row so the numbers line up.
-  fn metric_cells(cpu: AnyElement, spark: AnyElement, mem: AnyElement, net: AnyElement, disk: AnyElement) -> gpui::Div {
+  fn metric_cells(
+    cpu: AnyElement,
+    spark: AnyElement,
+    mem: AnyElement,
+    net: AnyElement,
+    disk: AnyElement,
+  ) -> gpui_kit::Div {
     let cell = |w: f32, el: AnyElement| div().w(px(w)).flex_shrink_0().flex().justify_end().child(el);
     h_flex()
       .flex_shrink_0()
@@ -258,7 +264,7 @@ impl ActivityMonitorView {
     let title = |text: &'static str| {
       div()
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child(text)
         .into_any_element()
@@ -296,7 +302,7 @@ impl ActivityMonitorView {
           .flex_1()
           .min_w_0()
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child(format!("Containers ({})", self.stats.container_stats.len())),
       )
@@ -371,15 +377,15 @@ impl ActivityMonitorView {
     let dash = || "—".to_string();
     let tooltip_text = sparkline_summary("CPU", &cpu_series, "%");
     let spark = div()
-      .id(gpui::SharedString::from(format!("cpu-spark-{}", stats.id)))
+      .id(gpui_kit::SharedString::from(format!("cpu-spark-{}", stats.id)))
       .w(px(48.))
       .h(px(18.))
       .child(crate::ui::components::Sparkline::new(cpu_series, colors.link).max(100.0))
-      .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
+      .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
       .into_any_element();
 
     h_flex()
-      .id(gpui::SharedString::from(format!("container-row-{}", stats.id)))
+      .id(gpui_kit::SharedString::from(format!("container-row-{}", stats.id)))
       .w_full()
       .h(px(32.))
       .pl(px(PAGE_INSET + 46.))
@@ -494,7 +500,7 @@ impl ActivityMonitorView {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child(value),
           ),
@@ -518,10 +524,10 @@ impl ActivityMonitorView {
       .w_full()
       .h_full()
       .child(crate::ui::components::Sparkline::new(data, color))
-      .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
+      .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
   }
 
-  fn render_empty(cx: &Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &Context<'_, Self>) -> gpui_kit::Div {
     empty_state(
       Icon::new(AppIcon::Container),
       "No running containers",
@@ -576,7 +582,7 @@ impl ActivityMonitorView {
             div()
               .flex_1()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(colors.foreground)
               .child(title),
           )
@@ -631,7 +637,7 @@ impl ActivityMonitorView {
         );
         let mem = usage.map_or_else(|| "—".to_string(), |(_, b)| bytesize::ByteSize(b).to_string());
         h_flex()
-          .id(gpui::SharedString::from(format!("pod-{}-{}", p.namespace, p.name)))
+          .id(gpui_kit::SharedString::from(format!("pod-{}-{}", p.namespace, p.name)))
           .w_full()
           .h(px(32.))
           .px(px(16.))
@@ -757,7 +763,7 @@ impl ActivityMonitorView {
         .flex_shrink_0()
         .w(px(w))
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .text_right()
         .child(label)
@@ -776,7 +782,7 @@ impl ActivityMonitorView {
             .flex_1()
             .min_w_0()
             .text_xs()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.muted_foreground)
             .child(title),
         )

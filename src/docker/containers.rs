@@ -7,8 +7,8 @@ use bollard::query_parameters::{
   ListContainersOptions, LogsOptions, RemoveContainerOptions, RenameContainerOptions, RestartContainerOptions,
   StartContainerOptions, StopContainerOptions, TopOptionsBuilder, UploadToContainerOptionsBuilder,
 };
-use chrono::{DateTime, Utc};
 use futures::stream::StreamExt;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -152,7 +152,7 @@ pub struct ContainerInfo {
   pub image_id: String,
   pub state: ContainerState,
   pub status: String,
-  pub created: Option<DateTime<Utc>>,
+  pub created: Option<Timestamp>,
   pub ports: Vec<PortMapping>,
   pub labels: HashMap<String, String>,
   pub command: Option<String>,
@@ -269,7 +269,7 @@ impl DockerClient {
         })
         .collect();
 
-      let created = container.created.and_then(|ts| DateTime::from_timestamp(ts, 0));
+      let created = container.created.and_then(crate::time::from_unix);
 
       let volumes_used: Vec<String> = container
         .mounts

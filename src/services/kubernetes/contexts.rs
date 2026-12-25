@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::kubernetes::{Kubeconfigs, NewCluster};
 use crate::services::Tokio;

@@ -1,5 +1,5 @@
-use gpui::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
-use gpui_component::{input::EditorState, theme::ActiveTheme};
+use gpui_kit::component::{input::EditorState, theme::ActiveTheme};
+use gpui_kit::{App, Context, Entity, Render, Styled, Task, Window, div, prelude::*, px};
 use smol::Timer;
 use std::sync::Arc;
 use std::time::Duration;
@@ -135,7 +135,7 @@ impl PodsView {
             if let Some(pod) = pod {
               // Select in the view (updates global selection which list observes)
               this.on_select_pod(&pod, window, cx);
-              this.on_tab_change(*tab, window, cx);
+              this.on_tab_change(*tab, cx);
             }
           }
           _ => {}
@@ -239,7 +239,7 @@ impl PodsView {
     cx.notify();
   }
 
-  fn on_tab_change(&mut self, tab: PodDetailTab, window: &mut Window, cx: &mut Context<'_, Self>) {
+  fn on_tab_change(&mut self, tab: PodDetailTab, cx: &mut Context<'_, Self>) {
     self.active_tab = tab;
 
     if let Some(pod) = self.selected_pod(cx) {
@@ -249,7 +249,6 @@ impl PodsView {
           self.terminal_view = Some(cx.new(|cx| {
             TerminalView::new(
               TerminalSessionType::kubectl_exec(pod.name.clone(), pod.namespace.clone(), container, None),
-              window,
               cx,
             )
           }));
@@ -336,7 +335,7 @@ impl PodsView {
     cx.notify();
   }
 
-  fn on_container_select(&mut self, container: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+  fn on_container_select(&mut self, container: &str, cx: &mut Context<'_, Self>) {
     self.pod_tab_state.selected_container = Some(container.to_string());
 
     // Reset terminal if we're on terminal tab
@@ -363,7 +362,6 @@ impl PodsView {
       self.terminal_view = Some(cx.new(|cx| {
         TerminalView::new(
           TerminalSessionType::kubectl_exec(pod.name.clone(), pod.namespace.clone(), container, None),
-          window,
           cx,
         )
       }));
@@ -435,14 +433,14 @@ impl Render for PodsView {
       .logs_terminal(self.logs_terminal_view.clone())
       .describe_editor(describe_editor)
       .yaml_editor(yaml_editor)
-      .on_tab_change(cx.listener(|this, tab: &PodDetailTab, window, cx| {
-        this.on_tab_change(*tab, window, cx);
+      .on_tab_change(cx.listener(|this, tab: &PodDetailTab, _window, cx| {
+        this.on_tab_change(*tab, cx);
       }))
       .on_refresh_logs(cx.listener(|this, (): &(), _window, cx| {
         this.on_refresh_logs(cx);
       }))
-      .on_container_select(cx.listener(|this, container: &String, window, cx| {
-        this.on_container_select(container, window, cx);
+      .on_container_select(cx.listener(|this, container: &String, _window, cx| {
+        this.on_container_select(container, cx);
       }));
 
     div()
@@ -455,7 +453,7 @@ impl Render for PodsView {
           .when(has_selection, |el| {
             el.w(px(320.)).border_r_1().border_color(colors.border)
           })
-          .when(!has_selection, gpui::Styled::flex_1)
+          .when(!has_selection, gpui_kit::Styled::flex_1)
           .h_full()
           .flex_shrink_0()
           .overflow_hidden()

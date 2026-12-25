@@ -1,5 +1,4 @@
-use gpui::{App, Entity, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Entity, SharedString, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 // Re-export from state module for backwards compatibility
@@ -284,7 +284,7 @@ impl ContainerDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -310,7 +310,7 @@ impl ContainerDetail {
       )
   }
 
-  fn render_info_tab(&self, container: &ContainerInfo, cx: &App) -> gpui::Div {
+  fn render_info_tab(&self, container: &ContainerInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let info_row = |label: &str, value: String| {
@@ -430,10 +430,7 @@ impl ContainerDetail {
       .when(container.created.is_some(), |el| {
         el.child(info_row(
           "Created",
-          container
-            .created
-            .map(|c| c.format("%Y-%m-%d %H:%M:%S").to_string())
-            .unwrap_or_default(),
+          container.created.map(crate::time::format_local).unwrap_or_default(),
         ))
       });
 
@@ -598,7 +595,7 @@ impl ContainerDetail {
     col
   }
 
-  fn render_stats_tab(&self, cx: &App) -> gpui::Div {
+  fn render_stats_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.container_state.as_ref();
     let Some(state) = state else {
@@ -623,8 +620,8 @@ impl ContainerDetail {
                 main: String,
                 sub: String,
                 history: &[f64],
-                color: gpui::Hsla|
-     -> gpui::Div {
+                color: gpui_kit::Hsla|
+     -> gpui_kit::Div {
       let history_owned: Vec<f64> = history.to_vec();
       v_flex()
         .flex_1()
@@ -644,7 +641,7 @@ impl ContainerDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child(main),
         )
@@ -716,7 +713,7 @@ impl ContainerDetail {
     label: &'static str,
     unit: &'static str,
     history: &[f64],
-    color: gpui::Hsla,
+    color: gpui_kit::Hsla,
   ) -> impl IntoElement {
     let data: Vec<f64> = history.iter().rev().take(60).rev().copied().collect();
     let tooltip_text = sparkline_summary(label, &data, unit);
@@ -725,10 +722,10 @@ impl ContainerDetail {
       .w_full()
       .h_full()
       .child(crate::ui::components::Sparkline::new(data, color))
-      .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
+      .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tooltip_text.clone()).build(window, cx))
   }
 
-  fn render_logs_tab(&self, cx: &App) -> gpui::Div {
+  fn render_logs_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.container_state.as_ref();
     let is_loading = state.is_some_and(|s| s.logs_loading);
@@ -795,7 +792,7 @@ impl ContainerDetail {
           }),
       );
 
-    let body: gpui::AnyElement = if is_loading && state.is_none_or(|s| s.logs.is_empty()) {
+    let body: gpui_kit::AnyElement = if is_loading && state.is_none_or(|s| s.logs.is_empty()) {
       v_flex()
         .size_full()
         .p(px(16.))
@@ -823,7 +820,7 @@ impl ContainerDetail {
       .child(div().flex_1().min_h_0().w_full().child(body))
   }
 
-  fn render_processes_tab(&self, is_running: bool, cx: &App) -> gpui::AnyElement {
+  fn render_processes_tab(&self, is_running: bool, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     // Container must be running to show processes
@@ -874,7 +871,7 @@ impl ContainerDetail {
       .into_any_element()
   }
 
-  fn render_terminal_tab(&self, is_running: bool, cx: &App) -> gpui::AnyElement {
+  fn render_terminal_tab(&self, is_running: bool, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     // Container must be running to connect terminal
@@ -932,7 +929,7 @@ impl ContainerDetail {
       .into_any_element()
   }
 
-  fn render_inspect_tab(&self, cx: &App) -> gpui::Div {
+  fn render_inspect_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.container_state.as_ref();
     let is_loading = state.is_some_and(|s| s.inspect_loading);
@@ -965,7 +962,7 @@ impl ContainerDetail {
     )
   }
 
-  fn render_files_tab(&self, is_running: bool, window: &mut Window, cx: &App) -> gpui::AnyElement {
+  fn render_files_tab(&self, is_running: bool, window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     // Container must be running to browse files
@@ -1049,7 +1046,7 @@ impl ContainerDetail {
     explorer.render(window, cx)
   }
 
-  pub fn render(&self, window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(&self, window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     let Some(container) = &self.container else {

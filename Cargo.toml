@@ -2,11 +2,10 @@
 name = "dockside"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.96"
 description = "A native desktop application for managing Docker containers, images, volumes, networks, and Kubernetes resources via Colima"
 license = "MIT"
 repository = "https://github.com/salamaashoush/dockside"
-homepage = "https://github.com/salamaashoush/dockside"
 documentation = "https://github.com/salamaashoush/dockside#readme"
 readme = "README.md"
 keywords = ["docker", "kubernetes", "colima", "containers", "devtools"]
@@ -23,73 +22,66 @@ path = "src/main.rs"
 name = "dockside-helper"
 path = "src/bin/dockside_helper.rs"
 
+[features]
+# Drives the real windows from a script or socket for screenshots and UI checks.
+# Debug builds only; see https://gpui-kit.com/docs/driver.md
+driver = ["gpui-kit/driver"]
+
 [dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.8" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
-gpui-component = "0.7"
-gpui-kit-assets = "0.7"
-bollard = "0.21"
-tokio = { version = "1", features = ["full", "process"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-serde_yaml = "0.9"
-futures = "0.3"
-dirs = "7"
-bytes = "1"
-http-body-util = "0.1"
+gpui-kit = "1.1"
+
 anyhow = "1"
-tray-icon = "0.26"
-muda = "0.21"
+base64 = "0.23"
+bollard = "0.22"
+bytes = "1"
+bytesize = "2.9"
+dirs = "7"
+futures = "0.3"
+hex = "0.4"
 image = "0.25"
+jiff = { version = "1.1", features = ["serde"] }
+k8s-openapi = { version = "0.29", features = ["v1_33"] }
+kube = { version = "5.3", features = ["client", "runtime"] }
+parking_lot = "0.13"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "3.2"
+serde_json = { version = "1", features = ["preserve_order"] }
+smol = "2"
+tar = "0.4"
+tokio = { version = "1", features = ["full", "process"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-chrono = { version = "0.4", features = ["serde"] }
-bytesize = "2.7"
-parking_lot = "0.12"
-tar = "0.4"
-regex = "1"
-polling = "3"
-rust-embed = "8"
-kube = { version = "4", features = ["client", "runtime"] }
-k8s-openapi = { version = "0.28", features = ["v1_32"] }
+url = "2.5"
 which = "8"
-url = "2.5.8"
-hex = "0.4"
-base64 = "0.23.1"
 
 # Local DNS server (*.dockside.test). hickory-proto for wire format only;
 # we hand-roll the UDP+TCP listeners on tokio.
 hickory-proto = "0.26"
 
 # Reverse proxy + TLS (loopback HTTPS for *.dockside.test)
-axum = { version = "0.8", features = ["ws", "http2"] }
+http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "http2", "client", "server"] }
 hyper-util = { version = "0.1", features = ["client", "client-legacy", "server", "tokio"] }
-tokio-rustls = "0.26"
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
-rustls-pemfile = "2"
-rcgen = { version = "0.14", features = ["x509-parser"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem", "x509-parser"] }
+rustls = "0.23"
 time = "0.3"
-tower = "0.5"
-tower-http = { version = "0.7", features = ["trace"] }
-async-trait = "0.1"
-smol = "2"
+tokio-rustls = "0.26"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+muda = "0.22"
+tray-icon = "0.29"
 
-# Terminal emulator backend: libghostty (terminal core only) + portable-pty for the PTY layer.
-# Linked statically via vendored Zig build. Linux + macOS only — Windows shows an unsupported
-# placeholder in the UI and skips this dependency entirely.
+# Terminal emulator core plus portable-pty for the PTY layer. `vendored` builds a
+# static library with Zig 0.17. Pinned to git until libghostty-rs publishes a
+# release that targets the stable libghostty-vt 1.x C API.
 [target.'cfg(unix)'.dependencies]
-libghostty-vt = { version = "0.2.2", default-features = false }
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "2ebb50de3415da4fe3c473f3a10951347a268c87", default-features = false, features = ["vendored"] }
 portable-pty = "0.9"
 
 [dev-dependencies]
 criterion = "0.8"
-gpui = { package = "gpui-pre", version = "=0.3.8", features = ["test-support"] }
-
-[build-dependencies]
+gpui-kit = { version = "1.1", features = ["test-support"] }
 
 # ==================== cargo-packager ====================
 #
@@ -149,20 +141,12 @@ depends = ["nftables", "policykit-1", "ca-certificates", "libssl3"]
 # Ship the polkit policy at install time so .deb users skip the
 # bootstrap-copy prompt entirely. exec.path inside the policy must
 # match where the binary lands inside the .deb (= /usr/bin/).
-# libghostty-vt is built per-package by libghostty-vt-sys and shipped
-# as a shared object next to the binary; the release CI stages it at
-# `target/lib/libghostty-vt.so.0` and patches the binary's RPATH to
-# `$ORIGIN/../lib/dockside`.
-files = { "packaging/dev.dockside.helper.policy" = "/usr/share/polkit-1/actions/dev.dockside.helper.policy", "target/lib/libghostty-vt.so.0" = "/usr/lib/dockside/libghostty-vt.so.0" }
+files = { "packaging/dev.dockside.helper.policy" = "/usr/share/polkit-1/actions/dev.dockside.helper.policy" }
 
 [package.metadata.packager.appimage]
 # Pull in the system libraries the app links against. linuxdeploy
 # auto-detects most; list any extras it misses here.
 libs = []
-# AppImage uses its own `files` map (not `deb.files`) when assembling
-# `appimage_deb/`. Same lib placement as `[deb] files`, otherwise
-# linuxdeploy errors with "Could not find dependency: libghostty-vt.so.0".
-files = { "target/lib/libghostty-vt.so.0" = "/usr/lib/dockside/libghostty-vt.so.0" }
 
 [package.metadata.packager.pacman]
 # Arch / CachyOS / EndeavourOS / Manjaro. Same polkit-policy install as
@@ -170,7 +154,7 @@ files = { "target/lib/libghostty-vt.so.0" = "/usr/lib/dockside/libghostty-vt.so.
 # generates a PKGBUILD next to a source tarball; build with `makepkg
 # -si` (or upload to the AUR).
 depends = ["nftables", "polkit", "ca-certificates"]
-files = { "packaging/dev.dockside.helper.policy" = "/usr/share/polkit-1/actions/dev.dockside.helper.policy", "target/lib/libghostty-vt.so.0" = "/usr/lib/dockside/libghostty-vt.so.0" }
+files = { "packaging/dev.dockside.helper.policy" = "/usr/share/polkit-1/actions/dev.dockside.helper.policy" }
 
 [package.metadata.packager.macos]
 minimum-system-version = "13.0"

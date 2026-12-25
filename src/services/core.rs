@@ -1,6 +1,6 @@
 //! Core dispatcher types and Docker client management
 
-use gpui::{App, AppContext, Entity, EventEmitter, Global};
+use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 

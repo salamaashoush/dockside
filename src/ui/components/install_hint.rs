@@ -5,19 +5,19 @@
 //! per-platform copy-able commands render everywhere a CLI binary may
 //! be missing.
 
-use gpui::{App, ParentElement, Styled, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   theme::{ActiveTheme, ThemeColor},
   v_flex,
 };
+use gpui_kit::{App, ParentElement, Styled, px};
 
 use crate::assets::AppIcon;
 use crate::docker::InstallHint;
 
-fn render_command_row(id: usize, command: &str, cx: &App) -> gpui::Div {
+fn render_command_row(id: usize, command: &str, cx: &App) -> gpui_kit::Div {
   let colors = &cx.theme().colors;
   let cmd = command.to_string();
   let cmd_clone = cmd.clone();
@@ -26,7 +26,7 @@ fn render_command_row(id: usize, command: &str, cx: &App) -> gpui::Div {
     .gap(px(8.))
     .items_center()
     .child(
-      gpui::div()
+      gpui_kit::div()
         .flex_1()
         .px(px(10.))
         .py(px(6.))
@@ -46,7 +46,7 @@ fn render_command_row(id: usize, command: &str, cx: &App) -> gpui::Div {
         .ghost()
         .small()
         .on_click(move |_ev, _window, cx| {
-          cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd_clone.clone()));
+          cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd_clone.clone()));
         }),
     )
 }
@@ -54,7 +54,7 @@ fn render_command_row(id: usize, command: &str, cx: &App) -> gpui::Div {
 /// Structured install-hint panel: warning-style box, headline,
 /// platform-appropriate commands (each with a Copy button), and a docs
 /// link the user can click.
-pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
+pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui_kit::Div {
   let colors = &cx.theme().colors;
   let mut card = v_flex()
     .w_full()
@@ -70,14 +70,14 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
         .gap(px(8.))
         .items_center()
         .child(
-          Icon::new(gpui_component::IconName::Info)
+          Icon::new(gpui_kit::component::IconName::Info)
             .size(px(16.))
             .text_color(colors.warning),
         )
         .child(
-          gpui::div()
+          gpui_kit::div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child(hint.headline.to_string()),
         ),
@@ -85,7 +85,7 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
 
   if !hint.commands.is_empty() {
     card = card.child(
-      gpui::div()
+      gpui_kit::div()
         .text_xs()
         .text_color(colors.muted_foreground)
         .child("Run one of these:"),
@@ -99,9 +99,14 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
     h_flex()
       .gap(px(8.))
       .items_center()
-      .child(gpui::div().text_xs().text_color(colors.muted_foreground).child("Docs:"))
       .child(
-        gpui::div()
+        gpui_kit::div()
+          .text_xs()
+          .text_color(colors.muted_foreground)
+          .child("Docs:"),
+      )
+      .child(
+        gpui_kit::div()
           .text_xs()
           .font_family("monospace")
           .text_color(colors.link)
@@ -113,7 +118,7 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
           .ghost()
           .small()
           .on_click(move |_ev, _window, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(docs.clone()));
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(docs.clone()));
           }),
       ),
   );
@@ -122,7 +127,7 @@ pub fn render_install_hint(hint: &InstallHint, cx: &App) -> gpui::Div {
 
 /// Generic dressed-up error panel for non-install failures (e.g. trivy
 /// returning a non-zero exit code on a junk image).
-pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpui::Div {
+pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpui_kit::Div {
   let err_owned = err.to_string();
   let err_clone = err_owned.clone();
   let card = v_flex()
@@ -139,20 +144,20 @@ pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpu
         .gap(px(8.))
         .items_center()
         .child(
-          Icon::new(gpui_component::IconName::CircleX)
+          Icon::new(gpui_kit::component::IconName::CircleX)
             .size(px(16.))
             .text_color(colors.danger),
         )
         .child(
-          gpui::div()
+          gpui_kit::div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child(headline.to_string()),
         ),
     )
     .child(
-      gpui::div()
+      gpui_kit::div()
         .text_xs()
         .font_family("monospace")
         .text_color(colors.muted_foreground)
@@ -165,7 +170,7 @@ pub fn render_error_panel(headline: &str, err: &str, colors: &ThemeColor) -> gpu
         .small()
         .label("Copy error")
         .on_click(move |_ev, _window, cx| {
-          cx.write_to_clipboard(gpui::ClipboardItem::new_string(err_clone.clone()));
+          cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(err_clone.clone()));
         }),
     );
   v_flex().w_full().p(px(24.)).items_center().child(card)

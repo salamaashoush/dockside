@@ -1,6 +1,6 @@
 //! Kubernetes cluster overview operations: nodes, events, namespace CRUD.
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::kubernetes::NodeTaint;
 use crate::services::{Tokio, complete_task, fail_task, start_task};

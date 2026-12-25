@@ -1,14 +1,14 @@
 //! Top-level Dashboard view: resource counts, system stats, recent
 //! activity, and pinned favorites.
 
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   ActiveTheme, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   scroll::ScrollableElement,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::ContainerState;
@@ -57,12 +57,12 @@ impl DashboardView {
     }
   }
 
-  fn section_header(title: &str, cx: &Context<'_, Self>) -> gpui::Div {
+  fn section_header(title: &str, cx: &Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     div().px(px(16.)).pt(px(24.)).pb(px(10.)).child(
       div()
         .text_sm()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.foreground)
         .child(title.to_string()),
     )
@@ -75,7 +75,7 @@ impl DashboardView {
     icon: Icon,
     target: CurrentView,
     cx: &mut Context<'_, Self>,
-  ) -> gpui::Stateful<gpui::Div> {
+  ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let colors = cx.theme().colors;
     let sub_text = sub.unwrap_or_else(|| "—".to_string());
     let id = format!("tile-{label}");
@@ -106,7 +106,7 @@ impl DashboardView {
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.muted_foreground)
                   .child(label.to_string()),
               )
@@ -127,7 +127,7 @@ impl DashboardView {
               .child(
                 div()
                   .text_2xl()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(colors.foreground)
                   .line_height(px(28.))
                   .child(value),
@@ -146,7 +146,7 @@ impl DashboardView {
       )
   }
 
-  fn render_counts(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_counts(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let state = self.docker_state.read(cx);
     let containers_total = state.containers.len();
     let containers_running = state.containers.iter().filter(|c| c.state.is_running()).count();
@@ -235,7 +235,7 @@ impl DashboardView {
     div().w_full().child(grid)
   }
 
-  fn render_system(&self, cx: &Context<'_, Self>) -> gpui::Div {
+  fn render_system(&self, cx: &Context<'_, Self>) -> gpui_kit::Div {
     let theme = cx.theme();
     let colors = theme.colors;
     let state = self.docker_state.read(cx);
@@ -330,7 +330,7 @@ impl DashboardView {
       ))
   }
 
-  fn render_favorites(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_favorites(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let favorites = self.settings_state.read(cx).settings.favorites.clone();
 
@@ -395,7 +395,7 @@ impl DashboardView {
                   .child(
                     div()
                       .text_xs()
-                      .font_weight(gpui::FontWeight::MEDIUM)
+                      .font_weight(gpui_kit::FontWeight::MEDIUM)
                       .text_color(colors.muted_foreground)
                       .child(kind),
                   )
@@ -427,7 +427,7 @@ impl DashboardView {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .line_height(px(20.))
                   .text_ellipsis()
@@ -441,11 +441,11 @@ impl DashboardView {
     grid
   }
 
-  fn render_activity(&self, cx: &Context<'_, Self>) -> gpui::Div {
+  fn render_activity(&self, cx: &Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let state = self.docker_state.read(cx);
 
-    let panel = |title: &str, rows: Vec<gpui::Div>, cx: &Context<'_, Self>| -> gpui::Div {
+    let panel = |title: &str, rows: Vec<gpui_kit::Div>, cx: &Context<'_, Self>| -> gpui_kit::Div {
       let colors = cx.theme().colors;
       v_flex()
         .flex_1()
@@ -464,7 +464,7 @@ impl DashboardView {
             .child(
               div()
                 .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(colors.foreground)
                 .child(title.to_string()),
             ),
@@ -472,7 +472,7 @@ impl DashboardView {
         .child(v_flex().w_full().px(px(14.)).py(px(8.)).gap(px(4.)).children(rows))
     };
 
-    let events_rows: Vec<gpui::Div> = if state.k8s_available && !state.events.is_empty() {
+    let events_rows: Vec<gpui_kit::Div> = if state.k8s_available && !state.events.is_empty() {
       state
         .events
         .iter()
@@ -534,7 +534,7 @@ impl DashboardView {
       ]
     };
 
-    let container_rows: Vec<gpui::Div> = if state.containers.is_empty() {
+    let container_rows: Vec<gpui_kit::Div> = if state.containers.is_empty() {
       vec![
         div()
           .py(px(4.))
@@ -656,13 +656,13 @@ impl Render for DashboardView {
 }
 
 fn stat_tile(
-  dot_color: gpui::Hsla,
+  dot_color: gpui_kit::Hsla,
   label: &str,
   value: String,
   sub: String,
   icon: Icon,
   cx: &Context<'_, DashboardView>,
-) -> gpui::Div {
+) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   div()
     .flex_1()
@@ -690,7 +690,7 @@ fn stat_tile(
                 .child(
                   div()
                     .text_xs()
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(colors.muted_foreground)
                     .child(label.to_string()),
                 ),
@@ -712,7 +712,7 @@ fn stat_tile(
             .child(
               div()
                 .text_lg()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(colors.foreground)
                 .line_height(px(22.))
                 .text_ellipsis()

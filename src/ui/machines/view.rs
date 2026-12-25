@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
   input::EditorState,
   theme::ActiveTheme,
 };
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::colima::{ColimaVm, Machine, MachineId};
 use crate::services;
@@ -265,7 +265,7 @@ impl MachinesView {
       && let Some(machine) = self.selected_machine(cx)
       && machine.supports_terminal()
     {
-      self.terminal_view = Some(cx.new(|cx| TerminalView::for_colima(machine.profile(), window, cx)));
+      self.terminal_view = Some(cx.new(|cx| TerminalView::for_colima(machine.profile(), cx)));
     }
 
     // If switching to processes tab, create the right process view for this machine
@@ -767,7 +767,7 @@ impl Render for MachinesView {
         this.on_symlink_follow(path, window, cx);
       }))
       .on_copy(|text: &str, _window, cx| {
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.to_string()));
       })
       .on_open_in_editor(cx.listener(|this, data: &(String, bool), window, cx| {
         this.on_open_in_editor(data, window, cx);
@@ -783,7 +783,7 @@ impl Render for MachinesView {
           .when(has_selection, |el| {
             el.w(px(320.)).border_r_1().border_color(colors.border)
           })
-          .when(!has_selection, gpui::Styled::flex_1)
+          .when(!has_selection, gpui_kit::Styled::flex_1)
           .h_full()
           .flex_shrink_0()
           .overflow_hidden()

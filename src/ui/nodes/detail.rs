@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{NodeInfo, NodeTaint, is_reserved_node_label};
@@ -95,7 +95,7 @@ impl NodeDetail {
     cx.notify();
   }
 
-  fn info_row(label: &str, value: String, cx: &Context<'_, Self>) -> gpui::Div {
+  fn info_row(label: &str, value: String, cx: &Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     h_flex()
       .w_full()
@@ -106,14 +106,14 @@ impl NodeDetail {
           .w(px(160.))
           .flex_shrink_0()
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.muted_foreground)
           .child(label.to_string()),
       )
       .child(div().flex_1().text_sm().text_color(colors.foreground).child(value))
   }
 
-  fn render_info(node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info(node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let roles = if node.roles.is_empty() {
       "worker".to_string()
     } else {
@@ -166,7 +166,7 @@ impl NodeDetail {
       .child(div().w_full().h_full().p(px(16.)).overflow_y_scrollbar().child(content))
   }
 
-  fn render_pods(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_pods(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
     let pods: Vec<_> = state
@@ -266,7 +266,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_conditions(node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_conditions(node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let rows = node
       .conditions
@@ -288,7 +288,7 @@ impl NodeDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .child(c.type_.clone()),
               )
@@ -329,7 +329,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_taints(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_taints(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let node_name = node.name.clone();
     let taints = node.taints.clone();
@@ -436,7 +436,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_labels(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_labels(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let node_name = node.name.clone();
 
@@ -536,7 +536,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_metrics(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_metrics(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let usage = self.docker_state.read(cx).node_usage(&node.name).cloned();
 
@@ -565,7 +565,7 @@ impl NodeDetail {
         .child(
           div()
             .text_2xl()
-            .font_weight(gpui::FontWeight::BOLD)
+            .font_weight(gpui_kit::FontWeight::BOLD)
             .text_color(colors.foreground)
             .child(used),
         )
@@ -599,7 +599,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_events(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_events(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
     let events: Vec<_> = state
@@ -669,7 +669,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_yaml(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml(&self, node: &NodeInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.yaml_content.is_empty() {
       return v_flex().size_full().p(px(16.)).child(
@@ -750,7 +750,7 @@ impl NodeDetail {
     )
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     div().size_full().flex().items_center().justify_center().child(
       v_flex()
@@ -773,7 +773,7 @@ impl NodeDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a Node"),
         ),

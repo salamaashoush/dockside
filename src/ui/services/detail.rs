@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{PodInfo, ServiceInfo};
@@ -104,7 +104,7 @@ impl ServiceDetail {
     cx.notify();
   }
 
-  fn render_info_tab(service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let info_row = |label: &str, value: String| {
@@ -117,7 +117,7 @@ impl ServiceDetail {
             .w(px(120.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -153,7 +153,7 @@ impl ServiceDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Selector"),
           )
@@ -187,7 +187,7 @@ impl ServiceDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -214,7 +214,7 @@ impl ServiceDetail {
     div().size_full().p(px(16.)).child(content)
   }
 
-  fn render_ports_tab(service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_ports_tab(service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     if service.ports.is_empty() {
@@ -242,7 +242,7 @@ impl ServiceDetail {
         div()
           .w(px(100.))
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Name"),
       )
@@ -250,7 +250,7 @@ impl ServiceDetail {
         div()
           .w(px(80.))
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Protocol"),
       )
@@ -258,7 +258,7 @@ impl ServiceDetail {
         div()
           .w(px(80.))
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Port"),
       )
@@ -266,7 +266,7 @@ impl ServiceDetail {
         div()
           .w(px(100.))
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Target Port"),
       )
@@ -274,7 +274,7 @@ impl ServiceDetail {
         div()
           .flex_1()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Node Port"),
       );
@@ -333,7 +333,7 @@ impl ServiceDetail {
       .child(v_flex().w_full().child(header).children(rows))
   }
 
-  fn render_endpoints_tab(&self, service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_endpoints_tab(&self, service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     if service.selector.is_empty() {
@@ -405,7 +405,7 @@ impl ServiceDetail {
           .flex_1()
           .min_w_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Pod Name"),
       )
@@ -414,7 +414,7 @@ impl ServiceDetail {
           .w(px(80.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Status"),
       )
@@ -423,7 +423,7 @@ impl ServiceDetail {
           .w(px(110.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("IP"),
       )
@@ -432,7 +432,7 @@ impl ServiceDetail {
           .w(px(50.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Ready"),
       )
@@ -441,7 +441,7 @@ impl ServiceDetail {
           .w(px(40.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .text_right(),
       );
@@ -538,7 +538,7 @@ impl ServiceDetail {
     )
   }
 
-  fn render_yaml_tab(&self, service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, service: &ServiceInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     if self.yaml_content.is_empty() {
@@ -628,7 +628,7 @@ impl ServiceDetail {
     )
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div().size_full().flex().items_center().justify_center().child(
@@ -648,7 +648,7 @@ impl ServiceDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a Service"),
         )

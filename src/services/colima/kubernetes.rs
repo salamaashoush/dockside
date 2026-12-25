@@ -1,6 +1,6 @@
 //! Kubernetes control operations (start/stop/reset on Colima)
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::colima::ColimaClient;
 use crate::services::{TaskStage, advance_stage, complete_task, fail_task, start_staged_task, start_task};

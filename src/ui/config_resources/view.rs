@@ -1,11 +1,11 @@
 //! Tabbed wrapper for k8s config resources: `ConfigMaps`, `Secrets`.
 
-use gpui::{Context, Entity, Render, Window, div, prelude::*};
-use gpui_component::{
+use gpui_kit::component::{
   Selectable,
   tab::{Tab, TabBar},
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, Window, div, prelude::*};
 
 use crate::ui::components::render_k8s_header;
 use crate::ui::configmaps::ConfigMapsView;

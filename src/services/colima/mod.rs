@@ -15,7 +15,7 @@ pub use machines::*;
 // Stub implementations for Windows
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod stubs {
-  use gpui::App;
+  use gpui_kit::App;
 
   /// Start Colima stub
   pub fn start_colima(_profile: Option<&str>, _cx: &mut App) {

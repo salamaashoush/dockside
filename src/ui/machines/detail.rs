@@ -1,5 +1,4 @@
-use gpui::{App, Entity, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Entity, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 // Re-export from state module for backwards compatibility
@@ -217,7 +217,7 @@ impl MachineDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -243,7 +243,7 @@ impl MachineDetail {
       )
   }
 
-  fn render_info_tab(&self, machine: &Machine, cx: &App) -> gpui::Div {
+  fn render_info_tab(&self, machine: &Machine, cx: &App) -> gpui_kit::Div {
     // Dispatch to appropriate render method based on machine type
     match machine {
       Machine::Host(host) => Self::render_host_info_tab(host, cx),
@@ -251,7 +251,7 @@ impl MachineDetail {
     }
   }
 
-  fn render_host_info_tab(host: &crate::docker::DockerHostInfo, cx: &App) -> gpui::Div {
+  fn render_host_info_tab(host: &crate::docker::DockerHostInfo, cx: &App) -> gpui_kit::Div {
     let _colors = &cx.theme().colors;
 
     let basic_info = vec![
@@ -296,7 +296,7 @@ impl MachineDetail {
       .child(Self::render_section(Some("Resources"), container_info, cx))
   }
 
-  fn render_colima_info_tab(&self, machine: &ColimaVm, cx: &App) -> gpui::Div {
+  fn render_colima_info_tab(&self, machine: &ColimaVm, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let status_text = machine.status.to_string();
     let domain = format!("{}.local", machine.name);
@@ -362,7 +362,7 @@ impl MachineDetail {
             div()
               .py(px(8.))
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(colors.foreground)
               .child("Kubernetes"),
           )
@@ -400,7 +400,7 @@ impl MachineDetail {
                       colors.muted_foreground.opacity(0.15)
                     })
                     .text_xs()
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if is_k8s_running {
                       colors.success
                     } else {
@@ -416,7 +416,7 @@ impl MachineDetail {
     container
   }
 
-  fn render_config_tab(&self, machine: &Machine, cx: &App) -> gpui::Div {
+  fn render_config_tab(&self, machine: &Machine, cx: &App) -> gpui_kit::Div {
     // Config tab is only available for Colima machines
     let vm = match machine {
       Machine::Colima(vm) => vm,
@@ -517,7 +517,7 @@ impl MachineDetail {
     container
   }
 
-  fn render_provision_section(machine_name: &str, config: &crate::colima::ColimaConfig, cx: &App) -> gpui::Div {
+  fn render_provision_section(machine_name: &str, config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -536,7 +536,7 @@ impl MachineDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(colors.foreground)
               .child("Provision Scripts"),
           ),
@@ -598,7 +598,7 @@ impl MachineDetail {
       ))
   }
 
-  fn render_mounts_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui::Div {
+  fn render_mounts_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -607,7 +607,7 @@ impl MachineDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Mounts"),
       )
@@ -663,7 +663,7 @@ impl MachineDetail {
       ))
   }
 
-  fn render_environment_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui::Div {
+  fn render_environment_section(config: &crate::colima::ColimaConfig, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let env_rows: Vec<(&str, String)> = config.env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
@@ -674,7 +674,7 @@ impl MachineDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Environment Variables"),
       )
@@ -712,7 +712,7 @@ impl MachineDetail {
       ))
   }
 
-  fn render_ssh_config_section(&self, ssh_config: &str, cx: &App) -> gpui::Div {
+  fn render_ssh_config_section(&self, ssh_config: &str, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let on_copy = self.on_copy.clone();
     let config_to_copy = ssh_config.to_string();
@@ -737,7 +737,7 @@ impl MachineDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .child("SSH Config"),
               ),
@@ -773,7 +773,7 @@ impl MachineDetail {
       )
   }
 
-  fn render_version_section(version_info: &ColimaVersionInfo, cx: &App) -> gpui::Div {
+  fn render_version_section(version_info: &ColimaVersionInfo, cx: &App) -> gpui_kit::Div {
     if !version_info.is_loaded() {
       return Self::render_section(Some("Version"), vec![("Colima Version", "Loading...".to_string())], cx);
     }
@@ -793,7 +793,7 @@ impl MachineDetail {
     Self::render_section(Some("Version"), rows, cx)
   }
 
-  fn render_processes_tab(&self, cx: &App) -> gpui::Div {
+  fn render_processes_tab(&self, cx: &App) -> gpui_kit::Div {
     // If we have a process view, render it full size
     if let Some(process_view) = &self.process_view {
       return div().size_full().flex_1().min_h_0().child(process_view.clone());
@@ -810,7 +810,7 @@ impl MachineDetail {
     )
   }
 
-  fn render_stats_tab(&self, cx: &App) -> gpui::Div {
+  fn render_stats_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let is_loading = self.machine_state.as_ref().is_none_or(|s| s.stats_loading);
@@ -848,7 +848,7 @@ impl MachineDetail {
   }
 
   #[allow(clippy::cast_possible_truncation)]
-  fn render_memory_card(memory_info: Option<&String>, cx: &App) -> gpui::Div {
+  fn render_memory_card(memory_info: Option<&String>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     // Parse memory info from "free -h" output
@@ -881,7 +881,7 @@ impl MachineDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(colors.foreground)
                   .child("Memory"),
               ),
@@ -905,7 +905,7 @@ impl MachineDetail {
               .h_full()
               .rounded(px(4.))
               .bg(bar_color)
-              .w(gpui::relative(percent as f32 / 100.0)),
+              .w(gpui_kit::relative(percent as f32 / 100.0)),
           ),
       )
       // Percentage
@@ -922,7 +922,7 @@ impl MachineDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(bar_color)
               .child(format!("{percent:.1}%")),
           ),
@@ -930,7 +930,7 @@ impl MachineDetail {
   }
 
   #[allow(clippy::cast_possible_truncation)]
-  fn render_disk_card(disk_usage: Option<&String>, cx: &App) -> gpui::Div {
+  fn render_disk_card(disk_usage: Option<&String>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     // Parse disk info from "df -h /" output
@@ -963,7 +963,7 @@ impl MachineDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(colors.foreground)
                   .child("Disk"),
               ),
@@ -987,7 +987,7 @@ impl MachineDetail {
               .h_full()
               .rounded(px(4.))
               .bg(bar_color)
-              .w(gpui::relative(percent as f32 / 100.0)),
+              .w(gpui_kit::relative(percent as f32 / 100.0)),
           ),
       )
       // Percentage
@@ -1004,14 +1004,14 @@ impl MachineDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(bar_color)
               .child(format!("{percent:.1}%")),
           ),
       )
   }
 
-  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui::Div {
+  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut section = v_flex().gap(px(1.));
@@ -1021,7 +1021,7 @@ impl MachineDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child(title.to_string()),
       );
@@ -1041,7 +1041,7 @@ impl MachineDetail {
     section.child(rows_container)
   }
 
-  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui::Div {
+  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut row = h_flex()
@@ -1065,7 +1065,7 @@ impl MachineDetail {
     row
   }
 
-  fn render_logs_tab(&self, cx: &App) -> gpui::Div {
+  fn render_logs_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let is_loading = self.machine_state.as_ref().is_some_and(|s| s.logs_loading);
     let current_log_type = self.machine_state.as_ref().map(|s| s.log_type).unwrap_or_default();
@@ -1227,7 +1227,7 @@ impl MachineDetail {
       )
   }
 
-  fn render_terminal_tab(&self, cx: &App) -> gpui::Div {
+  fn render_terminal_tab(&self, cx: &App) -> gpui_kit::Div {
     // If we have a terminal view, render it full size
     if let Some(terminal) = &self.terminal_view {
       return div().size_full().flex_1().min_h_0().p(px(8.)).child(terminal.clone());
@@ -1255,7 +1255,7 @@ impl MachineDetail {
       )
   }
 
-  fn render_files_tab(&self, window: &mut Window, cx: &App) -> gpui::AnyElement {
+  fn render_files_tab(&self, window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let state = self.machine_state.as_ref();
 
     let explorer_state = FileExplorerState {

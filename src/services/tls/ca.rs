@@ -78,7 +78,7 @@ impl LocalCa {
 
   /// Mint a short-lived leaf certificate covering the given DNS name. The
   /// returned PEM strings are suitable for `rustls`'s `CertifiedKey::from_der`
-  /// flow via `rustls_pemfile`.
+  /// flow via `rustls::pki_types`.
   pub fn issue_leaf(&self, dns_name: &str) -> Result<LeafKey> {
     let mut params = CertificateParams::new(vec![dns_name.to_string()]).context("leaf params")?;
     params.is_ca = IsCa::ExplicitNoCa;

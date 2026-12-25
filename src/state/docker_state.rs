@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Entity, EventEmitter, Global};
+use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
 use crate::colima::{ColimaVm, Machine, MachineId};
 use crate::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};

@@ -1,6 +1,6 @@
 //! Volume operations
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::services::{Tokio, complete_task, fail_task, start_task};
 use crate::state::{StateChanged, docker_state};

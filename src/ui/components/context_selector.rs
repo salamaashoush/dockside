@@ -4,12 +4,12 @@
 //! and links straight into the Clusters manager, tying the whole k8s
 //! surface together as one app.
 
-use gpui::{App, IntoElement};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable,
   button::Button,
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, IntoElement};
 
 use crate::services;
 use crate::state::{CurrentView, docker_state};

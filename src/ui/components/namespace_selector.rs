@@ -2,12 +2,12 @@
 //! Networking, Config). Reads/writes the global `selected_namespace`
 //! on `DockerState`, so a change in any group is reflected everywhere.
 
-use gpui::{App, IntoElement};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable,
   button::Button,
   menu::{DropdownMenu, PopupMenuItem},
 };
+use gpui_kit::{App, IntoElement};
 
 use crate::services;
 use crate::state::docker_state;

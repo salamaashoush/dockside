@@ -7,11 +7,7 @@
 //! - Color-coded resource usage
 //! - Works with both Colima VMs and Docker containers
 
-use gpui::{
-  App, Context, Entity, InteractiveElement, MouseButton, ParentElement, Render, SharedString, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -19,6 +15,10 @@ use gpui_component::{
   menu::{DropdownMenu, PopupMenuItem},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, InteractiveElement, MouseButton, ParentElement, Render, SharedString, Styled, Window, div,
+  prelude::*, px,
 };
 use std::time::Duration;
 use tracing::error;
@@ -467,7 +467,7 @@ impl ProcessView {
     width: Option<f32>,
     align_right: bool,
     cx: &App,
-  ) -> gpui::Div {
+  ) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let is_active = self.sort_column == column;
 
@@ -501,7 +501,7 @@ impl ProcessView {
       .child(
         div()
           .text_xs()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(if is_active {
             colors.link
           } else {
@@ -580,7 +580,7 @@ impl ProcessView {
               .icon(Icon::new(IconName::Copy))
               .on_click({
                 move |_, _, cx| {
-                  cx.write_to_clipboard(gpui::ClipboardItem::new_string(pid.to_string()));
+                  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(pid.to_string()));
                 }
               }),
           )
@@ -590,7 +590,7 @@ impl ProcessView {
               .on_click({
                 let cmd = cmd_display.clone();
                 move |_, _, cx| {
-                  cx.write_to_clipboard(gpui::ClipboardItem::new_string(cmd.clone()));
+                  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(cmd.clone()));
                 }
               }),
           )

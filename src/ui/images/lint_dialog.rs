@@ -4,8 +4,7 @@
 //! severity badges + a per-finding table mirroring the Vulnerabilities
 //! tab on the image detail panel.
 
-use gpui::{App, Context, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -13,6 +12,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::docker::LintReport;
@@ -40,7 +40,7 @@ impl Focusable for LintReportDialog {
   }
 }
 
-fn level_color(level: &str, colors: &gpui_component::theme::ThemeColor) -> Hsla {
+fn level_color(level: &str, colors: &gpui_kit::component::theme::ThemeColor) -> Hsla {
   match level {
     "error" => colors.danger,
     "warning" => colors.warning,
@@ -53,8 +53,8 @@ fn severity_badge(
   label: &'static str,
   count: usize,
   color: Hsla,
-  colors: &gpui_component::theme::ThemeColor,
-) -> gpui::Div {
+  colors: &gpui_kit::component::theme::ThemeColor,
+) -> gpui_kit::Div {
   v_flex()
     .px(px(10.))
     .py(px(6.))
@@ -70,7 +70,7 @@ fn severity_badge(
     .child(
       div()
         .text_lg()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.foreground)
         .child(count.to_string()),
     )
@@ -174,7 +174,7 @@ impl Render for LintReportDialog {
             .ghost()
             .small()
             .on_click(move |_ev, _window, cx| {
-              cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_text.clone()));
+              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_text.clone()));
             }),
         )
     });

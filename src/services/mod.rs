@@ -43,7 +43,7 @@ pub use prune::*;
 pub use task_manager::*;
 pub use watchers::stop_watchers;
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::state::{init_docker_state, init_settings};
 

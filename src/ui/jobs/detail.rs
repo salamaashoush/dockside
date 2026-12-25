@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{JobInfo, PodInfo};
@@ -87,7 +87,7 @@ impl JobDetail {
     cx.notify();
   }
 
-  fn render_info_tab(item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let info_row = |label: &str, value: String| {
       h_flex()
@@ -99,7 +99,7 @@ impl JobDetail {
             .w(px(140.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -133,7 +133,7 @@ impl JobDetail {
         .child(
           div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child("Run Status"),
         )
@@ -150,7 +150,7 @@ impl JobDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(succeeded_color)
                     .child(item.succeeded.to_string()),
                 )
@@ -165,7 +165,7 @@ impl JobDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(failed_color)
                     .child(item.failed.to_string()),
                 )
@@ -180,7 +180,7 @@ impl JobDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(colors.foreground)
                     .child(item.completions.to_string()),
                 )
@@ -198,7 +198,7 @@ impl JobDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -227,7 +227,7 @@ impl JobDetail {
       .child(div().w_full().h_full().p(px(16.)).overflow_y_scrollbar().child(content))
   }
 
-  fn render_pods_tab(&self, item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_pods_tab(&self, item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
     let matching: Vec<&PodInfo> = state
@@ -277,7 +277,7 @@ impl JobDetail {
           .flex_1()
           .min_w(px(200.))
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Pod Name"),
       )
@@ -286,7 +286,7 @@ impl JobDetail {
           .w(px(80.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Status"),
       )
@@ -295,7 +295,7 @@ impl JobDetail {
           .w(px(60.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Restarts"),
       )
@@ -304,7 +304,7 @@ impl JobDetail {
           .w(px(50.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Age"),
       )
@@ -402,7 +402,7 @@ impl JobDetail {
     )
   }
 
-  fn render_yaml_tab(&self, item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, item: &JobInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.yaml_content.is_empty() {
       return v_flex().size_full().p(px(16.)).child(
@@ -491,7 +491,7 @@ impl JobDetail {
     )
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     div().size_full().flex().items_center().justify_center().child(
       v_flex()
@@ -514,7 +514,7 @@ impl JobDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a Job"),
         )

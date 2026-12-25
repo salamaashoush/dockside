@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable, h_flex,
   input::{Input, InputState},
   label::Label,
@@ -7,6 +6,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 
 /// Options for creating a network
 #[derive(Debug, Clone, Default)]
@@ -72,7 +72,7 @@ impl CreateNetworkDialog {
     }
   }
 
-  fn render_form_row(label: &'static str, content: impl IntoElement, cx: &App) -> gpui::Div {
+  fn render_form_row(label: &'static str, content: impl IntoElement, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     h_flex()
@@ -123,7 +123,7 @@ impl Render for CreateNetworkDialog {
                     .px(px(16.))
                     .py(px(12.))
                     .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .text_color(colors.foreground)
                     .child("Advanced"),
             )
@@ -177,8 +177,8 @@ mod tests {
 
   // GPUI Component Tests
 
-  #[gpui::test]
-  fn test_create_network_dialog_creation(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_network_dialog_creation(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateNetworkDialog::new);
 
     dialog.read_with(cx, |dialog, _| {
@@ -188,8 +188,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_create_network_dialog_toggle_ipv6(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_network_dialog_toggle_ipv6(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateNetworkDialog::new);
 
     // Initially false
@@ -216,8 +216,8 @@ mod tests {
     });
   }
 
-  #[gpui::test]
-  fn test_create_network_dialog_state_persistence(cx: &mut gpui::TestAppContext) {
+  #[gpui_kit::test]
+  fn test_create_network_dialog_state_persistence(cx: &mut gpui_kit::TestAppContext) {
     let dialog = cx.new(CreateNetworkDialog::new);
 
     // Set state

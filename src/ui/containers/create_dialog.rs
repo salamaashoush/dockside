@@ -1,8 +1,4 @@
-use gpui::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
-  prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, IndexPath, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -14,6 +10,10 @@ use gpui_component::{
   tab::{Tab, TabBar},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, SharedString, Styled, Window, div,
+  prelude::*, px,
 };
 use std::rc::Rc;
 
@@ -593,7 +593,7 @@ impl CreateContainerDialog {
     }
   }
 
-  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui::Div {
+  fn render_form_row(label: &'static str, content: impl IntoElement, colors: &DialogColors) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -611,7 +611,7 @@ impl CreateContainerDialog {
     description: &'static str,
     content: impl IntoElement,
     colors: &DialogColors,
-  ) -> gpui::Div {
+  ) -> gpui_kit::Div {
     h_flex()
       .w_full()
       .py(px(12.))
@@ -629,7 +629,7 @@ impl CreateContainerDialog {
       .child(content)
   }
 
-  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui::Div {
+  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui_kit::Div {
     div()
       .w_full()
       .py(px(8.))
@@ -1102,7 +1102,7 @@ impl CreateContainerDialog {
       )
   }
 
-  fn render_advanced_tab(&mut self, colors: &DialogColors, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_advanced_tab(&mut self, colors: &DialogColors, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let hostname = self.hostname_input.clone().unwrap();
     let cpus = self.cpus_input.clone().unwrap();
     let mem = self.memory_input.clone().unwrap();
@@ -1118,7 +1118,7 @@ impl CreateContainerDialog {
 
     let _ = cx;
 
-    let row = |label: &'static str, content: gpui::AnyElement| {
+    let row = |label: &'static str, content: gpui_kit::AnyElement| {
       h_flex()
         .w_full()
         .py(px(10.))
@@ -1199,7 +1199,7 @@ impl CreateContainerDialog {
           )
           .child(
             Button::new(("label-rm", i))
-              .icon(gpui_component::Icon::new(IconName::Close))
+              .icon(gpui_kit::component::Icon::new(IconName::Close))
               .ghost()
               .small()
               .on_click(cx.listener(move |this, _ev, _window, cx| {

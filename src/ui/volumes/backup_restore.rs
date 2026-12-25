@@ -1,19 +1,19 @@
 //! Prompt flows for volume Backup, Restore, and Clone actions wired from
 //! the volume row menu.
 
-use gpui::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
   input::{Input, InputState},
   v_flex,
 };
+use gpui_kit::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
 
 use crate::services;
 
 pub fn prompt_backup_volume(name: String, _window: &mut Window, cx: &mut App) {
-  let opts = gpui::PathPromptOptions {
+  let opts = gpui_kit::PathPromptOptions {
     files: false,
     directories: true,
     multiple: false,
@@ -31,7 +31,7 @@ pub fn prompt_backup_volume(name: String, _window: &mut Window, cx: &mut App) {
 }
 
 pub fn prompt_restore_volume(name: String, _window: &mut Window, cx: &mut App) {
-  let opts = gpui::PathPromptOptions {
+  let opts = gpui_kit::PathPromptOptions {
     files: true,
     directories: false,
     multiple: false,

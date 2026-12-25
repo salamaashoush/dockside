@@ -5,8 +5,8 @@
 //! The context selector is always rightmost (the "which cluster am I on"
 //! anchor, like Lens' cluster badge) and present on every k8s view.
 
-use gpui::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
-use gpui_component::{h_flex, theme::ActiveTheme};
+use gpui_kit::component::{h_flex, theme::ActiveTheme};
+use gpui_kit::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
 
 use super::{HEADER_HEIGHT, PAGE_INSET, render_context_selector, render_namespace_selector};
 use crate::state::docker_state;
@@ -70,7 +70,7 @@ pub fn k8s_header_title(title: impl Into<String>, subtitle: impl Into<String>, c
     .child(
       div()
         .text_sm()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.foreground)
         .child(title),
     )

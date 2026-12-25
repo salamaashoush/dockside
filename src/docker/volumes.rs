@@ -3,8 +3,8 @@ use bollard::models::ContainerCreateBody;
 use bollard::query_parameters::{
   CreateContainerOptions, ListVolumesOptions, LogsOptions, RemoveContainerOptions, RemoveVolumeOptions,
 };
-use chrono::{DateTime, Utc};
 use futures::StreamExt;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ pub struct VolumeInfo {
   pub name: String,
   pub driver: String,
   pub mountpoint: String,
-  pub created: Option<DateTime<Utc>>,
+  pub created: Option<Timestamp>,
   pub labels: HashMap<String, String>,
   pub scope: String,
   pub status: Option<HashMap<String, String>>,
@@ -73,11 +73,7 @@ impl DockerClient {
     let mut result = Vec::new();
 
     for volume in volumes {
-      let created = volume
-        .created_at
-        .as_ref()
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.with_timezone(&Utc));
+      let created = volume.created_at.as_ref().and_then(|s| crate::time::parse(s));
 
       let usage_data = volume.usage_data.map(|u| VolumeUsage {
         size: u.size,
@@ -117,9 +113,9 @@ impl DockerClient {
     let dest_str = dest_dir
       .to_str()
       .ok_or_else(|| anyhow::anyhow!("Destination path is not valid UTF-8"))?;
-    let timestamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+    let timestamp = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
     let archive_name = format!("{volume_name}-{timestamp}.tar.gz");
-    let container_name = format!("docker-ui-vol-backup-{}", Utc::now().timestamp_nanos_opt().unwrap_or(0));
+    let container_name = format!("docker-ui-vol-backup-{}", Timestamp::now().as_nanosecond());
 
     let host_config = bollard::models::HostConfig {
       binds: Some(vec![format!("{volume_name}:/data:ro"), format!("{dest_str}:/backup")]),
@@ -190,10 +186,7 @@ impl DockerClient {
       .to_str()
       .ok_or_else(|| anyhow::anyhow!("Archive parent path is not valid UTF-8"))?;
 
-    let container_name = format!(
-      "docker-ui-vol-restore-{}",
-      Utc::now().timestamp_nanos_opt().unwrap_or(0)
-    );
+    let container_name = format!("docker-ui-vol-restore-{}", Timestamp::now().as_nanosecond());
 
     let host_config = bollard::models::HostConfig {
       binds: Some(vec![format!("{volume_name}:/data"), format!("{parent_str}:/backup:ro")]),
@@ -251,7 +244,7 @@ impl DockerClient {
     let docker = self.client()?;
     let dst_volume = self.create_volume_with_opts(dst_name, "local", Vec::new()).await?;
 
-    let container_name = format!("docker-ui-vol-clone-{}", Utc::now().timestamp_nanos_opt().unwrap_or(0));
+    let container_name = format!("docker-ui-vol-clone-{}", Timestamp::now().as_nanosecond());
 
     let host_config = bollard::models::HostConfig {
       binds: Some(vec![format!("{src_name}:/from:ro"), format!("{dst_name}:/to")]),
@@ -322,11 +315,7 @@ impl DockerClient {
     };
 
     let volume = docker.create_volume(config).await?;
-    let created = volume
-      .created_at
-      .as_ref()
-      .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-      .map(|dt| dt.with_timezone(&Utc));
+    let created = volume.created_at.as_ref().and_then(|s| crate::time::parse(s));
 
     Ok(VolumeInfo {
       name: volume.name,

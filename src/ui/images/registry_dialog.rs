@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Hsla, Render, Styled, Task, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable,
   button::ButtonVariants,
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Hsla, Render, Styled, Task, Window, div, prelude::*, px};
 
 use crate::docker::RegistrySearchResult;
 use crate::services;
@@ -101,7 +101,7 @@ impl Render for RegistryBrowserDialog {
     let colors = cx.theme().colors;
     let query_input = self.query_input.clone().unwrap();
 
-    let row = |label: &'static str, content: gpui::AnyElement, border: Hsla, fg: Hsla| {
+    let row = |label: &'static str, content: gpui_kit::AnyElement, border: Hsla, fg: Hsla| {
       h_flex()
         .w_full()
         .py(px(12.))
@@ -114,7 +114,7 @@ impl Render for RegistryBrowserDialog {
         .child(content)
     };
 
-    let body: gpui::AnyElement = if self.loading {
+    let body: gpui_kit::AnyElement = if self.loading {
       div()
         .w_full()
         .px(px(16.))
@@ -197,7 +197,7 @@ impl Render for RegistryBrowserDialog {
               .child(format!("⭐ {stars}")),
           )
           .child(
-            gpui_component::button::Button::new(("pull", i))
+            gpui_kit::component::button::Button::new(("pull", i))
               .label("Pull")
               .small()
               .ghost()
@@ -218,7 +218,7 @@ impl Render for RegistryBrowserDialog {
           .gap(px(8.))
           .child(div().w(px(280.)).child(Input::new(&query_input).small()))
           .child(
-            gpui_component::button::Button::new("registry-search")
+            gpui_kit::component::button::Button::new("registry-search")
               .label("Search")
               .primary()
               .small()

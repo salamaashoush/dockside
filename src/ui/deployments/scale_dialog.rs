@@ -1,5 +1,4 @@
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -8,6 +7,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 
 /// Dialog for scaling a deployment's replica count
 pub struct ScaleDialog {

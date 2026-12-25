@@ -1,7 +1,6 @@
 //! Dialogs for the Clusters editor: manual add, file import, rename.
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable, h_flex,
   input::{Input, InputState, Textarea, TextareaState},
   label::Label,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
 
 use crate::kubernetes::{AuthMethod, NewCluster};
 use crate::ui::components::form_field;

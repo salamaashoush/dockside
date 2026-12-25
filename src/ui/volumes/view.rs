@@ -1,5 +1,5 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{input::EditorState, theme::ActiveTheme};
+use gpui_kit::component::{input::EditorState, theme::ActiveTheme};
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::docker::VolumeInfo;
 use crate::services;
@@ -369,7 +369,7 @@ impl Render for VolumesView {
           .when(has_selection, |el| {
             el.w(px(320.)).border_r_1().border_color(colors.border)
           })
-          .when(!has_selection, gpui::Styled::flex_1)
+          .when(!has_selection, gpui_kit::Styled::flex_1)
           .h_full()
           .flex_shrink_0()
           .overflow_hidden()

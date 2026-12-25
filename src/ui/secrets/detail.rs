@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -12,6 +11,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{EventInfo, SecretInfo};
@@ -120,7 +120,7 @@ impl SecretDetail {
     cx.notify();
   }
 
-  fn render_info_tab(item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let info_row = |label: &str, value: String| {
       h_flex()
@@ -132,7 +132,7 @@ impl SecretDetail {
             .w(px(140.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -157,7 +157,7 @@ impl SecretDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Key Names"),
           )
@@ -192,7 +192,7 @@ impl SecretDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -221,7 +221,7 @@ impl SecretDetail {
       .child(div().w_full().h_full().p(px(16.)).overflow_y_scrollbar().child(content))
   }
 
-  fn render_data_tab(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_data_tab(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.entries.is_empty() {
       return div().size_full().p(px(16.)).child(
@@ -251,7 +251,7 @@ impl SecretDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .font_family("monospace")
                   .text_color(colors.foreground)
                   .child(k.clone()),
@@ -274,7 +274,7 @@ impl SecretDetail {
                       .on_click({
                         let v = v.clone();
                         move |_, _, cx| {
-                          cx.write_to_clipboard(gpui::ClipboardItem::new_string(v.clone()));
+                          cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(v.clone()));
                         }
                       }),
                   ),
@@ -303,7 +303,7 @@ impl SecretDetail {
       .child(div().size_full().overflow_y_scrollbar().child(col))
   }
 
-  fn render_yaml_tab(&self, item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.yaml_content.is_empty() {
       return v_flex().size_full().p(px(16.)).child(
@@ -392,7 +392,7 @@ impl SecretDetail {
     )
   }
 
-  fn render_events_tab(&self, item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_events_tab(&self, item: &SecretInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
     let events: Vec<&EventInfo> = state
@@ -433,14 +433,14 @@ impl SecretDetail {
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(type_color)
                   .child(ev.event_type.clone()),
               )
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .child(ev.reason.clone()),
               )
@@ -474,7 +474,7 @@ impl SecretDetail {
       .child(div().size_full().overflow_y_scrollbar().child(rows))
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     div().size_full().flex().items_center().justify_center().child(
       v_flex()
@@ -497,7 +497,7 @@ impl SecretDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a Secret"),
         )

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use gpui::{App, AppContext, Entity, EventEmitter, Global};
+use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;

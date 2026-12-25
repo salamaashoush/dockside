@@ -1,6 +1,6 @@
 //! Initial data loading with platform-aware Docker runtime detection
 
-use gpui::App;
+use gpui_kit::App;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::colima::ColimaClient;

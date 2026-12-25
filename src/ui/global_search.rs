@@ -8,15 +8,15 @@
 //! - Subscribes to state changes for live updates while open
 //! - Shows loading indicator while fetching data
 
-use gpui::{
-  App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, Render, SharedString, Styled,
-  Window, anchored, div, point, prelude::*, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName,
   input::{Input, InputState},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, Render, SharedString, Styled,
+  Window, anchored, div, point, prelude::*, px,
 };
 
 use crate::assets::AppIcon;
@@ -24,7 +24,7 @@ use crate::state::{CurrentView, DockerState, Selection, StateChanged, docker_sta
 use crate::ui::components::spinning_loader_circle;
 
 // Actions for keyboard navigation within the search
-gpui::actions!(global_search, [Cancel, SelectUp, SelectDown, Confirm]);
+gpui_kit::actions!(global_search, [Cancel, SelectUp, SelectDown, Confirm]);
 
 const CONTEXT: &str = "GlobalSearch";
 
@@ -435,7 +435,7 @@ impl Render for GlobalSearch {
           .track_focus(&self.focus_handle)
           .w(view_size.width)
           .h(view_size.height)
-          .bg(gpui::hsla(0.0, 0.0, 0.0, 0.7))
+          .bg(gpui_kit::hsla(0.0, 0.0, 0.0, 0.7))
           .flex()
           .justify_center()
           .pt(px(100.))
@@ -612,7 +612,7 @@ impl Render for GlobalSearch {
                               .child(
                                 div()
                                   .text_sm()
-                                  .font_weight(gpui::FontWeight::MEDIUM)
+                                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                                   .truncate()
                                   .child(name),
                               )

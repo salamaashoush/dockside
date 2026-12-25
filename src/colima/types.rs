@@ -1074,7 +1074,7 @@ mod tests {
   #[test]
   fn test_colima_config_serialization() {
     let config = ColimaConfig::default();
-    let yaml = serde_yaml::to_string(&config).expect("Failed to serialize");
+    let yaml = crate::yaml::to_string(&config).expect("Failed to serialize");
     assert!(yaml.contains("cpu: 2"));
     assert!(yaml.contains("memory: 2"));
     assert!(yaml.contains("disk: 100"));

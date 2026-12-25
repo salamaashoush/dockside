@@ -1,6 +1,6 @@
 //! Docker Compose operations
 
-use gpui::App;
+use gpui_kit::App;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};

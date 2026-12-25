@@ -1,14 +1,16 @@
 //! Modal create-form for resources that take a `name`, optional
 //! `namespace`, and a list of `(key, value)` entries (Secrets, `ConfigMaps`).
 
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   input::{Input, InputState, Textarea, TextareaState},
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, Context, Entity, FocusHandle, Focusable, Render, SharedString, Styled, Window, div, prelude::*, px,
 };
 
 use crate::assets::AppIcon;
@@ -121,7 +123,7 @@ fn render_kv_fields<P>(
   on_add_row: impl Fn(&mut P, &mut Window, &mut Context<'_, P>) + 'static,
   on_remove_row: impl Fn(&mut P, usize, &mut Context<'_, P>) + 'static + Clone,
   cx: &mut Context<'_, P>,
-) -> gpui::Div
+) -> gpui_kit::Div
 where
   P: Render,
 {
@@ -148,7 +150,7 @@ where
         .w(px(220.))
         .flex_shrink_0()
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child("Key"),
     )
@@ -156,7 +158,7 @@ where
       div()
         .flex_1()
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child("Value"),
     )

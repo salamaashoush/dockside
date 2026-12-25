@@ -1,5 +1,5 @@
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::theme::ActiveTheme;
+use gpui_kit::component::theme::ActiveTheme;
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::docker::NetworkInfo;
 use crate::state::{DockerState, Selection, StateChanged, docker_state};
@@ -129,7 +129,7 @@ impl Render for NetworksView {
           .when(has_selection, |el| {
             el.w(px(320.)).border_r_1().border_color(colors.border)
           })
-          .when(!has_selection, gpui::Styled::flex_1)
+          .when(!has_selection, gpui_kit::Styled::flex_1)
           .h_full()
           .flex_shrink_0()
           .overflow_hidden()

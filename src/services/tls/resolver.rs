@@ -8,8 +8,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use rustls::crypto::CryptoProvider;
-use rustls::crypto::ring::default_provider;
-use rustls::pki_types::CertificateDer;
+use rustls::crypto::aws_lc_rs::default_provider;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 
@@ -81,7 +81,7 @@ impl ResolvesServerCert for DocksideCertResolver {
     let host = client_hello.server_name()?.to_ascii_lowercase();
     // Only mint inside our zone. Off-zone SNIs get None → handshake fails.
     let suffix_no_dot = self.suffix.trim_end_matches('.');
-    if !host.ends_with(suffix_no_dot) {
+    if !in_zone(&host, suffix_no_dot) {
       return None;
     }
     self.cached_or_issue(&host)
@@ -89,28 +89,48 @@ impl ResolvesServerCert for DocksideCertResolver {
 }
 
 fn parse_cert_chain(pem: &str) -> Result<Vec<CertificateDer<'static>>> {
-  use rustls_pemfile::Item;
-  let mut chain = Vec::new();
-  for item in rustls_pemfile::read_all(&mut pem.as_bytes()).flatten() {
-    if let Item::X509Certificate(der) = item {
-      chain.push(der);
-    }
-  }
-  if chain.is_empty() {
-    anyhow::bail!("no certificates found in PEM");
-  }
+  let chain = CertificateDer::pem_slice_iter(pem.as_bytes())
+    .collect::<Result<Vec<_>, _>>()
+    .context("reading certificate PEM")?;
+  anyhow::ensure!(!chain.is_empty(), "no certificates found in PEM");
   Ok(chain)
 }
 
-fn parse_private_key(pem: &str) -> Result<rustls::pki_types::PrivateKeyDer<'static>> {
-  use rustls_pemfile::Item;
-  for item in rustls_pemfile::read_all(&mut pem.as_bytes()).flatten() {
-    match item {
-      Item::Pkcs8Key(k) => return Ok(k.into()),
-      Item::Pkcs1Key(k) => return Ok(k.into()),
-      Item::Sec1Key(k) => return Ok(k.into()),
-      _ => {}
-    }
+fn parse_private_key(pem: &str) -> Result<PrivateKeyDer<'static>> {
+  PrivateKeyDer::from_pem_slice(pem.as_bytes()).context("reading private key PEM")
+}
+
+/// Whether `host` is `zone` itself or a name below it.
+fn in_zone(host: &str, zone: &str) -> bool {
+  host
+    .strip_suffix(zone)
+    .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_names_inside_the_zone_match() {
+    assert!(in_zone("web.dockside.test", "dockside.test"));
+    assert!(in_zone("dockside.test", "dockside.test"));
+    assert!(!in_zone("evildockside.test", "dockside.test"));
+    assert!(!in_zone("example.com", "dockside.test"));
   }
-  anyhow::bail!("no private key found in PEM")
+
+  #[test]
+  fn generated_pem_becomes_a_usable_key_pair() {
+    let generated = rcgen::generate_simple_self_signed(vec!["web.dockside.test".to_string()]).unwrap();
+    let chain = parse_cert_chain(&generated.cert.pem()).unwrap();
+    let key = parse_private_key(&generated.signing_key.serialize_pem()).unwrap();
+    let certified = CertifiedKey::from_der(chain, key, &default_provider()).unwrap();
+    assert!(certified.keys_match().is_ok());
+  }
+
+  #[test]
+  fn malformed_pem_is_an_error() {
+    assert!(parse_cert_chain("").is_err());
+    assert!(parse_private_key("not a key").is_err());
+  }
 }

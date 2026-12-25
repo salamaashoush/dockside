@@ -1,5 +1,4 @@
-use gpui::{App, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -8,6 +7,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
@@ -57,7 +57,7 @@ impl ImageDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -83,7 +83,7 @@ impl ImageDetail {
       )
   }
 
-  fn render_info_tab(&self, image: &ImageInfo, cx: &App) -> gpui::Div {
+  fn render_info_tab(&self, image: &ImageInfo, cx: &App) -> gpui_kit::Div {
     let _colors = &cx.theme().colors;
 
     // Basic info rows
@@ -94,7 +94,7 @@ impl ImageDetail {
     ];
 
     if let Some(created) = image.created {
-      basic_info.insert(2, ("Created", created.format("%Y-%m-%d %H:%M:%S").to_string()));
+      basic_info.insert(2, ("Created", crate::time::format_local(created)));
     }
 
     // Platform
@@ -158,7 +158,7 @@ impl ImageDetail {
     content
   }
 
-  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui::Div {
+  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut section = v_flex().gap(px(1.));
@@ -168,7 +168,7 @@ impl ImageDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child(title.to_string()),
       );
@@ -188,7 +188,7 @@ impl ImageDetail {
     section.child(rows_container)
   }
 
-  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui::Div {
+  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut row = h_flex()
@@ -220,7 +220,7 @@ impl ImageDetail {
     row
   }
 
-  fn render_env_section(env: &[(String, String)], cx: &App) -> gpui::Div {
+  fn render_env_section(env: &[(String, String)], cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -229,7 +229,7 @@ impl ImageDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Environment"),
       )
@@ -249,7 +249,7 @@ impl ImageDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Key"),
                             )
@@ -257,7 +257,7 @@ impl ImageDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Value"),
                             ),
@@ -295,7 +295,7 @@ impl ImageDetail {
       )
   }
 
-  fn render_used_by_section(containers: &[String], cx: &App) -> gpui::Div {
+  fn render_used_by_section(containers: &[String], cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -304,7 +304,7 @@ impl ImageDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Used By"),
       )
@@ -331,7 +331,7 @@ impl ImageDetail {
       )
   }
 
-  fn render_labels_section(image: &ImageInfo, cx: &App) -> gpui::Div {
+  fn render_labels_section(image: &ImageInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut labels: Vec<_> = image.labels.iter().collect();
@@ -343,7 +343,7 @@ impl ImageDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Labels"),
       )
@@ -363,7 +363,7 @@ impl ImageDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Key"),
                             )
@@ -371,7 +371,7 @@ impl ImageDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Value"),
                             ),
@@ -409,7 +409,7 @@ impl ImageDetail {
       )
   }
 
-  fn render_layers_tab(&self, cx: &App) -> gpui::Div {
+  fn render_layers_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let history = self
       .inspect_data
@@ -457,10 +457,7 @@ impl ImageDetail {
       );
 
     let rows = history.into_iter().enumerate().map(|(i, entry)| {
-      let created = entry
-        .created
-        .map(|c| c.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default();
+      let created = entry.created.map(crate::time::format_local).unwrap_or_default();
       let zebra = if i % 2 == 0 {
         colors.background
       } else {
@@ -499,7 +496,7 @@ impl ImageDetail {
     v_flex().w_full().child(header).children(rows)
   }
 
-  fn render_vulns_tab(&self, cx: &App) -> gpui::Div {
+  fn render_vulns_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let data = self.inspect_data.as_ref();
 
@@ -691,7 +688,7 @@ impl ImageDetail {
     v_flex().w_full().child(counts).child(header).children(rows)
   }
 
-  pub fn render(self, _window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(self, _window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     let Some(image) = &self.image else {
@@ -748,7 +745,7 @@ impl ImageDetail {
   }
 }
 
-fn severity_badge(label: &'static str, count: usize, color: gpui::Hsla, cx: &App) -> gpui::Div {
+fn severity_badge(label: &'static str, count: usize, color: gpui_kit::Hsla, cx: &App) -> gpui_kit::Div {
   let colors = &cx.theme().colors;
   v_flex()
     .px(px(10.))
@@ -765,7 +762,7 @@ fn severity_badge(label: &'static str, count: usize, color: gpui::Hsla, cx: &App
     .child(
       div()
         .text_lg()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.foreground)
         .child(count.to_string()),
     )

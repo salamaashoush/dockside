@@ -2,16 +2,16 @@
 //! status pills, section labels, setting rows and empty states look the
 //! same everywhere. Views compose these instead of hand-rolling layout.
 
-use gpui::{
-  AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-  SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
-};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+  SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
 };
 
 /// Height of every page header. List rows, search bars and detail panes
@@ -141,7 +141,7 @@ pub fn toolbar_button(id: impl Into<ElementId>, icon: impl Into<Icon>, tooltip: 
 }
 
 /// Full-width search strip shown under a page header.
-pub fn search_bar(input: impl IntoElement, clear: Option<Button>, cx: &App) -> gpui::Div {
+pub fn search_bar(input: impl IntoElement, clear: Option<Button>, cx: &App) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   h_flex()
     .w_full()
@@ -162,12 +162,12 @@ pub fn search_bar(input: impl IntoElement, clear: Option<Button>, cx: &App) -> g
 }
 
 /// Small coloured dot used for at-a-glance state.
-pub fn status_dot(tone: Tone, cx: &App) -> gpui::Div {
+pub fn status_dot(tone: Tone, cx: &App) -> gpui_kit::Div {
   div().size(px(8.)).flex_shrink_0().rounded_full().bg(tone.color(cx))
 }
 
 /// Pill with a dot and label, e.g. `● Running`.
-pub fn status_badge(label: impl Into<SharedString>, tone: Tone, cx: &App) -> gpui::Div {
+pub fn status_badge(label: impl Into<SharedString>, tone: Tone, cx: &App) -> gpui_kit::Div {
   let color = tone.color(cx);
   h_flex()
     .flex_shrink_0()
@@ -188,7 +188,7 @@ pub fn status_badge(label: impl Into<SharedString>, tone: Tone, cx: &App) -> gpu
 }
 
 /// Neutral outlined chip for metadata such as ports, drivers or tags.
-pub fn meta_chip(label: impl Into<SharedString>, cx: &App) -> gpui::Div {
+pub fn meta_chip(label: impl Into<SharedString>, cx: &App) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   div()
     .flex_shrink_0()
@@ -203,7 +203,7 @@ pub fn meta_chip(label: impl Into<SharedString>, cx: &App) -> gpui::Div {
 }
 
 /// Tinted square holding a resource icon at the start of a row.
-pub fn icon_tile(icon: impl Into<Icon>, tone: Tone, cx: &App) -> gpui::Div {
+pub fn icon_tile(icon: impl Into<Icon>, tone: Tone, cx: &App) -> gpui_kit::Div {
   let color = tone.color(cx);
   div()
     .size(px(32.))
@@ -217,7 +217,7 @@ pub fn icon_tile(icon: impl Into<Icon>, tone: Tone, cx: &App) -> gpui::Div {
 }
 
 /// Muted `a · b · c` line; empty parts are dropped.
-pub fn meta_line<I, S>(parts: I, cx: &App) -> gpui::Div
+pub fn meta_line<I, S>(parts: I, cx: &App) -> gpui_kit::Div
 where
   I: IntoIterator<Item = S>,
   S: Into<SharedString>,
@@ -328,7 +328,7 @@ impl RenderOnce for ResourceRow {
 }
 
 /// Muted label above a group of rows inside a list.
-pub fn section_label(text: impl Into<SharedString>, count: Option<usize>, cx: &App) -> gpui::Div {
+pub fn section_label(text: impl Into<SharedString>, count: Option<usize>, cx: &App) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   h_flex()
     .w_full()
@@ -361,7 +361,7 @@ pub fn setting_row(
   description: Option<&str>,
   control: impl IntoElement,
   cx: &App,
-) -> gpui::Div {
+) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   let description = description.map(ToString::to_string);
   h_flex()
@@ -390,7 +390,7 @@ pub fn setting_row(
 }
 
 /// Bordered card that groups related setting rows, separated by hairlines.
-pub fn setting_group(title: impl Into<SharedString>, rows: Vec<AnyElement>, cx: &App) -> gpui::Div {
+pub fn setting_group(title: impl Into<SharedString>, rows: Vec<AnyElement>, cx: &App) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   let last = rows.len().saturating_sub(1);
   v_flex()
@@ -427,7 +427,7 @@ pub fn empty_state(
   description: impl Into<SharedString>,
   actions: Vec<AnyElement>,
   cx: &App,
-) -> gpui::Div {
+) -> gpui_kit::Div {
   let colors = cx.theme().colors;
   v_flex()
     .size_full()
@@ -473,7 +473,7 @@ pub fn link_chip(
   label: impl Into<SharedString>,
   url: String,
   cx: &App,
-) -> gpui::Stateful<gpui::Div> {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
   let colors = cx.theme().colors;
   div()
     .id(id)

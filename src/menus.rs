@@ -2,7 +2,7 @@
 //!
 //! Provides the standard macOS menu bar with Dockside, File, and View menus.
 
-use gpui::{Menu, MenuItem, actions};
+use gpui_kit::{Menu, MenuItem, actions};
 
 use crate::keybindings::{
   FocusSearch, GoToActivityMonitor, GoToCompose, GoToContainers, GoToDeployments, GoToImages, GoToMachines,
@@ -25,7 +25,7 @@ pub fn app_menus() -> Vec<Menu> {
         MenuItem::separator(),
         MenuItem::action("Settings...", GoToSettings),
         MenuItem::separator(),
-        MenuItem::os_submenu("Services", gpui::SystemMenuType::Services),
+        MenuItem::os_submenu("Services", gpui_kit::SystemMenuType::Services),
         MenuItem::separator(),
         MenuItem::action("Quit Dockside", Quit),
       ],

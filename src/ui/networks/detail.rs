@@ -1,5 +1,4 @@
-use gpui::{App, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
@@ -49,7 +49,7 @@ impl NetworkDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -75,7 +75,7 @@ impl NetworkDetail {
       )
   }
 
-  fn render_info_tab(network: &NetworkInfo, cx: &App) -> gpui::Div {
+  fn render_info_tab(network: &NetworkInfo, cx: &App) -> gpui_kit::Div {
     let _colors = &cx.theme().colors;
 
     // Basic info rows
@@ -87,7 +87,7 @@ impl NetworkDetail {
     ];
 
     if let Some(created) = network.created {
-      basic_info.push(("Created", created.format("%Y-%m-%d %H:%M:%S").to_string()));
+      basic_info.push(("Created", crate::time::format_local(created)));
     }
 
     if network.internal {
@@ -142,7 +142,7 @@ impl NetworkDetail {
     content
   }
 
-  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui::Div {
+  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut section = v_flex().gap(px(1.));
@@ -152,7 +152,7 @@ impl NetworkDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child(title.to_string()),
       );
@@ -172,7 +172,7 @@ impl NetworkDetail {
     section.child(rows_container)
   }
 
-  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui::Div {
+  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut row = h_flex()
@@ -204,7 +204,7 @@ impl NetworkDetail {
     row
   }
 
-  fn render_containers_section(network: &NetworkInfo, cx: &App) -> gpui::Div {
+  fn render_containers_section(network: &NetworkInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let network_id = network.id.clone();
     let connected_ids: std::collections::HashSet<String> = network.containers.keys().cloned().collect();
@@ -257,7 +257,7 @@ impl NetworkDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(colors.foreground)
               .child("Connected Containers"),
           )
@@ -279,7 +279,7 @@ impl NetworkDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Container"),
                             )
@@ -287,7 +287,7 @@ impl NetworkDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("IPv4 Address"),
                             )
@@ -356,7 +356,7 @@ impl NetworkDetail {
       )
   }
 
-  fn render_labels_section(network: &NetworkInfo, cx: &App) -> gpui::Div {
+  fn render_labels_section(network: &NetworkInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut labels: Vec<_> = network.labels.iter().collect();
@@ -368,7 +368,7 @@ impl NetworkDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Labels"),
       )
@@ -388,7 +388,7 @@ impl NetworkDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Key"),
                             )
@@ -396,7 +396,7 @@ impl NetworkDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Value"),
                             ),
@@ -434,7 +434,7 @@ impl NetworkDetail {
       )
   }
 
-  fn render_options_section(network: &NetworkInfo, cx: &App) -> gpui::Div {
+  fn render_options_section(network: &NetworkInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut options: Vec<_> = network.options.iter().collect();
@@ -446,7 +446,7 @@ impl NetworkDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Options"),
       )
@@ -466,7 +466,7 @@ impl NetworkDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Key"),
                             )
@@ -474,7 +474,7 @@ impl NetworkDetail {
                                 div()
                                     .w(px(120.))
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Value"),
                             ),
@@ -512,7 +512,7 @@ impl NetworkDetail {
       )
   }
 
-  pub fn render(self, _window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(self, _window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     let Some(network) = &self.network else {

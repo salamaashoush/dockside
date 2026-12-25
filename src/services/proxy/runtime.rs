@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use parking_lot::Mutex;
 use rustls::ServerConfig;
 
@@ -169,10 +169,9 @@ fn build_tls_config(suffix: Arc<str>) -> Result<Arc<ServerConfig>> {
   let ca = Arc::new(LocalCa::load_or_create().context("load/create local CA")?);
   let resolver = Arc::new(DocksideCertResolver::new(ca, suffix));
 
-  // Make sure ring is the active provider.
-  rustls::crypto::ring::default_provider().install_default().ok();
-
-  let config = ServerConfig::builder()
+  let config = ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+    .with_safe_default_protocol_versions()
+    .context("select TLS versions")?
     .with_no_client_auth()
     .with_cert_resolver(resolver);
   Ok(Arc::new(config))

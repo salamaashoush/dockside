@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{ConfigMap, Event, Namespace, Node, PersistentVolumeClaim, Pod, Secret};
@@ -319,7 +319,7 @@ impl KubeClient {
             "template": {
                 "metadata": {
                     "annotations": {
-                        "kubectl.kubernetes.io/restartedAt": Utc::now().to_rfc3339()
+                        "kubectl.kubernetes.io/restartedAt": Timestamp::now().to_string()
                     }
                 }
             }
@@ -442,7 +442,7 @@ impl KubeClient {
     let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
     let pod = api.get(name).await.context(format!("Failed to get pod {name}"))?;
 
-    serde_yaml::to_string(&pod).context("Failed to serialize pod to YAML")
+    crate::yaml::to_string(&pod).context("Failed to serialize pod to YAML")
   }
 
   // ========================================================================
@@ -484,7 +484,7 @@ impl KubeClient {
     let api: Api<Service> = Api::namespaced(self.client.clone(), namespace);
     let svc = api.get(name).await.context(format!("Failed to get service {name}"))?;
 
-    serde_yaml::to_string(&svc).context("Failed to serialize service to YAML")
+    crate::yaml::to_string(&svc).context("Failed to serialize service to YAML")
   }
 
   // ========================================================================
@@ -545,12 +545,12 @@ impl KubeClient {
   pub async fn get_secret_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<Secret> = Api::namespaced(self.client.clone(), namespace);
     let s = api.get(name).await.context(format!("Failed to get secret {name}"))?;
-    serde_yaml::to_string(&s).context("Failed to serialize secret to YAML")
+    crate::yaml::to_string(&s).context("Failed to serialize secret to YAML")
   }
 
   pub async fn apply_secret_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut s: Secret = serde_yaml::from_str(yaml_str).context("Failed to parse secret YAML")?;
+    let mut s: Secret = crate::yaml::from_str(yaml_str).context("Failed to parse secret YAML")?;
     s.metadata.name = Some(name.to_string());
     s.metadata.namespace = Some(namespace.to_string());
     let api: Api<Secret> = Api::namespaced(self.client.clone(), namespace);
@@ -638,12 +638,12 @@ impl KubeClient {
   pub async fn get_configmap_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), namespace);
     let cm = api.get(name).await.context(format!("Failed to get configmap {name}"))?;
-    serde_yaml::to_string(&cm).context("Failed to serialize configmap to YAML")
+    crate::yaml::to_string(&cm).context("Failed to serialize configmap to YAML")
   }
 
   pub async fn apply_configmap_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut cm: ConfigMap = serde_yaml::from_str(yaml_str).context("Failed to parse configmap YAML")?;
+    let mut cm: ConfigMap = crate::yaml::from_str(yaml_str).context("Failed to parse configmap YAML")?;
     cm.metadata.name = Some(name.to_string());
     cm.metadata.namespace = Some(namespace.to_string());
     let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), namespace);
@@ -721,7 +721,7 @@ impl KubeClient {
   /// `kubectl.kubernetes.io/restartedAt` annotation. Works for
   /// `Deployments` / `StatefulSets` / `DaemonSets`.
   pub async fn rollout_restart_apps(&self, kind: &str, name: &str, namespace: &str) -> Result<()> {
-    let now = Utc::now().to_rfc3339();
+    let now = Timestamp::now().to_string();
     let patch = json!({
       "spec": {
         "template": {
@@ -818,7 +818,7 @@ impl KubeClient {
       .map(|s| s.job_template.clone())
       .ok_or_else(|| anyhow::anyhow!("CronJob {name} has no jobTemplate"))?;
 
-    let suffix = Utc::now().timestamp();
+    let suffix = Timestamp::now().as_second();
     let job_name = format!("{name}-manual-{suffix}");
     let mut job = Job {
       metadata: kube::api::ObjectMeta {
@@ -857,7 +857,7 @@ impl KubeClient {
   /// to detect concurrent edits.
   pub async fn apply_deployment_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut dep: Deployment = serde_yaml::from_str(yaml_str).context("Failed to parse deployment YAML")?;
+    let mut dep: Deployment = crate::yaml::from_str(yaml_str).context("Failed to parse deployment YAML")?;
     // Force metadata.name + namespace to match the resource being edited
     // so a typo can't accidentally rename the object.
     dep.metadata.name = Some(name.to_string());
@@ -872,7 +872,7 @@ impl KubeClient {
 
   pub async fn apply_service_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut svc: Service = serde_yaml::from_str(yaml_str).context("Failed to parse service YAML")?;
+    let mut svc: Service = crate::yaml::from_str(yaml_str).context("Failed to parse service YAML")?;
     svc.metadata.name = Some(name.to_string());
     svc.metadata.namespace = Some(namespace.to_string());
     let api: Api<Service> = Api::namespaced(self.client.clone(), namespace);
@@ -889,12 +889,12 @@ impl KubeClient {
       .get(name)
       .await
       .context(format!("Failed to get statefulset {name}"))?;
-    serde_yaml::to_string(&s).context("Failed to serialize statefulset to YAML")
+    crate::yaml::to_string(&s).context("Failed to serialize statefulset to YAML")
   }
 
   pub async fn apply_statefulset_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut s: StatefulSet = serde_yaml::from_str(yaml_str).context("Failed to parse statefulset YAML")?;
+    let mut s: StatefulSet = crate::yaml::from_str(yaml_str).context("Failed to parse statefulset YAML")?;
     s.metadata.name = Some(name.to_string());
     s.metadata.namespace = Some(namespace.to_string());
     let api: Api<StatefulSet> = Api::namespaced(self.client.clone(), namespace);
@@ -908,12 +908,12 @@ impl KubeClient {
   pub async fn get_daemonset_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<DaemonSet> = Api::namespaced(self.client.clone(), namespace);
     let d = api.get(name).await.context(format!("Failed to get daemonset {name}"))?;
-    serde_yaml::to_string(&d).context("Failed to serialize daemonset to YAML")
+    crate::yaml::to_string(&d).context("Failed to serialize daemonset to YAML")
   }
 
   pub async fn apply_daemonset_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut d: DaemonSet = serde_yaml::from_str(yaml_str).context("Failed to parse daemonset YAML")?;
+    let mut d: DaemonSet = crate::yaml::from_str(yaml_str).context("Failed to parse daemonset YAML")?;
     d.metadata.name = Some(name.to_string());
     d.metadata.namespace = Some(namespace.to_string());
     let api: Api<DaemonSet> = Api::namespaced(self.client.clone(), namespace);
@@ -927,12 +927,12 @@ impl KubeClient {
   pub async fn get_job_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<Job> = Api::namespaced(self.client.clone(), namespace);
     let j = api.get(name).await.context(format!("Failed to get job {name}"))?;
-    serde_yaml::to_string(&j).context("Failed to serialize job to YAML")
+    crate::yaml::to_string(&j).context("Failed to serialize job to YAML")
   }
 
   pub async fn apply_job_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut j: Job = serde_yaml::from_str(yaml_str).context("Failed to parse job YAML")?;
+    let mut j: Job = crate::yaml::from_str(yaml_str).context("Failed to parse job YAML")?;
     j.metadata.name = Some(name.to_string());
     j.metadata.namespace = Some(namespace.to_string());
     let api: Api<Job> = Api::namespaced(self.client.clone(), namespace);
@@ -946,12 +946,12 @@ impl KubeClient {
   pub async fn get_cronjob_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<CronJob> = Api::namespaced(self.client.clone(), namespace);
     let c = api.get(name).await.context(format!("Failed to get cronjob {name}"))?;
-    serde_yaml::to_string(&c).context("Failed to serialize cronjob to YAML")
+    crate::yaml::to_string(&c).context("Failed to serialize cronjob to YAML")
   }
 
   pub async fn apply_cronjob_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut c: CronJob = serde_yaml::from_str(yaml_str).context("Failed to parse cronjob YAML")?;
+    let mut c: CronJob = crate::yaml::from_str(yaml_str).context("Failed to parse cronjob YAML")?;
     c.metadata.name = Some(name.to_string());
     c.metadata.namespace = Some(namespace.to_string());
     let api: Api<CronJob> = Api::namespaced(self.client.clone(), namespace);
@@ -965,12 +965,12 @@ impl KubeClient {
   pub async fn get_ingress_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<Ingress> = Api::namespaced(self.client.clone(), namespace);
     let i = api.get(name).await.context(format!("Failed to get ingress {name}"))?;
-    serde_yaml::to_string(&i).context("Failed to serialize ingress to YAML")
+    crate::yaml::to_string(&i).context("Failed to serialize ingress to YAML")
   }
 
   pub async fn apply_ingress_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut i: Ingress = serde_yaml::from_str(yaml_str).context("Failed to parse ingress YAML")?;
+    let mut i: Ingress = crate::yaml::from_str(yaml_str).context("Failed to parse ingress YAML")?;
     i.metadata.name = Some(name.to_string());
     i.metadata.namespace = Some(namespace.to_string());
     let api: Api<Ingress> = Api::namespaced(self.client.clone(), namespace);
@@ -1167,14 +1167,14 @@ impl KubeClient {
   pub async fn get_node_yaml(&self, name: &str) -> Result<String> {
     let api: Api<Node> = Api::all(self.client.clone());
     let node = api.get(name).await.context(format!("Failed to get node {name}"))?;
-    serde_yaml::to_string(&node).context("Failed to serialize node to YAML")
+    crate::yaml::to_string(&node).context("Failed to serialize node to YAML")
   }
 
   /// Replace a node from edited YAML, pinning `metadata.name` so a typo
   /// can't rename the object.
   pub async fn apply_node_yaml(&self, name: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut node: Node = serde_yaml::from_str(yaml_str).context("Failed to parse node YAML")?;
+    let mut node: Node = crate::yaml::from_str(yaml_str).context("Failed to parse node YAML")?;
     node.metadata.name = Some(name.to_string());
     let api: Api<Node> = Api::all(self.client.clone());
     api
@@ -1323,12 +1323,12 @@ impl KubeClient {
   pub async fn get_pvc_yaml(&self, name: &str, namespace: &str) -> Result<String> {
     let api: Api<PersistentVolumeClaim> = Api::namespaced(self.client.clone(), namespace);
     let p = api.get(name).await.context(format!("Failed to get PVC {name}"))?;
-    serde_yaml::to_string(&p).context("Failed to serialize PVC to YAML")
+    crate::yaml::to_string(&p).context("Failed to serialize PVC to YAML")
   }
 
   pub async fn apply_pvc_yaml(&self, name: &str, namespace: &str, yaml_str: &str) -> Result<()> {
     use kube::api::PostParams;
-    let mut p: PersistentVolumeClaim = serde_yaml::from_str(yaml_str).context("Failed to parse PVC YAML")?;
+    let mut p: PersistentVolumeClaim = crate::yaml::from_str(yaml_str).context("Failed to parse PVC YAML")?;
     p.metadata.name = Some(name.to_string());
     p.metadata.namespace = Some(namespace.to_string());
     let api: Api<PersistentVolumeClaim> = Api::namespaced(self.client.clone(), namespace);
@@ -1423,7 +1423,7 @@ impl KubeClient {
       .await
       .context(format!("Failed to get deployment {name}"))?;
 
-    serde_yaml::to_string(&dep).context("Failed to serialize deployment to YAML")
+    crate::yaml::to_string(&dep).context("Failed to serialize deployment to YAML")
   }
 
   /// Create a deployment

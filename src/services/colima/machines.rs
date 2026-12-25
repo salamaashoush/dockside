@@ -1,6 +1,6 @@
 //! Colima machine operations
 
-use gpui::App;
+use gpui_kit::App;
 
 use crate::colima::{ColimaClient, ColimaConfig};
 use crate::services::{TaskStage, advance_stage, complete_task, fail_task, start_staged_task, start_task};

@@ -1,5 +1,4 @@
-use gpui::{App, Entity, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, Selectable, h_flex,
   input::{Editor, EditorState},
   scroll::ScrollableElement,
@@ -7,6 +6,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Entity, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
@@ -133,7 +133,7 @@ impl PodDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -159,7 +159,7 @@ impl PodDetail {
       )
   }
 
-  fn render_info_tab(pod: &PodInfo, cx: &App) -> gpui::Div {
+  fn render_info_tab(pod: &PodInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let info_row = |label: &str, value: String| {
@@ -242,7 +242,7 @@ impl PodDetail {
                     .pt(px(16.))
                     .pb(px(8.))
                     .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .text_color(colors.foreground)
                     .child("Containers"),
             )
@@ -277,7 +277,7 @@ impl PodDetail {
                             .child(
                                 div()
                                     .text_sm()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.foreground)
                                     .child(container.name.clone()),
                             )
@@ -297,7 +297,7 @@ impl PodDetail {
             }))
   }
 
-  fn render_logs_tab(&self, _pod: &PodInfo, cx: &App) -> gpui::Div {
+  fn render_logs_tab(&self, _pod: &PodInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.pod_state.as_ref();
     let is_loading = state.is_some_and(|s| s.logs_loading);
@@ -336,7 +336,7 @@ impl PodDetail {
     )
   }
 
-  fn render_terminal_tab(&self, pod: &PodInfo, cx: &App) -> gpui::Div {
+  fn render_terminal_tab(&self, pod: &PodInfo, cx: &App) -> gpui_kit::Div {
     // Check if pod is running
     if !matches!(pod.phase, PodPhase::Running) {
       let colors = &cx.theme().colors;
@@ -388,7 +388,7 @@ impl PodDetail {
       )
   }
 
-  fn render_describe_tab(&self, cx: &App) -> gpui::Div {
+  fn render_describe_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.pod_state.as_ref();
     let is_loading = state.is_some_and(|s| s.describe_loading);
@@ -421,7 +421,7 @@ impl PodDetail {
     )
   }
 
-  fn render_yaml_tab(&self, cx: &App) -> gpui::Div {
+  fn render_yaml_tab(&self, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.pod_state.as_ref();
     let is_loading = state.is_some_and(|s| s.yaml_loading);
@@ -454,7 +454,7 @@ impl PodDetail {
     )
   }
 
-  pub fn render(&self, _window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(&self, _window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     let Some(pod) = &self.pod else {

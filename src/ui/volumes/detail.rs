@@ -1,5 +1,4 @@
-use gpui::{App, Entity, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, Selectable, h_flex,
   input::EditorState,
   scroll::ScrollableElement,
@@ -7,6 +6,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Entity, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 use crate::assets::AppIcon;
@@ -136,7 +136,7 @@ impl VolumeDetail {
     self
   }
 
-  fn render_empty(cx: &App) -> gpui::Div {
+  fn render_empty(cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div()
@@ -162,14 +162,14 @@ impl VolumeDetail {
       )
   }
 
-  fn render_info_tab(&self, volume: &VolumeInfo, cx: &App) -> gpui::Div {
+  fn render_info_tab(&self, volume: &VolumeInfo, cx: &App) -> gpui_kit::Div {
     let _colors = &cx.theme().colors;
 
     // Basic info rows
     let mut basic_info = vec![("Name", volume.name.clone()), ("Size", volume.display_size())];
 
     if let Some(created) = volume.created {
-      basic_info.insert(1, ("Created", created.format("%Y-%m-%d %H:%M:%S").to_string()));
+      basic_info.insert(1, ("Created", crate::time::format_local(created)));
     }
 
     v_flex()
@@ -197,7 +197,7 @@ impl VolumeDetail {
             })
   }
 
-  fn render_used_by_section(containers: &[String], cx: &App) -> gpui::Div {
+  fn render_used_by_section(containers: &[String], cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     v_flex()
       .gap(px(1.))
@@ -205,7 +205,7 @@ impl VolumeDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Used By"),
       )
@@ -231,7 +231,7 @@ impl VolumeDetail {
       )
   }
 
-  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui::Div {
+  fn render_section(header: Option<&str>, rows: Vec<(&str, String)>, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut section = v_flex().gap(px(1.));
@@ -241,7 +241,7 @@ impl VolumeDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child(title.to_string()),
       );
@@ -261,7 +261,7 @@ impl VolumeDetail {
     section.child(rows_container)
   }
 
-  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui::Div {
+  fn render_section_row(label: &str, value: String, is_first: bool, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut row = h_flex()
@@ -293,7 +293,7 @@ impl VolumeDetail {
     row
   }
 
-  fn render_labels_section(volume: &VolumeInfo, cx: &App) -> gpui::Div {
+  fn render_labels_section(volume: &VolumeInfo, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let mut labels: Vec<_> = volume.labels.iter().collect();
@@ -305,7 +305,7 @@ impl VolumeDetail {
         div()
           .py(px(8.))
           .text_sm()
-          .font_weight(gpui::FontWeight::MEDIUM)
+          .font_weight(gpui_kit::FontWeight::MEDIUM)
           .text_color(colors.foreground)
           .child("Labels"),
       )
@@ -325,7 +325,7 @@ impl VolumeDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Key"),
                             )
@@ -333,7 +333,7 @@ impl VolumeDetail {
                                 div()
                                     .flex_1()
                                     .text_xs()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                                     .text_color(colors.muted_foreground)
                                     .child("Value"),
                             ),
@@ -371,7 +371,7 @@ impl VolumeDetail {
       )
   }
 
-  fn render_files_tab(&self, window: &mut Window, cx: &App) -> gpui::AnyElement {
+  fn render_files_tab(&self, window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let state = self.volume_state.as_ref();
 
     let explorer_state = FileExplorerState {
@@ -423,7 +423,7 @@ impl VolumeDetail {
     explorer.render(window, cx)
   }
 
-  pub fn render(self, window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(self, window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     let Some(volume) = &self.volume else {

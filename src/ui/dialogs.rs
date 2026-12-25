@@ -4,8 +4,7 @@
 //! and actions pre-configured. Call these functions from anywhere (views, command
 //! palette, menu bar) to open a fully functional dialog.
 
-use gpui::{App, AppContext, IntoElement, ParentElement, Styled, Window, div, px};
-use gpui_component::{
+use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
@@ -13,6 +12,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, AppContext, IntoElement, ParentElement, Styled, Window, div, px};
 
 use crate::docker::LintReport;
 use crate::services;
@@ -107,7 +107,7 @@ pub fn prompt_save_image_tarball(image_ref: String, _window: &mut Window, cx: &m
 
 /// Prompt the user for a tarball on disk and POST it to `/images/load`.
 pub fn prompt_load_image_tarball(_window: &mut Window, cx: &mut App) {
-  let opts = gpui::PathPromptOptions {
+  let opts = gpui_kit::PathPromptOptions {
     files: true,
     directories: false,
     multiple: false,
@@ -230,7 +230,7 @@ pub fn open_compose_watch_dialog(
   window: &mut Window,
   cx: &mut App,
 ) {
-  use gpui_component::input::{Input, InputState};
+  use gpui_kit::component::input::{Input, InputState};
   let profile_input = cx.new(|cx| InputState::new(window, cx).placeholder("Profile (optional)"));
 
   window.open_dialog(cx, move |dialog, _window, cx| {
@@ -697,7 +697,7 @@ fn open_kv_create_dialog(kind: KvResourceKind, title: &'static str, window: &mut
 
 /// Opens the About Dockside dialog
 pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
-  use gpui::{ImageSource, Resource, SharedString, img};
+  use gpui_kit::{ImageSource, Resource, SharedString, img};
 
   window.open_dialog(cx, move |dialog, _window, cx| {
     let colors = cx.theme().colors;
@@ -723,7 +723,7 @@ pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
                 .child(
                   div()
                     .text_xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(colors.foreground)
                     .child("Dockside"),
                 )
@@ -749,7 +749,7 @@ pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
             .child(
               div()
                 .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .text_color(colors.muted_foreground)
                 .child("REQUIRED TOOLS"),
             )

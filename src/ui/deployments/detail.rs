@@ -1,5 +1,4 @@
-use gpui::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{DeploymentInfo, PodInfo};
@@ -104,7 +104,7 @@ impl DeploymentDetail {
     cx.notify();
   }
 
-  fn render_info_tab(deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let info_row = |label: &str, value: String| {
@@ -117,7 +117,7 @@ impl DeploymentDetail {
             .w(px(140.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -149,7 +149,7 @@ impl DeploymentDetail {
         .child(
           div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child("Replicas"),
         )
@@ -166,7 +166,7 @@ impl DeploymentDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(status_color)
                     .child(deployment.ready_replicas.to_string()),
                 )
@@ -181,7 +181,7 @@ impl DeploymentDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(colors.foreground)
                     .child(deployment.replicas.to_string()),
                 )
@@ -196,7 +196,7 @@ impl DeploymentDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(colors.primary)
                     .child(deployment.updated_replicas.to_string()),
                 )
@@ -211,7 +211,7 @@ impl DeploymentDetail {
                 .child(
                   div()
                     .text_2xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .font_weight(gpui_kit::FontWeight::BOLD)
                     .text_color(colors.success)
                     .child(deployment.available_replicas.to_string()),
                 )
@@ -230,7 +230,7 @@ impl DeploymentDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Images"),
           )
@@ -264,7 +264,7 @@ impl DeploymentDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -293,7 +293,7 @@ impl DeploymentDetail {
       .child(div().w_full().h_full().p(px(16.)).overflow_y_scrollbar().child(content))
   }
 
-  fn render_pods_tab(&self, deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_pods_tab(&self, deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     // Get pods that are owned by this deployment
@@ -347,7 +347,7 @@ impl DeploymentDetail {
           .flex_1()
           .min_w_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Pod Name"),
       )
@@ -356,7 +356,7 @@ impl DeploymentDetail {
           .w(px(80.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Status"),
       )
@@ -365,7 +365,7 @@ impl DeploymentDetail {
           .w(px(50.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Ready"),
       )
@@ -374,7 +374,7 @@ impl DeploymentDetail {
           .w(px(60.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Restarts"),
       )
@@ -383,7 +383,7 @@ impl DeploymentDetail {
           .w(px(50.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .child("Age"),
       )
@@ -392,7 +392,7 @@ impl DeploymentDetail {
           .w(px(40.))
           .flex_shrink_0()
           .text_xs()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.muted_foreground)
           .text_right(),
       );
@@ -500,7 +500,7 @@ impl DeploymentDetail {
     )
   }
 
-  fn render_yaml_tab(&self, deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, deployment: &DeploymentInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     if self.yaml_content.is_empty() {
@@ -606,7 +606,7 @@ impl DeploymentDetail {
     )
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     div().size_full().flex().items_center().justify_center().child(
@@ -630,7 +630,7 @@ impl DeploymentDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a Deployment"),
         )

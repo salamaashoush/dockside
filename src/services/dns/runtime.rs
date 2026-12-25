@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use parking_lot::Mutex;
 
 use crate::services::Tokio;

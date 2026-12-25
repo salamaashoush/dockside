@@ -3,21 +3,21 @@
 //! destination directory. Download asks for an in-container path, then a
 //! host destination directory.
 
-use gpui::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
   input::{Input, InputState},
   v_flex,
 };
+use gpui_kit::{App, Entity, ParentElement, Styled, Window, prelude::*, px};
 
 use crate::ui::components::form_field;
 
 use crate::services;
 
 pub fn prompt_upload_to_container(container_id: String, _window: &mut Window, cx: &mut App) {
-  let opts = gpui::PathPromptOptions {
+  let opts = gpui_kit::PathPromptOptions {
     files: true,
     directories: true,
     multiple: false,
@@ -129,7 +129,7 @@ pub fn prompt_download_from_container(container_id: String, window: &mut Window,
                 return;
               }
               window.close_dialog(cx);
-              let opts = gpui::PathPromptOptions {
+              let opts = gpui_kit::PathPromptOptions {
                 files: false,
                 directories: true,
                 multiple: false,

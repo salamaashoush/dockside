@@ -5,8 +5,7 @@
 //! inventory and have Dockside SSH in to install + join a node. Remote
 //! execution only happens on an explicit "Provision" click.
 
-use gpui::{App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   IconName, Sizable, WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
@@ -15,6 +14,9 @@ use gpui_component::{
   scroll::ScrollableElement,
   theme::ActiveTheme,
   v_flex,
+};
+use gpui_kit::{
+  App, ClipboardItem, Context, Entity, FocusHandle, Focusable, Render, Styled, Window, div, prelude::*, px,
 };
 
 use crate::kubernetes::{JoinGuide, join_guide};
@@ -70,7 +72,7 @@ impl Focusable for AddNodeDialog {
 }
 
 impl AddNodeDialog {
-  fn render_guide(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_guide(&self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let g = &self.guide;
 
@@ -85,14 +87,14 @@ impl AddNodeDialog {
             .rounded(px(4.))
             .bg(colors.primary.opacity(0.15))
             .text_xs()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.primary)
             .child(g.distro.label()),
         )
         .child(
           div()
             .text_sm()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.foreground)
             .child(g.title.clone()),
         ),
@@ -186,7 +188,7 @@ impl AddNodeDialog {
     root
   }
 
-  fn render_ssh(&mut self, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_ssh(&mut self, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = cx.theme().colors;
     let ctx = self.context.clone();
     let hosts = services::hosts_for(&ctx, cx);
@@ -198,7 +200,7 @@ impl AddNodeDialog {
     let section_title = |t: &str| {
       div()
         .text_sm()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.foreground)
         .child(t.to_string())
     };
@@ -217,7 +219,7 @@ impl AddNodeDialog {
     let mut host_block = v_flex().w_full().gap(px(4.)).child(
       div()
         .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
         .child("HOSTS"),
     );
@@ -256,7 +258,7 @@ impl AddNodeDialog {
                 .child(
                   div()
                     .text_sm()
-                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(colors.foreground)
                     .child(h.name.clone()),
                 )
@@ -332,7 +334,7 @@ impl AddNodeDialog {
         .child(
           div()
             .text_xs()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child("ADD SSH HOST"),
         )

@@ -1,13 +1,13 @@
-//! Smooth area-style sparkline using `gpui::PathBuilder`.
+//! Smooth area-style sparkline using `gpui_kit::PathBuilder`.
 //!
 //! `gpui-component` ships a full `AreaChart` but it always paints axes /
 //! grid lines, which is too much for the inline mini-charts we want on
 //! the Stats tab and Activity Monitor. This element draws just the
 //! stroke + filled area for a `Vec<f64>` series — no axes, fixed pad.
 
-use gpui::{
-  App, Background, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId,
-  PathBuilder, Pixels, Point, Style, Window, point, px, relative,
+use gpui_kit::{
+  App, Background, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, LayoutId, PathBuilder,
+  Pixels, Point, Style, Window, point, px, relative,
 };
 use std::panic::Location;
 
@@ -35,13 +35,6 @@ impl Sparkline {
 
   pub fn max(mut self, max: f64) -> Self {
     self.max_override = Some(max);
-    self
-  }
-}
-
-impl IntoElement for Sparkline {
-  type Element = Self;
-  fn into_element(self) -> Self::Element {
     self
   }
 }

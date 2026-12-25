@@ -1,7 +1,6 @@
 //! AI Models view — wraps `colima model` subcommand.
 
-use gpui::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Disableable, Icon, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -10,6 +9,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, Render, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::colima::{ColimaClient, ModelRunner};
@@ -89,7 +89,7 @@ impl ModelsView {
     );
   }
 
-  fn on_serve(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+  fn on_serve(&mut self, cx: &mut Context<'_, Self>) {
     let name = self.name_input.read(cx).text().to_string();
     let port_text = self.port_input.read(cx).text().to_string();
     if name.trim().is_empty() {
@@ -110,7 +110,7 @@ impl ModelsView {
     // Spawn `colima model serve …` in a terminal session so the user
     // sees streaming logs and can stop it with Ctrl-C.
     let session = TerminalSessionType::custom_command("colima".to_string(), args);
-    self.serve_terminal = Some(cx.new(|cx| TerminalView::new(session, window, cx)));
+    self.serve_terminal = Some(cx.new(|cx| TerminalView::new(session, cx)));
     self.output = format!("Serving {name} on http://localhost:{port}. Open in browser when ready.");
     cx.notify();
   }
@@ -239,7 +239,7 @@ impl Render for ModelsView {
               .icon(Icon::new(AppIcon::Play))
               .primary()
               .small()
-              .on_click(cx.listener(|this, _ev, w, cx| this.on_serve(w, cx))),
+              .on_click(cx.listener(|this, _ev, _, cx| this.on_serve(cx))),
           )
           .child(
             Button::new("model-open")

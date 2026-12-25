@@ -1,5 +1,4 @@
-use gpui::{App, Entity, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName,
   button::{Button, ButtonVariants},
   h_flex,
@@ -9,6 +8,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Entity, SharedString, Styled, Window, div, prelude::*, px};
 use std::rc::Rc;
 
 /// Classify a raw file explorer error into (headline, hint) for the user.
@@ -306,7 +306,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
   }
 
   /// Render the file explorer
-  pub fn render(self, _window: &mut Window, cx: &App) -> gpui::AnyElement {
+  pub fn render(self, _window: &mut Window, cx: &App) -> gpui_kit::AnyElement {
     let colors = &cx.theme().colors;
 
     // Check if disabled
@@ -368,7 +368,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .when(is_symlink && symlink_cb.is_some(), |el| {
                 el.when_some(symlink_cb, move |el, cb| {
                   let path = file_path_symlink.clone();
-                  el.on_mouse_down(gpui::MouseButton::Left, move |_ev, window, cx| {
+                  el.on_mouse_down(gpui_kit::MouseButton::Left, move |_ev, window, cx| {
                     cb(&path, window, cx);
                   })
                 })
@@ -377,7 +377,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .when(is_dir && !is_symlink, |el| {
                 el.when_some(nav_cb, move |el, cb| {
                   let path = file_path_nav.clone();
-                  el.on_mouse_down(gpui::MouseButton::Left, move |_ev, window, cx| {
+                  el.on_mouse_down(gpui_kit::MouseButton::Left, move |_ev, window, cx| {
                     cb(&path, window, cx);
                   })
                 })
@@ -386,7 +386,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .when(!is_dir && !is_symlink, |el| {
                 el.when_some(select_cb, move |el, cb| {
                   let path = file_path_select.clone();
-                  el.on_mouse_down(gpui::MouseButton::Left, move |_ev, window, cx| {
+                  el.on_mouse_down(gpui_kit::MouseButton::Left, move |_ev, window, cx| {
                     cb(&path, window, cx);
                   })
                 })
@@ -471,7 +471,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       .into_any_element()
   }
 
-  fn render_disabled(message: &str, cx: &App) -> gpui::Div {
+  fn render_disabled(message: &str, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     v_flex()
@@ -494,7 +494,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       )
   }
 
-  fn render_error(error: &str, cx: &App) -> gpui::Div {
+  fn render_error(error: &str, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let (headline, hint) = classify_file_explorer_error(error);
 
@@ -509,7 +509,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       .child(
         div()
           .text_lg()
-          .font_weight(gpui::FontWeight::SEMIBOLD)
+          .font_weight(gpui_kit::FontWeight::SEMIBOLD)
           .text_color(colors.danger)
           .max_w(px(520.))
           .text_center()
@@ -534,7 +534,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       )
   }
 
-  fn render_file_viewer(&self, file_path: &str, cx: &App) -> gpui::Div {
+  fn render_file_viewer(&self, file_path: &str, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
 
     let is_loading = self.state.file_content_loading;
@@ -574,7 +574,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
             div()
               .flex_1()
               .text_sm()
-              .font_weight(gpui::FontWeight::MEDIUM)
+              .font_weight(gpui_kit::FontWeight::MEDIUM)
               .text_color(colors.foreground)
               .overflow_hidden()
               .text_ellipsis()
@@ -636,7 +636,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
               .child(
                 div()
                   .text_lg()
-                  .font_weight(gpui::FontWeight::SEMIBOLD)
+                  .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                   .text_color(colors.danger)
                   .text_center()
                   .child(headline.to_string()),
@@ -730,7 +730,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
           PopupMenuItem::new("Copy Path")
             .icon(Icon::new(IconName::Copy))
             .on_click(move |_, _, cx| {
-              cx.write_to_clipboard(gpui::ClipboardItem::new_string(path_for_copy.clone()));
+              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path_for_copy.clone()));
             }),
         );
 
@@ -746,7 +746,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
                 .rsplit('/')
                 .find(|s| !s.is_empty())
                 .unwrap_or(&path_for_name);
-              cx.write_to_clipboard(gpui::ClipboardItem::new_string(name.to_string()));
+              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(name.to_string()));
             }),
         );
 
@@ -754,7 +754,7 @@ impl<F: FileEntry + 'static> FileExplorer<F> {
       })
   }
 
-  fn render_file_entry(&self, file: &F, cx: &App) -> gpui::Div {
+  fn render_file_entry(&self, file: &F, cx: &App) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let icon = if file.is_dir() {
       IconName::Folder

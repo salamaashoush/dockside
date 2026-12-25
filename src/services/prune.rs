@@ -1,6 +1,6 @@
 //! Docker prune operations
 
-use gpui::{App, Entity};
+use gpui_kit::{App, Entity};
 
 use crate::docker::PruneResult;
 use crate::services::{Tokio, complete_task, fail_task, start_task};

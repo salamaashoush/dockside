@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use tokio::sync::RwLock;
 
 use super::WatcherControl;

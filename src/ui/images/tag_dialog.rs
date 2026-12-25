@@ -1,11 +1,11 @@
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Sizable, h_flex,
   input::{Input, InputState},
   label::Label,
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{App, Context, Entity, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
 
 #[derive(Debug, Clone, Default)]
 pub struct TagImageOptions {
@@ -79,7 +79,7 @@ impl Render for TagImageDialog {
     let tag_input = self.tag_input.clone().unwrap();
     let source = self.source.clone();
 
-    let row = |label: &'static str, content: gpui::AnyElement, border: Hsla, fg: Hsla| {
+    let row = |label: &'static str, content: gpui_kit::AnyElement, border: Hsla, fg: Hsla| {
       h_flex()
         .w_full()
         .py(px(12.))

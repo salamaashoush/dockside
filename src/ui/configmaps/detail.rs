@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
-use gpui_component::{
+use gpui_kit::component::{
   Icon, IconName, Selectable, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
@@ -12,6 +11,7 @@ use gpui_component::{
   theme::ActiveTheme,
   v_flex,
 };
+use gpui_kit::{Context, Entity, Render, SharedString, Styled, Window, div, prelude::*, px};
 
 use crate::assets::AppIcon;
 use crate::kubernetes::{ConfigMapInfo, EventInfo};
@@ -116,7 +116,7 @@ impl ConfigMapDetail {
     cx.notify();
   }
 
-  fn collect_entries(&self, cx: &gpui::App) -> Vec<(String, String)> {
+  fn collect_entries(&self, cx: &gpui_kit::App) -> Vec<(String, String)> {
     self
       .entries
       .iter()
@@ -131,7 +131,7 @@ impl ConfigMapDetail {
       .collect()
   }
 
-  fn render_info_tab(item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_info_tab(item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let info_row = |label: &str, value: String| {
       h_flex()
@@ -143,7 +143,7 @@ impl ConfigMapDetail {
             .w(px(140.))
             .flex_shrink_0()
             .text_sm()
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(colors.muted_foreground)
             .child(label.to_string()),
         )
@@ -167,7 +167,7 @@ impl ConfigMapDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Key Names"),
           )
@@ -202,7 +202,7 @@ impl ConfigMapDetail {
           .child(
             div()
               .text_sm()
-              .font_weight(gpui::FontWeight::SEMIBOLD)
+              .font_weight(gpui_kit::FontWeight::SEMIBOLD)
               .text_color(colors.foreground)
               .child("Labels"),
           )
@@ -249,7 +249,7 @@ impl ConfigMapDetail {
     self.entry_editors = new_editors;
   }
 
-  fn render_data_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_data_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.entries.is_empty() {
       return div().size_full().p(px(16.)).child(
@@ -321,7 +321,7 @@ impl ConfigMapDetail {
               .child(
                 div()
                   .text_sm()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .font_family("monospace")
                   .text_color(colors.foreground)
                   .child(k.clone()),
@@ -336,7 +336,7 @@ impl ConfigMapDetail {
                     move |_, _, cx| {
                       if let Some(ref e) = editor {
                         let v = e.read(cx).text().to_string();
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(v));
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(v));
                       }
                     }
                   }),
@@ -353,7 +353,7 @@ impl ConfigMapDetail {
       .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(col))
   }
 
-  fn render_yaml_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_yaml_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     if self.yaml_content.is_empty() {
       return v_flex().size_full().p(px(16.)).child(
@@ -442,7 +442,7 @@ impl ConfigMapDetail {
     )
   }
 
-  fn render_events_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_events_tab(&self, item: &ConfigMapInfo, cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     let state = self.docker_state.read(cx);
     let events: Vec<&EventInfo> = state
@@ -483,14 +483,14 @@ impl ConfigMapDetail {
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(type_color)
                   .child(ev.event_type.clone()),
               )
               .child(
                 div()
                   .text_xs()
-                  .font_weight(gpui::FontWeight::MEDIUM)
+                  .font_weight(gpui_kit::FontWeight::MEDIUM)
                   .text_color(colors.foreground)
                   .child(ev.reason.clone()),
               )
@@ -524,7 +524,7 @@ impl ConfigMapDetail {
       .child(div().size_full().overflow_y_scrollbar().child(rows))
   }
 
-  fn render_empty(cx: &mut Context<'_, Self>) -> gpui::Div {
+  fn render_empty(cx: &mut Context<'_, Self>) -> gpui_kit::Div {
     let colors = &cx.theme().colors;
     div().size_full().flex().items_center().justify_center().child(
       v_flex()
@@ -547,7 +547,7 @@ impl ConfigMapDetail {
         .child(
           div()
             .text_lg()
-            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
             .text_color(colors.secondary_foreground)
             .child("Select a ConfigMap"),
         )

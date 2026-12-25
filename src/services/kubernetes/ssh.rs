@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use anyhow::{Result, anyhow};
-use gpui::App;
+use gpui_kit::App;
 
 use crate::kubernetes::{Distro, join_guide};
 use crate::platform::get_config_dir;
@@ -65,7 +65,7 @@ pub fn remove_host(context: &str, name: &str, cx: &mut App) {
 fn audit(host: &HostEntry, command: &str) {
   let line = format!(
     "{}  {}@{}:{}  ::  {command}\n",
-    chrono::Utc::now().to_rfc3339(),
+    jiff::Timestamp::now(),
     host.user,
     host.address,
     host.port
