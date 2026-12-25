@@ -24,7 +24,7 @@ pub(super) fn pod_tone(pod: &PodInfo) -> Tone {
   }
 }
 
-fn format_cpu(millicores: f64) -> String {
+pub(super) fn format_cpu(millicores: f64) -> String {
   if millicores >= 1000. {
     format!("{:.1} cores", millicores / 1000.)
   } else {

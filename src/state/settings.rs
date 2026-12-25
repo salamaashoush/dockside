@@ -334,8 +334,6 @@ pub struct AppSettings {
   /// When disabled, the Kubernetes sidebar group is hidden.
   #[serde(default = "default_kubernetes_enabled")]
   pub kubernetes_enabled: bool,
-  /// Refresh interval for containers (in seconds)
-  pub container_refresh_interval: u64,
   /// Refresh interval for stats (in seconds)
   pub stats_refresh_interval: u64,
   /// Maximum log lines to display
@@ -470,7 +468,6 @@ impl Default for AppSettings {
       default_colima_profile: "default".to_string(),
       colima_enabled: default_colima_enabled(),
       kubernetes_enabled: default_kubernetes_enabled(),
-      container_refresh_interval: 5,
       stats_refresh_interval: 2,
       max_log_lines: 1000,
       terminal_font_size: 14.0,
@@ -633,7 +630,6 @@ mod tests {
     assert_eq!(settings.theme, ThemeName::TokyoNight);
     assert_eq!(settings.docker_socket, "");
     assert_eq!(settings.default_colima_profile, "default");
-    assert_eq!(settings.container_refresh_interval, 5);
     assert_eq!(settings.stats_refresh_interval, 2);
     assert_eq!(settings.max_log_lines, 1000);
     assert!((settings.terminal_font_size - 14.0).abs() < 0.01);
@@ -651,7 +647,7 @@ mod tests {
     // Should contain expected fields
     assert!(json.contains("theme"));
     assert!(json.contains("docker_socket"));
-    assert!(json.contains("container_refresh_interval"));
+    assert!(json.contains("stats_refresh_interval"));
 
     // Should be able to deserialize back
     let deserialized: AppSettings = serde_json::from_str(&json).expect("Failed to deserialize");
@@ -667,7 +663,6 @@ mod tests {
       default_colima_profile: "dev".to_string(),
       colima_enabled: true,
       kubernetes_enabled: true,
-      container_refresh_interval: 10,
       stats_refresh_interval: 5,
       max_log_lines: 5000,
       terminal_font_size: 16.0,
@@ -701,7 +696,6 @@ mod tests {
     assert_eq!(settings.theme, ThemeName::GruvboxDark);
     assert_eq!(settings.docker_socket, "/custom/docker.sock");
     assert_eq!(settings.default_colima_profile, "dev");
-    assert_eq!(settings.container_refresh_interval, 10);
     assert_eq!(settings.external_editor, ExternalEditor::Cursor);
   }
 
@@ -790,8 +784,8 @@ mod tests {
     assert_eq!(settings.max_log_lines, 250);
     assert_eq!(settings.last_view, CurrentView::Images);
     assert_eq!(
-      settings.container_refresh_interval,
-      AppSettings::default().container_refresh_interval
+      settings.stats_refresh_interval,
+      AppSettings::default().stats_refresh_interval
     );
   }
 

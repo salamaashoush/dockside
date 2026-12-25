@@ -11,7 +11,7 @@ use gpui_kit::{
   App, Context, FontWeight, Hsla, Render, SharedString, Subscription, Task, Window, div, prelude::*, rems,
 };
 
-use super::{container_dialogs, copy_action, created_cell, pin_action, set_selection};
+use super::{container_dialogs, copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state, settings_state};
@@ -449,7 +449,7 @@ impl Resource for ContainerInfo {
 
   fn select(selected: Option<&Self>, cx: &mut App) {
     let selection = selected.map_or(Selection::None, |container| Selection::Container(container.clone()));
-    set_selection(selection, cx);
+    services::set_selection(selection, cx);
   }
 
   fn is_affected_by(event: &StateChanged) -> bool {

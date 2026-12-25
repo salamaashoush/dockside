@@ -10,8 +10,8 @@ use dockside_core::docker::{
   VolumeInfo, VolumeUsage,
 };
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, KubeContextInfo, PodInfo, PvcInfo,
-  SecretInfo, ServiceInfo, StatefulSetInfo,
+  Age, ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, KubeContextInfo, NamespaceInfo,
+  PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 use gpui_kit::App;
 use jiff::{Timestamp, ToSpan};
@@ -345,7 +345,12 @@ fn load_cluster(cx: &mut App) {
   docker_state(cx).update(cx, |state, cx| {
     state.set_namespaces(
       ["default", "shop", "platform", "monitoring", "kube-system"]
-        .map(String::from)
+        .map(|name| NamespaceInfo {
+          name: name.into(),
+          status: "Active".into(),
+          age: Age::since_unix(Some(ago(9_000).as_second())),
+          labels: HashMap::new(),
+        })
         .to_vec(),
     );
     state.set_selected_namespace("all".into());

@@ -231,6 +231,10 @@ impl PodInfo {
 #[derive(Debug, Clone)]
 pub struct NamespaceInfo {
   pub name: String,
+  /// `Active`, or `Terminating` while its contents are being deleted.
+  pub status: String,
+  pub age: Age,
+  pub labels: HashMap<String, String>,
 }
 
 // ============================================================================
@@ -729,6 +733,8 @@ impl NodeInfo {
 
 #[derive(Debug, Clone)]
 pub struct EventInfo {
+  /// Stays the same while the event repeats.
+  pub id: String,
   pub namespace: String,
   pub event_type: String,
   pub reason: String,
@@ -758,7 +764,14 @@ impl EventInfo {
       .or_else(|| metadata.creation_timestamp.as_ref().map(|t| t.0));
     let age = Age::since(when);
 
+    let id = metadata
+      .uid
+      .clone()
+      .or_else(|| metadata.name.clone())
+      .unwrap_or_default();
+
     Self {
+      id,
       namespace,
       event_type,
       reason,
@@ -1187,6 +1200,9 @@ mod tests {
   fn test_namespace_info() {
     let ns = NamespaceInfo {
       name: "kube-system".to_string(),
+      status: "Active".to_string(),
+      age: Age::default(),
+      labels: HashMap::new(),
     };
     assert_eq!(ns.name, "kube-system");
   }

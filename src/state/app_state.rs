@@ -13,6 +13,9 @@ pub enum CurrentView {
   Images,
   Networks,
   Cluster,
+  Nodes,
+  Events,
+  Namespaces,
   Clusters,
   Workloads,
   Pods,
@@ -45,6 +48,9 @@ impl CurrentView {
     matches!(
       self,
       Self::Cluster
+        | Self::Nodes
+        | Self::Events
+        | Self::Namespaces
         | Self::Clusters
         | Self::Workloads
         | Self::Pods

@@ -2,7 +2,7 @@ use dockside_core::docker::{ERR_TRIVY_NOT_INSTALLED, ImageInfo, ScanSummary, tri
 use gpui_kit::component::{Icon, IconName, Sizable, button::Button, v_flex};
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Window, div, prelude::*};
 
-use super::{copy_action, created_cell, pin_action, set_selection};
+use super::{copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, ImageScan, LoadState, Selection, StateChanged, docker_state};
@@ -262,7 +262,7 @@ impl Resource for ImageInfo {
 
   fn select(selected: Option<&Self>, cx: &mut App) {
     let selection = selected.map_or(Selection::None, |image| Selection::Image(image.clone()));
-    set_selection(selection, cx);
+    services::set_selection(selection, cx);
   }
 
   fn is_affected_by(event: &StateChanged) -> bool {

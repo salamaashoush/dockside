@@ -1,12 +1,10 @@
 //! Kubernetes cluster overview operations: nodes, events, namespace CRUD.
 
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 
-use crate::services::{complete_task, fail_task, finish_operation, finish_operation_with, start_task, with_cluster};
+use crate::services::{finish_operation, finish_operation_with, start_task, with_cluster};
 use crate::state::{LoadState, StateChanged, docker_state};
 use dockside_core::kubernetes::NodeTaint;
-
-use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_nodes(cx: &mut App) {
   let state = docker_state(cx);
@@ -17,19 +15,21 @@ pub fn refresh_nodes(cx: &mut App) {
   let ctx_gen = state.read(cx).kube_context_generation;
   let tokio_task = with_cluster(cx, move |client| async move { client.list_nodes().await });
   cx.spawn(async move |cx| {
-    let result = tokio_task.await;
+    let result = tokio_task.await.unwrap_or_else(|e| Err(e.into()));
     cx.update(|cx| {
       if state.read(cx).kube_context_generation != ctx_gen {
         return;
       }
       state.update(cx, |s, cx| match result {
-        Ok(Ok(items)) => {
+        Ok(items) => {
           s.nodes = items;
           s.nodes_state = LoadState::Loaded;
           cx.emit(StateChanged::NodesUpdated);
         }
-        Ok(Err(e)) => s.nodes_state = LoadState::Error(e.to_string()),
-        Err(e) => s.nodes_state = LoadState::Error(e.to_string()),
+        Err(e) => {
+          s.nodes_state = LoadState::Error(format!("{e:#}"));
+          cx.emit(StateChanged::NodesUpdated);
+        }
       });
     });
   })
@@ -74,19 +74,21 @@ pub fn refresh_events(cx: &mut App) {
     client.list_events(namespace.as_deref()).await
   });
   cx.spawn(async move |cx| {
-    let result = tokio_task.await;
+    let result = tokio_task.await.unwrap_or_else(|e| Err(e.into()));
     cx.update(|cx| {
       if state.read(cx).kube_context_generation != ctx_gen {
         return;
       }
       state.update(cx, |s, cx| match result {
-        Ok(Ok(items)) => {
+        Ok(items) => {
           s.events = items;
           s.events_state = LoadState::Loaded;
           cx.emit(StateChanged::EventsUpdated);
         }
-        Ok(Err(e)) => s.events_state = LoadState::Error(e.to_string()),
-        Err(e) => s.events_state = LoadState::Error(e.to_string()),
+        Err(e) => {
+          s.events_state = LoadState::Error(format!("{e:#}"));
+          cx.emit(StateChanged::EventsUpdated);
+        }
       });
     });
   })
@@ -116,37 +118,17 @@ pub fn uncordon_node(name: String, cx: &mut App) {
 }
 
 fn set_node_unschedulable(name: String, unschedulable: bool, cx: &mut App) {
-  let label = name.clone();
-  let action = if unschedulable { "Cordoning" } else { "Uncordoning" };
-  let task_id = start_task(cx, format!("{action} node '{name}'..."));
-  let disp = dispatcher(cx);
-  let tokio_task = with_cluster(cx, move |client| async move {
+  let (doing, done) = if unschedulable {
+    ("Cordoning", "Cordoned")
+  } else {
+    ("Uncordoning", "Uncordoned")
+  };
+  let task_id = start_task(cx, format!("{doing} {name}..."));
+  let (done, failed) = (format!("{done} {name}"), format!("Failed to update {name}"));
+  let work = with_cluster(cx, move |client| async move {
     client.set_node_unschedulable(&name, unschedulable).await
   });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        let verb = if unschedulable { "cordoned" } else { "uncordoned" };
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Node '{label}' {verb}"),
-          });
-        });
-        refresh_nodes(cx);
-      }
-      Err(e) => {
-        fail_task(cx, task_id, e.to_string());
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to update node '{label}': {e}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(cx, task_id, work, done, failed, |(), cx| refresh_nodes(cx));
 }
 
 pub fn drain_node(name: &str, cx: &mut App) {
@@ -191,43 +173,28 @@ pub fn delete_namespace(name: String, cx: &mut App) {
 // Node detail: YAML get/apply, label + taint editing
 // ============================================================================
 
-/// Fetch a node's YAML and emit `NodeYamlLoaded` for the detail pane.
-pub fn get_node_yaml(name: String, cx: &mut App) {
-  let state = docker_state(cx);
-  let name_for_event = name.clone();
-  let tokio_task = with_cluster(cx, move |client| async move { client.get_node_yaml(&name).await });
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    let yaml = match result {
-      Ok(y) => y,
-      Err(e) => format!("Error: {e}"),
-    };
-    cx.update(|cx| {
-      state.update(cx, |_s, cx| {
-        cx.emit(StateChanged::NodeYamlLoaded {
-          name: name_for_event,
-          yaml,
-        });
-      });
-    });
-  })
-  .detach();
+pub fn node_yaml(name: String, cx: &mut App) -> Task<anyhow::Result<String>> {
+  let work = with_cluster(cx, move |client| async move { client.get_node_yaml(&name).await });
+  cx.spawn(async move |_| work.await.unwrap_or_else(|e| Err(e.into())))
 }
 
-pub fn apply_node_yaml(name: String, yaml: String, cx: &mut App) {
-  let label = name.clone();
-  let task_id = start_task(cx, format!("Applying node '{name}'..."));
-  let tokio_task = with_cluster(
+pub fn apply_node_yaml(name: &str, yaml: String, on_finish: impl FnOnce(bool, &mut App) + 'static, cx: &mut App) {
+  let task_id = start_task(cx, format!("Applying {name}..."));
+  let node = name.to_string();
+  let work = with_cluster(
     cx,
-    move |client| async move { client.apply_node_yaml(&name, &yaml).await },
+    move |client| async move { client.apply_node_yaml(&node, &yaml).await },
   );
-  finish_operation(
+  finish_operation_with(
     cx,
     task_id,
-    tokio_task,
-    format!("Node '{label}' applied"),
-    format!("Failed to apply node '{label}'"),
-    |(), cx| refresh_nodes(cx),
+    work,
+    format!("Applied {name}"),
+    format!("Couldn't apply {name}"),
+    |applied, cx| {
+      refresh_nodes(cx);
+      on_finish(applied.is_some(), cx);
+    },
   );
 }
 

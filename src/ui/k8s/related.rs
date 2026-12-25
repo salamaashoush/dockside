@@ -101,6 +101,19 @@ pub(super) fn pods_of<T: ClusterObject>(
   }
 }
 
+/// Pods the scheduler put on a node.
+pub(super) fn pods_on(node: String) -> impl Fn(&App) -> Vec<RelatedRow> {
+  move |cx| {
+    docker_state(cx)
+      .read(cx)
+      .pods
+      .iter()
+      .filter(|pod| pod.node.as_ref() == Some(&node))
+      .map(pod_row)
+      .collect()
+  }
+}
+
 pub(super) fn jobs_of(cron_job: &CronJobInfo) -> impl Fn(&App) -> Vec<RelatedRow> + use<> {
   let (name, namespace) = (cron_job.name.clone(), cron_job.namespace.clone());
   move |cx| {
@@ -134,15 +147,20 @@ pub(super) fn pods_mounting(claim: &PvcInfo, cx: &App) -> Vec<SharedString> {
 
 /// Recent events the cluster recorded about one object.
 pub(super) struct EventsPane {
-  object: ObjectRef,
+  kind: &'static str,
+  name: String,
+  /// `None` for objects that aren't in one.
+  namespace: Option<String>,
   _state: Subscription,
 }
 
 impl EventsPane {
-  pub fn open(object: ObjectRef, cx: &mut App) -> Pane {
+  pub fn open(kind: &'static str, name: String, namespace: Option<String>, cx: &mut App) -> Pane {
     services::refresh_events(cx);
     Pane::new(cx.new(|cx| Self {
-      object,
+      kind,
+      name,
+      namespace,
       _state: cx.subscribe(&docker_state(cx), |_, _, _, cx| cx.notify()),
     }))
   }
@@ -157,9 +175,12 @@ impl Render for EventsPane {
       .events
       .iter()
       .filter(|event| {
-        event.namespace == self.object.namespace
-          && event.object_kind == self.object.kind.api_name()
-          && event.object_name == self.object.name
+        event.object_kind == self.kind
+          && event.object_name == self.name
+          && self
+            .namespace
+            .as_ref()
+            .is_none_or(|namespace| event.namespace == *namespace)
       })
       .map(|event| {
         let tone = if event.event_type == "Warning" {

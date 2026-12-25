@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Window, div, prelude::*};
 
-use super::{copy_action, created_cell, muted, pin_action, set_selection};
+use super::{copy_action, created_cell, muted, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state};
@@ -161,7 +161,7 @@ impl Resource for NetworkInfo {
 
   fn select(selected: Option<&Self>, cx: &mut App) {
     let selection = selected.map_or(Selection::None, |network| Selection::Network(network.id.clone()));
-    set_selection(selection, cx);
+    services::set_selection(selection, cx);
   }
 
   fn is_affected_by(event: &StateChanged) -> bool {

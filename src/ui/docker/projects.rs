@@ -9,7 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, PathPromptOptions, Render, SharedString, Subscription, Window, div, prelude::*};
 
 use super::containers::{container_status, published_ports};
-use super::{copy_action, set_selection};
+use super::copy_action;
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, LoadState, Selection, StateChanged, docker_state};
@@ -239,7 +239,7 @@ impl Resource for ComposeProject {
 
   fn select(selected: Option<&Self>, cx: &mut App) {
     let selection = selected.map_or(Selection::None, |project| Selection::Project(project.name.clone()));
-    set_selection(selection, cx);
+    services::set_selection(selection, cx);
   }
 
   fn is_affected_by(event: &StateChanged) -> bool {

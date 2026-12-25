@@ -24,7 +24,7 @@ use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Subscrip
 
 use crate::assets::AppIcon;
 use crate::services;
-use crate::state::{CurrentView, FavoriteRef, Selection, StateChanged, docker_state};
+use crate::state::{CurrentView, FavoriteRef, StateChanged, docker_state};
 use crate::ui::components::{Tone, header_title, render_page_header, status_dot};
 use crate::ui::resource::{Action, Resource, ResourceScreen};
 
@@ -133,13 +133,6 @@ fn pin_action(favorite: FavoriteRef, cx: &App) -> Action {
   Action::new(label, gpui_kit::component::IconName::Star, move |_, cx| {
     services::toggle_favorite(favorite.clone(), cx);
   })
-}
-
-fn set_selection(selection: Selection, cx: &mut App) {
-  docker_state(cx).update(cx, |state, cx| {
-    state.set_selection(selection);
-    cx.emit(StateChanged::SelectionChanged);
-  });
 }
 
 /// Seconds since the epoch, so that newer sorts after older.

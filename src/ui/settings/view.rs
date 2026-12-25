@@ -225,7 +225,6 @@ pub struct SettingsView {
   docker_socket_input: Option<Entity<InputState>>,
   default_platform_input: Option<Entity<InputState>>,
   colima_profile_input: Option<Entity<InputState>>,
-  container_refresh_input: Option<Entity<InputState>>,
   stats_refresh_input: Option<Entity<InputState>>,
   log_lines_input: Option<Entity<InputState>>,
   font_size_input: Option<Entity<InputState>>,
@@ -270,7 +269,6 @@ impl SettingsView {
       docker_socket_input: None,
       default_platform_input: None,
       colima_profile_input: None,
-      container_refresh_input: None,
       stats_refresh_input: None,
       log_lines_input: None,
       font_size_input: None,
@@ -386,8 +384,6 @@ impl SettingsView {
         .placeholder("default")
         .default_value(&settings.default_colima_profile)
     }));
-    self.container_refresh_input =
-      Some(cx.new(|cx| InputState::new(window, cx).default_value(settings.container_refresh_interval.to_string())));
     self.stats_refresh_input =
       Some(cx.new(|cx| InputState::new(window, cx).default_value(settings.stats_refresh_interval.to_string())));
     self.log_lines_input =
@@ -439,7 +435,6 @@ impl SettingsView {
     let inputs = [
       self.docker_socket_input.clone(),
       self.colima_profile_input.clone(),
-      self.container_refresh_input.clone(),
       self.stats_refresh_input.clone(),
       self.log_lines_input.clone(),
       self.font_size_input.clone(),
@@ -483,11 +478,6 @@ impl SettingsView {
       .as_ref()
       .map(|i| i.read(cx).text().to_string())
       .unwrap_or_default();
-    let container_refresh = self
-      .container_refresh_input
-      .as_ref()
-      .and_then(|i| i.read(cx).text().to_string().parse::<u64>().ok())
-      .unwrap_or(5);
     let stats_refresh = self
       .stats_refresh_input
       .as_ref()
@@ -580,7 +570,6 @@ impl SettingsView {
     self.settings_state.update(cx, |state, cx| {
       state.settings.docker_socket = docker_socket;
       state.settings.default_colima_profile = colima_profile;
-      state.settings.container_refresh_interval = container_refresh;
       state.settings.stats_refresh_interval = stats_refresh;
       state.settings.max_log_lines = log_lines;
       state.settings.terminal_font_size = font_size;
@@ -621,7 +610,6 @@ impl SettingsView {
     self.cursor_style_select = None;
     self.docker_socket_input = None;
     self.colima_profile_input = None;
-    self.container_refresh_input = None;
     self.stats_refresh_input = None;
     self.log_lines_input = None;
     self.font_size_input = None;
@@ -744,19 +732,12 @@ impl SettingsView {
   // ==========================================================================
 
   fn render_general(&self, cx: &Context<'_, Self>) -> gpui_kit::AnyElement {
-    let container_input = self.container_refresh_input.clone().unwrap();
     let stats_input = self.stats_refresh_input.clone().unwrap();
     let log_input = self.log_lines_input.clone().unwrap();
     let confirm = self.settings_state.read(cx).settings.confirm_destructive;
     let notify = self.settings_state.read(cx).settings.show_notifications;
     SettingsBody::new()
       .section("Refresh")
-      .field(
-        "Container refresh",
-        Input::new(&container_input).small().w_full(),
-        Some("How often to refresh the container list, in seconds."),
-        cx,
-      )
       .field(
         "Stats refresh",
         Input::new(&stats_input).small().w_full(),

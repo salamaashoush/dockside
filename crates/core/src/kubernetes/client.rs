@@ -159,9 +159,15 @@ impl KubeClient {
     let ns_list = namespaces
       .items
       .iter()
-      .map(|ns| {
-        let name = ns.metadata.name.clone().unwrap_or_default();
-        NamespaceInfo { name }
+      .map(|ns| NamespaceInfo {
+        name: ns.metadata.name.clone().unwrap_or_default(),
+        status: ns
+          .status
+          .as_ref()
+          .and_then(|status| status.phase.clone())
+          .unwrap_or_else(|| "Active".to_string()),
+        age: super::Age::since(ns.metadata.creation_timestamp.as_ref().map(|at| at.0)),
+        labels: ns.metadata.labels.clone().unwrap_or_default().into_iter().collect(),
       })
       .collect();
 
@@ -1740,7 +1746,7 @@ fn try_localhost_fallback(original_url: &str, mut config: Config) -> Option<Conf
 
 /// Parse a Kubernetes CPU quantity into millicores.
 /// Handles `n` (nano), `u` (micro), `m` (milli) suffixes and plain cores.
-fn parse_cpu_millicores(s: &str) -> f64 {
+pub fn parse_cpu_millicores(s: &str) -> f64 {
   let s = s.trim();
   if let Some(v) = s.strip_suffix('n') {
     v.parse::<f64>().unwrap_or(0.0) / 1_000_000.0
@@ -1756,7 +1762,7 @@ fn parse_cpu_millicores(s: &str) -> f64 {
 /// Parse a Kubernetes memory quantity into bytes. Handles binary
 /// (`Ki`/`Mi`/`Gi`/`Ti`/`Pi`) and decimal (`k`/`M`/`G`/`T`/`P`)
 /// suffixes. Values are integers in practice (e.g. `52428Ki`).
-fn parse_mem_bytes(s: &str) -> u64 {
+pub fn parse_mem_bytes(s: &str) -> u64 {
   let s = s.trim();
   let pairs: [(&str, u64); 10] = [
     ("Ki", 1 << 10),

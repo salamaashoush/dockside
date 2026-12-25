@@ -3,7 +3,7 @@ use dockside_core::files::FileEntry;
 use gpui_kit::component::IconName;
 use gpui_kit::{App, SharedString, Task, Window};
 
-use super::{copy_action, created_cell, pin_action, set_selection};
+use super::{copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state};
@@ -152,7 +152,7 @@ impl Resource for VolumeInfo {
 
   fn select(selected: Option<&Self>, cx: &mut App) {
     let selection = selected.map_or(Selection::None, |volume| Selection::Volume(volume.name.clone()));
-    set_selection(selection, cx);
+    services::set_selection(selection, cx);
   }
 
   fn is_affected_by(event: &StateChanged) -> bool {

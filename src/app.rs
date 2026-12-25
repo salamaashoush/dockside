@@ -26,7 +26,6 @@ use crate::assets::AppIcon;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
 use crate::state::{CurrentView, DetailTab, DockerState, ObjectRef, Selection, StateChanged, docker_state};
 use crate::ui::activity::ActivityMonitorView;
-use crate::ui::cluster::ClusterView;
 use crate::ui::clusters::ClustersView;
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::dashboard::DashboardView;
@@ -44,8 +43,8 @@ use crate::ui::setup_dialog::SetupDialog;
 use dockside_core::colima::MachineId;
 use dockside_core::docker::{ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, K8sKind, PodInfo, PvcInfo,
-  SecretInfo, ServiceInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, K8sKind, NamespaceInfo,
+  NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 /// Relative to the font size, so labels keep fitting when the UI is zoomed.
@@ -64,7 +63,7 @@ pub struct DocksideApp {
   activity_view: Entity<ActivityMonitorView>,
   settings_view: Entity<SettingsView>,
   models_view: Entity<ModelsView>,
-  cluster_view: Entity<ClusterView>,
+  cluster_view: Entity<ClusterGroup>,
   clusters_view: Entity<ClustersView>,
   dashboard_view: Entity<DashboardView>,
   workloads: Entity<ClusterGroup>,
@@ -155,7 +154,18 @@ impl DocksideApp {
     let settings_view = cx.new(SettingsView::new);
     let models_view = cx.new(|cx| ModelsView::new(window, cx));
 
-    let cluster_view = cx.new(|cx| ClusterView::new(window, cx));
+    let cluster_view = cx.new(|cx| {
+      let tabs = vec![
+        GroupTab::new("Nodes", CurrentView::Nodes, ResourceScreen::<NodeInfo>::new),
+        GroupTab::new("Events", CurrentView::Events, ResourceScreen::<EventInfo>::new),
+        GroupTab::new(
+          "Namespaces",
+          CurrentView::Namespaces,
+          ResourceScreen::<NamespaceInfo>::new,
+        ),
+      ];
+      ClusterGroup::new(tabs, cx)
+    });
     let clusters_view = cx.new(|cx| ClustersView::new(window, cx));
     let workloads = cx.new(|cx| {
       let tabs = vec![
@@ -657,7 +667,13 @@ impl DocksideApp {
                             .child(
                                 SidebarMenuItem::new("Overview")
                                     .icon(IconName::LayoutDashboard)
-                                    .active(current_view == CurrentView::Cluster)
+                                    .active(matches!(
+                                        current_view,
+                                        CurrentView::Cluster
+                                            | CurrentView::Nodes
+                                            | CurrentView::Events
+                                            | CurrentView::Namespaces
+                                    ))
                                     .on_click(cx.listener(|_this, _ev, _window, cx| {
                                         crate::services::set_view(CurrentView::Cluster, cx);
                                     })),
@@ -782,7 +798,9 @@ impl DocksideApp {
       CurrentView::ActivityMonitor => div().size_full().child(self.activity_view.clone()),
       CurrentView::Settings => div().size_full().child(self.settings_view.clone()),
       CurrentView::Models => div().size_full().child(self.models_view.clone()),
-      CurrentView::Cluster => div().size_full().child(self.cluster_view.clone()),
+      CurrentView::Cluster | CurrentView::Nodes | CurrentView::Events | CurrentView::Namespaces => {
+        div().size_full().child(self.cluster_view.clone())
+      }
       CurrentView::Clusters => div().size_full().child(self.clusters_view.clone()),
       CurrentView::Dashboard => div().size_full().child(self.dashboard_view.clone()),
     }

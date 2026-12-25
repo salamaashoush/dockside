@@ -6,7 +6,7 @@ use dockside_core::colima::{ColimaVm, Machine, MachineId};
 use dockside_core::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
-  NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 use super::app_state::CurrentView;
@@ -61,36 +61,6 @@ impl MachineDetailTab {
       MachineDetailTab::Logs => "Logs",
       MachineDetailTab::Terminal => "Terminal",
       MachineDetailTab::Files => "Files",
-    }
-  }
-}
-
-/// Tab indices for Node detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum NodeDetailTab {
-  #[default]
-  Info = 0,
-  Pods = 1,
-  Conditions = 2,
-  Taints = 3,
-  Labels = 4,
-  Metrics = 5,
-  Yaml = 6,
-  Events = 7,
-}
-
-impl NodeDetailTab {
-  pub fn label(self) -> &'static str {
-    match self {
-      NodeDetailTab::Info => "Info",
-      NodeDetailTab::Pods => "Pods",
-      NodeDetailTab::Conditions => "Conditions",
-      NodeDetailTab::Taints => "Taints",
-      NodeDetailTab::Labels => "Labels",
-      NodeDetailTab::Metrics => "Metrics",
-      NodeDetailTab::Yaml => "YAML",
-      NodeDetailTab::Events => "Events",
     }
   }
 }
@@ -150,7 +120,9 @@ pub enum Selection {
     name: String,
     namespace: String,
   },
-  Node(String),       // Node name (cluster-scoped)
+  Node(String), // Node name (cluster-scoped)
+  Namespace(String),
+  Event(String),      // Event ID
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
 
@@ -223,21 +195,10 @@ pub enum StateChanged {
   ConfigureHostRequest,
 
   // Secrets
-
-  // StatefulSets / DaemonSets
   NodesUpdated,
   NodeMetricsUpdated,
   PodMetricsUpdated,
-  NodeYamlLoaded {
-    name: String,
-    yaml: String,
-  },
-  NodeTabRequest {
-    name: String,
-    tab: NodeDetailTab,
-  },
   EventsUpdated,
-  // ConfigMaps
 }
 
 /// Represents the load state of a resource
@@ -299,7 +260,9 @@ pub struct DockerState {
   /// `namespace/name` -> (cpu millicores, mem bytes) from metrics-server.
   pub pod_metrics: std::collections::HashMap<String, (f64, u64)>,
   pub events: Vec<EventInfo>,
+  /// Names to choose from, even where listing namespaces isn't allowed.
   pub namespaces: Vec<String>,
+  pub namespace_list: Vec<NamespaceInfo>,
   pub selected_namespace: String,
   pub k8s_available: bool,
   /// Error message for K8s connectivity issues
@@ -343,6 +306,7 @@ pub struct DockerState {
   pub ingresses_state: LoadState,
   pub pvcs_state: LoadState,
   pub nodes_state: LoadState,
+  pub namespaces_state: LoadState,
   pub events_state: LoadState,
   pub machines_state: LoadState,
 }
@@ -380,6 +344,7 @@ impl DockerState {
       pod_metrics: std::collections::HashMap::new(),
       events: Vec::new(),
       namespaces: vec!["default".to_string()],
+      namespace_list: Vec::new(),
       selected_namespace: "all".to_string(),
       k8s_available: false,
       k8s_error: None,
@@ -407,6 +372,7 @@ impl DockerState {
       ingresses_state: LoadState::NotLoaded,
       pvcs_state: LoadState::NotLoaded,
       nodes_state: LoadState::NotLoaded,
+      namespaces_state: LoadState::NotLoaded,
       events_state: LoadState::NotLoaded,
       deployments_state: LoadState::NotLoaded,
       machines_state: LoadState::NotLoaded,
@@ -522,8 +488,10 @@ impl DockerState {
   }
 
   // Pods (Kubernetes)
-  pub fn set_namespaces(&mut self, namespaces: Vec<String>) {
-    self.namespaces = namespaces;
+  pub fn set_namespaces(&mut self, namespaces: Vec<NamespaceInfo>) {
+    self.namespaces = namespaces.iter().map(|namespace| namespace.name.clone()).collect();
+    self.namespace_list = namespaces;
+    self.namespaces_state = LoadState::Loaded;
   }
 
   pub fn set_selected_namespace(&mut self, namespace: String) {
@@ -591,6 +559,7 @@ impl DockerState {
     self.pod_metrics.clear();
     self.events.clear();
     self.namespaces = vec!["default".to_string()];
+    self.namespace_list.clear();
 
     self.pods_state = LoadState::NotLoaded;
     self.services_state = LoadState::NotLoaded;
@@ -604,6 +573,7 @@ impl DockerState {
     self.ingresses_state = LoadState::NotLoaded;
     self.pvcs_state = LoadState::NotLoaded;
     self.nodes_state = LoadState::NotLoaded;
+    self.namespaces_state = LoadState::NotLoaded;
     self.events_state = LoadState::NotLoaded;
 
     self.k8s_available = false;
@@ -625,6 +595,8 @@ impl DockerState {
         | Selection::Secret { .. }
         | Selection::ConfigMap { .. }
         | Selection::Node(_)
+        | Selection::Namespace(_)
+        | Selection::Event(_)
     ) {
       self.selection = Selection::None;
     }
@@ -811,12 +783,16 @@ mod tests {
     assert_eq!(state.namespaces, vec!["default".to_string()]);
 
     // Set namespaces
-    state.set_namespaces(vec![
-      "default".to_string(),
-      "kube-system".to_string(),
-      "production".to_string(),
-    ]);
-    assert_eq!(state.namespaces.len(), 3);
+    let names = ["default", "kube-system", "production"];
+    let listed = names.map(|name| NamespaceInfo {
+      name: name.to_string(),
+      status: "Active".to_string(),
+      age: dockside_core::kubernetes::Age::default(),
+      labels: std::collections::HashMap::new(),
+    });
+    state.set_namespaces(listed.to_vec());
+    assert_eq!(state.namespaces, names);
+    assert_eq!(state.namespace_list.len(), 3);
 
     // Change selected namespace
     state.set_selected_namespace("production".to_string());

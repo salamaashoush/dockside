@@ -96,25 +96,21 @@ pub fn open_machine_files(machine_id: MachineId, cx: &mut App) {
   });
 }
 
-// ==================== Pod Tab Navigation ====================
-
-// ==================== Service Tab Navigation ====================
-
-// ==================== Deployment Tab Navigation ====================
-
-pub fn open_node_yaml(name: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |state, cx| {
-    state.set_view(CurrentView::Cluster);
-    state.set_selection(Selection::Node(name.clone()));
+pub fn open_node(name: &str, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.set_view(CurrentView::Nodes);
+    state.set_selection(Selection::Node(name.to_string()));
     cx.emit(StateChanged::ViewChanged);
     cx.emit(StateChanged::SelectionChanged);
-    cx.emit(StateChanged::NodeTabRequest {
-      name: name.clone(),
-      tab: crate::state::NodeDetailTab::Yaml,
-    });
   });
-  super::kubernetes::get_node_yaml(name, cx);
+}
+
+/// Select something in the view that is open now.
+pub fn set_selection(selection: Selection, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.set_selection(selection);
+    cx.emit(StateChanged::SelectionChanged);
+  });
 }
 
 /// Show one Kubernetes object, whatever view is open now.

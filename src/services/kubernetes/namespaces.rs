@@ -1,7 +1,7 @@
 use gpui_kit::App;
 
 use crate::services::with_cluster;
-use crate::state::{StateChanged, docker_state};
+use crate::state::{LoadState, StateChanged, docker_state};
 
 pub fn refresh_namespaces(cx: &mut App) {
   let state = docker_state(cx);
@@ -10,13 +10,16 @@ pub fn refresh_namespaces(cx: &mut App) {
   cx.spawn(async move |cx| {
     // Someone allowed into one namespace may not be allowed to list them all.
     // Keep what is known; the object lists report real connection problems.
-    let Ok(Ok(namespaces)) = work.await else { return };
+    let result = work.await.unwrap_or_else(|e| Err(e.into()));
     cx.update(|cx| {
       state.update(cx, |state, cx| {
         if state.kube_context_generation != generation {
           return;
         }
-        state.set_namespaces(namespaces.into_iter().map(|namespace| namespace.name).collect());
+        match result {
+          Ok(namespaces) => state.set_namespaces(namespaces),
+          Err(err) => state.namespaces_state = LoadState::Error(format!("{err:#}")),
+        }
         cx.emit(StateChanged::NamespacesUpdated);
       });
     });

@@ -4,12 +4,19 @@
 pub mod create_deployment;
 pub mod create_service;
 mod data;
+mod events;
 mod group;
+mod join_dialog;
 mod kinds;
+mod namespaces;
+mod node_tags;
+mod nodes;
 mod pods;
 mod related;
 mod scale_dialog;
 mod yaml;
+
+use std::rc::Rc;
 
 use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, SharedString, Window};
@@ -17,7 +24,7 @@ use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, SharedString, Window};
 pub use group::{ClusterGroup, GroupTab};
 
 use self::related::EventsPane;
-use self::yaml::YamlPane;
+use self::yaml::{YamlPane, YamlSource};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, LoadState, ObjectRef, StateChanged, StoredObject, docker_state};
@@ -174,8 +181,22 @@ impl<T: ObjectScreen> Resource for T {
 
   fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
     match tab {
-      DetailTab::Yaml => Some(YamlPane::<T>::open(ObjectRef::of(self), window, cx)),
-      DetailTab::Events => Some(EventsPane::open(ObjectRef::of(self), cx)),
+      DetailTab::Yaml => {
+        let (object, saved) = (ObjectRef::of(self), ObjectRef::of(self));
+        let source = YamlSource {
+          load: Rc::new(move |cx| services::object_yaml::<T>(&object, cx)),
+          save: Rc::new(move |yaml, on_finish, cx| {
+            services::apply_object_yaml::<T>(&saved, yaml, cx, on_finish);
+          }),
+        };
+        Some(YamlPane::open(source, window, cx))
+      }
+      DetailTab::Events => Some(EventsPane::open(
+        T::KIND.api_name(),
+        self.name().to_string(),
+        Some(self.namespace().to_string()),
+        cx,
+      )),
       other => ObjectScreen::pane(self, other, window, cx),
     }
   }

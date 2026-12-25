@@ -1,4 +1,4 @@
-use std::marker::PhantomData;
+use std::rc::Rc;
 
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::component::{
@@ -8,14 +8,23 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Entity, Render, Subscription, Task, Window, div, prelude::*};
 
-use crate::services;
-use crate::state::{ObjectRef, StoredObject};
 use crate::ui::components::render_loading;
 use crate::ui::resource::{Pane, message};
 
-/// Edit an object as YAML and apply it.
-pub(super) struct YamlPane<T> {
-  object: ObjectRef,
+type Load = Rc<dyn Fn(&mut App) -> Task<anyhow::Result<String>>>;
+/// Told whether the change was accepted.
+pub(super) type OnFinish = Box<dyn FnOnce(bool, &mut App)>;
+type Save = Rc<dyn Fn(String, OnFinish, &mut App)>;
+
+/// Where a [`YamlPane`] reads its text and sends it back.
+pub(super) struct YamlSource {
+  pub load: Load,
+  pub save: Save,
+}
+
+/// Edit something as YAML and apply it.
+pub(super) struct YamlPane {
+  source: YamlSource,
   editor: Entity<EditorState>,
   /// The text as last read from the cluster; `None` until it arrives.
   saved: Option<String>,
@@ -23,11 +32,10 @@ pub(super) struct YamlPane<T> {
   applying: bool,
   load: Task<()>,
   _changed: Subscription,
-  _kind: PhantomData<T>,
 }
 
-impl<T: StoredObject> YamlPane<T> {
-  pub fn open(object: ObjectRef, window: &mut Window, cx: &mut App) -> Pane {
+impl YamlPane {
+  pub fn open(source: YamlSource, window: &mut Window, cx: &mut App) -> Pane {
     let view = cx.new(|cx| {
       let editor = cx.new(|cx| {
         EditorState::new(window, cx)
@@ -37,7 +45,7 @@ impl<T: StoredObject> YamlPane<T> {
           .soft_wrap(false)
       });
       let mut pane = Self {
-        object,
+        source,
         _changed: cx.subscribe(&editor, |_, _, event, cx| {
           if matches!(event, InputEvent::Change) {
             cx.notify();
@@ -48,7 +56,6 @@ impl<T: StoredObject> YamlPane<T> {
         error: None,
         applying: false,
         load: Task::ready(()),
-        _kind: PhantomData,
       };
       pane.reload(window, cx);
       pane
@@ -65,7 +72,7 @@ impl<T: StoredObject> YamlPane<T> {
   }
 
   fn reload(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    let yaml = services::object_yaml::<T>(&self.object, cx);
+    let yaml = (self.source.load)(cx);
     self.load = cx.spawn_in(window, async move |this, cx| {
       let result = yaml.await;
       this
@@ -90,7 +97,7 @@ impl<T: StoredObject> YamlPane<T> {
     self.applying = true;
     let yaml = self.editor.read(cx).text().to_string();
     let (view, window_handle) = (cx.weak_entity(), window.window_handle());
-    services::apply_object_yaml::<T>(&self.object, yaml, cx, move |applied, cx| {
+    let on_finish: OnFinish = Box::new(move |applied, cx| {
       window_handle
         .update(cx, |_, window, cx| {
           view.update(cx, |this, cx| {
@@ -104,11 +111,12 @@ impl<T: StoredObject> YamlPane<T> {
         })
         .ok();
     });
+    (self.source.save)(yaml, on_finish, cx);
     cx.notify();
   }
 }
 
-impl<T: StoredObject> Render for YamlPane<T> {
+impl Render for YamlPane {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     if self.saved.is_none() {
       return match &self.error {

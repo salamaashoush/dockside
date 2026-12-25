@@ -1,5 +1,4 @@
 pub mod activity;
-pub mod cluster;
 pub mod clusters;
 pub mod command_palette;
 pub mod components;
@@ -11,7 +10,7 @@ pub mod global_search;
 pub mod k8s;
 pub mod machines;
 pub mod models;
-pub mod nodes;
+pub mod prompt;
 pub mod prune;
 pub mod resource;
 pub mod settings;

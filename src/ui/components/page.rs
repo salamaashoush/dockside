@@ -49,7 +49,6 @@ pub struct PageHeader {
   title: SharedString,
   subtitle: Option<SharedString>,
   actions: Vec<AnyElement>,
-  compact: bool,
 }
 
 impl PageHeader {
@@ -58,15 +57,7 @@ impl PageHeader {
       title: title.into(),
       subtitle: None,
       actions: Vec::new(),
-      compact: false,
     }
-  }
-
-  /// Shorter strip for a toolbar that sits under a tab bar.
-  #[must_use]
-  pub fn compact(mut self) -> Self {
-    self.compact = true;
-    self
   }
 
   #[must_use]
@@ -86,7 +77,7 @@ impl RenderOnce for PageHeader {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let colors = cx.theme().colors;
     h_flex()
-      .h(px(if self.compact { 44. } else { HEADER_HEIGHT }))
+      .h(px(HEADER_HEIGHT))
       .w_full()
       .flex_shrink_0()
       .px(px(PAGE_INSET))
