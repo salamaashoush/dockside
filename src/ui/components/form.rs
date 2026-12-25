@@ -3,17 +3,13 @@
 //! headers between groups. Use these instead of bare placeholder-only
 //! inputs.
 
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::theme::ActiveTheme;
-use gpui_kit::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
+use gpui_kit::{App, Div, Entity, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
 
 /// A labelled form field: `label` (xs, muted) stacked above `control`,
 /// full width. Optional `hint` renders muted under the control.
-pub fn form_field(
-  label: impl Into<String>,
-  control: impl IntoElement,
-  hint: Option<&str>,
-  cx: &App,
-) -> impl IntoElement {
+pub fn form_field(label: impl Into<String>, control: impl IntoElement, hint: Option<&str>, cx: &App) -> Div {
   let colors = cx.theme().colors;
   let hint = hint.map(ToString::to_string);
   div()
@@ -32,6 +28,12 @@ pub fn form_field(
     .when_some(hint, |el, h| {
       el.child(div().text_xs().text_color(colors.muted_foreground).child(h))
     })
+}
+
+/// A [`form_field`] holding a line of text, whose label screen readers say
+/// too.
+pub fn text_field(label: &'static str, input: &Entity<InputState>, hint: Option<&str>, cx: &App) -> Div {
+  form_field(label, Input::new(input).aria_label(label).w_full(), hint, cx)
 }
 
 /// A section heading used to group related fields within a dialog.

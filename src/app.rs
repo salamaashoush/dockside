@@ -26,7 +26,6 @@ use crate::assets::AppIcon;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
 use crate::state::{CurrentView, DetailTab, DockerState, ObjectRef, Selection, StateChanged, docker_state};
 use crate::ui::activity::ActivityMonitorView;
-use crate::ui::clusters::ClustersView;
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::dashboard::DashboardView;
 use crate::ui::destructive::Destructive;
@@ -43,8 +42,8 @@ use crate::ui::setup_dialog::SetupDialog;
 use dockside_core::colima::MachineId;
 use dockside_core::docker::{ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, K8sKind, NamespaceInfo,
-  NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, K8sKind, KubeContextInfo,
+  NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 /// Relative to the font size, so labels keep fitting when the UI is zoomed.
@@ -64,7 +63,7 @@ pub struct DocksideApp {
   settings_view: Entity<SettingsView>,
   models_view: Entity<ModelsView>,
   cluster_view: Entity<ClusterGroup>,
-  clusters_view: Entity<ClustersView>,
+  clusters_view: Entity<ClusterGroup>,
   dashboard_view: Entity<DashboardView>,
   workloads: Entity<ClusterGroup>,
   networking: Entity<ClusterGroup>,
@@ -166,7 +165,14 @@ impl DocksideApp {
       ];
       ClusterGroup::new(tabs, cx)
     });
-    let clusters_view = cx.new(|cx| ClustersView::new(window, cx));
+    let clusters_view = cx.new(|cx| {
+      let tabs = vec![GroupTab::new(
+        "Clusters",
+        CurrentView::Clusters,
+        ResourceScreen::<KubeContextInfo>::new,
+      )];
+      ClusterGroup::new(tabs, cx)
+    });
     let workloads = cx.new(|cx| {
       let tabs = vec![
         GroupTab::new("Pods", CurrentView::Pods, ResourceScreen::<PodInfo>::new),

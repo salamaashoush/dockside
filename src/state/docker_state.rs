@@ -122,6 +122,7 @@ pub enum Selection {
   },
   Node(String), // Node name (cluster-scoped)
   Namespace(String),
+  Cluster(String),    // Kubeconfig context name
   Event(String),      // Event ID
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
@@ -143,6 +144,15 @@ pub struct ImageDetails {
   pub config_entrypoint: Option<Vec<String>>,
   pub config_exposed_ports: Vec<String>,
   pub history: Vec<dockside_core::docker::ImageHistoryEntry>,
+}
+
+/// Whether a cluster answered when asked.
+#[derive(Clone, Debug)]
+pub enum ClusterCheck {
+  Running,
+  /// With the server's version.
+  Reachable(String),
+  Failed(String),
 }
 
 /// The latest vulnerability scan of an image.
@@ -271,6 +281,8 @@ pub struct DockerState {
   // Multi-cluster (kubeconfig contexts)
   /// All contexts parsed from the resolved kubeconfig.
   pub kube_contexts: Vec<KubeContextInfo>,
+  /// By context name, since Dockside started.
+  pub cluster_checks: std::collections::HashMap<String, ClusterCheck>,
   /// Name of the active context (None = kubeconfig `current-context`).
   pub active_kube_context: Option<String>,
   /// Bumped on every context switch. In-flight refreshes capture this
@@ -349,6 +361,7 @@ impl DockerState {
       k8s_available: false,
       k8s_error: None,
       kube_contexts: Vec::new(),
+      cluster_checks: std::collections::HashMap::new(),
       active_kube_context: None,
       kube_context_generation: 0,
       current_view: CurrentView::default(),

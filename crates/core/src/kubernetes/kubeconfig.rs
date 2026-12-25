@@ -9,6 +9,7 @@
 //! and unknown YAML keys are preserved because we mutate a
 //! `serde_json::Value` tree rather than the typed `kube` struct.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
@@ -114,7 +115,7 @@ impl Kubeconfigs {
   /// effective `current-context` (first file that declares one wins).
   #[must_use]
   pub fn list(&self) -> (Vec<ContextEntry>, Option<String>) {
-    let mut server_by_cluster: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut server_by_cluster: HashMap<String, String> = HashMap::new();
     let mut current: Option<String> = None;
     let mut docs: Vec<(PathBuf, Value)> = Vec::new();
 
@@ -221,7 +222,8 @@ impl Kubeconfigs {
     save_doc(&path, &doc)
   }
 
-  /// Rename and/or repoint a context's namespace/user/cluster.
+  /// Rename and/or repoint a context's namespace/user/cluster. An empty
+  /// namespace takes it away.
   pub fn edit_context(
     &self,
     old_name: &str,
@@ -230,6 +232,9 @@ impl Kubeconfigs {
     user: Option<&str>,
     cluster: Option<&str>,
   ) -> Result<()> {
+    if new_name != old_name && self.has("contexts", new_name)? {
+      return Err(anyhow!("there is already a context named {new_name}"));
+    }
     let path = self.origin_of(old_name);
     let mut doc = load_doc(&path)?;
     {
@@ -242,8 +247,14 @@ impl Kubeconfigs {
         m.insert("name".into(), Value::String(new_name.to_string()));
         let inner = m.entry("context").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(cm) = inner {
-          if let Some(ns) = namespace {
-            cm.insert("namespace".into(), Value::String(ns.to_string()));
+          match namespace {
+            None => {}
+            Some("") => {
+              cm.remove("namespace");
+            }
+            Some(ns) => {
+              cm.insert("namespace".into(), Value::String(ns.to_string()));
+            }
           }
           if let Some(u) = user {
             cm.insert("user".into(), Value::String(u.to_string()));
@@ -274,6 +285,15 @@ impl Kubeconfigs {
 
     let cluster_name = n.context_name.clone();
     let user_name = format!("{}-user", n.context_name);
+    for (kind, name) in [
+      ("contexts", &n.context_name),
+      ("clusters", &cluster_name),
+      ("users", &user_name),
+    ] {
+      if self.has(kind, name)? {
+        return Err(anyhow!("your kubeconfig already has {name} under {kind}"));
+      }
+    }
 
     let mut cluster_map = Map::new();
     cluster_map.insert("server".into(), Value::String(n.server.clone()));
@@ -311,31 +331,109 @@ impl Kubeconfigs {
     save_doc(&path, &doc)
   }
 
-  /// Merge every cluster/user/context from `src` into the primary file
-  /// (overwriting same-named entries). Returns the context count merged.
-  pub fn import_file(&self, src: &Path) -> Result<usize> {
-    let src_doc = load_doc(src).with_context(|| format!("reading {}", src.display()))?;
-    let dst_path = self.primary();
-    let mut dst = load_doc(&dst_path)?;
+  /// Whether any of the files has an entry with this name.
+  fn has(&self, kind: &str, name: &str) -> Result<bool> {
+    for path in &self.files {
+      if find_named(&load_doc(path)?, kind, name).is_some() {
+        return Ok(true);
+      }
+    }
+    Ok(false)
+  }
 
-    for kind in ["clusters", "users", "contexts"] {
-      let inner = match kind {
-        "clusters" => "cluster",
-        "users" => "user",
-        _ => "context",
-      };
-      for item in seq(&src_doc, kind) {
+  /// Copy every cluster, user and context from `src` into the primary file and
+  /// return the names the contexts have there.
+  ///
+  /// Distributions like to call everything `default`, so names clash easily.
+  /// What is there already stays as it is: a different entry with a name that
+  /// is taken gets the file's name added to its own.
+  pub fn import_file(&self, src: &Path) -> Result<Vec<String>> {
+    if !src.is_file() {
+      return Err(anyhow!("{} is not a file", src.display()));
+    }
+    let source = load_doc(src).with_context(|| format!("reading {}", src.display()))?;
+    let folder = src.parent().unwrap_or(Path::new("."));
+    let suffix = src
+      .file_stem()
+      .map(|stem| stem.to_string_lossy().trim_start_matches('.').to_string())
+      .unwrap_or_default();
+    let path = self.primary();
+    let mut target = load_doc(&path)?;
+
+    // Contexts refer to the others by name, so they come last.
+    let mut renamed: HashMap<(&str, String), String> = HashMap::new();
+    let mut contexts = Vec::new();
+    for (kind, inner) in [("clusters", "cluster"), ("users", "user"), ("contexts", "context")] {
+      for item in seq(&source, kind) {
         let Some(name) = item.get("name").and_then(Value::as_str) else {
           continue;
         };
-        let payload = item.get(inner).cloned().unwrap_or(Value::Object(Map::new()));
-        upsert_named(&mut dst, kind, name, inner, payload);
+        let mut payload = item.get(inner).cloned().unwrap_or(Value::Object(Map::new()));
+        if kind == "contexts" {
+          for (field, kind) in [("cluster", "clusters"), ("user", "users")] {
+            let new = payload
+              .get(field)
+              .and_then(Value::as_str)
+              .and_then(|old| renamed.get(&(kind, old.to_string())));
+            if let Some(new) = new.cloned() {
+              set_key(&mut payload, field, Value::String(new));
+            }
+          }
+        } else {
+          make_absolute(&mut payload, folder);
+        }
+
+        let existing = find_named(&target, kind, name).and_then(|entry| entry.get(inner));
+        let taken = match existing {
+          Some(existing) => *existing != payload,
+          None => self.has(kind, name)?,
+        };
+        let mut chosen = name.to_string();
+        if taken {
+          let base = format!("{name}-{suffix}");
+          chosen.clone_from(&base);
+          let mut number = 2;
+          // Importing the same file again finds the entry from last time.
+          while find_named(&target, kind, &chosen)
+            .map_or(self.has(kind, &chosen)?, |entry| entry.get(inner) != Some(&payload))
+          {
+            chosen = format!("{base}-{number}");
+            number += 1;
+          }
+          renamed.insert((kind, name.to_string()), chosen.clone());
+        }
+        upsert_named(&mut target, kind, &chosen, inner, payload);
+        if kind == "contexts" {
+          contexts.push(chosen);
+        }
       }
     }
-    let count = seq(&src_doc, "contexts").len();
-    ensure_header(&mut dst);
-    save_doc(&dst_path, &dst)?;
-    Ok(count)
+    if contexts.is_empty() {
+      return Err(anyhow!("{} has no contexts", src.display()));
+    }
+    ensure_header(&mut target);
+    save_doc(&path, &target)?;
+    Ok(contexts)
+  }
+}
+
+fn find_named<'a>(doc: &'a Value, kind: &str, name: &str) -> Option<&'a Value> {
+  seq(doc, kind)
+    .into_iter()
+    .find(|entry| entry.get("name").and_then(Value::as_str) == Some(name))
+}
+
+/// Paths in a kubeconfig are relative to its folder, so they have to be made
+/// absolute before the entry moves to another file.
+fn make_absolute(payload: &mut Value, folder: &Path) {
+  for field in ["certificate-authority", "client-certificate", "client-key", "tokenFile"] {
+    let Some(path) = payload.get(field).and_then(Value::as_str) else {
+      continue;
+    };
+    if Path::new(path).is_relative() {
+      let absolute = folder.join(path).display().to_string();
+      set_key(payload, field, Value::String(absolute));
+    }
   }
 }
 
@@ -581,11 +679,72 @@ custom-vendor-key: keep-me
     assert_eq!(ctxs[0].server, "https://edge:6443");
 
     let src = write(&dir, "other", SAMPLE);
-    let n = kc.import_file(&src).unwrap();
-    assert_eq!(n, 1);
+    let imported = kc.import_file(&src).unwrap();
+    assert_eq!(imported, ["alpha"]);
     let (ctxs, _) = kc.list();
     assert_eq!(ctxs.len(), 2);
     std::fs::remove_dir_all(&dir).ok();
+  }
+
+  /// What a distribution writes that calls everything `default`.
+  fn all_default(server: &str, token: &str) -> String {
+    format!(
+      "clusters:\n- name: default\n  cluster:\n    server: {server}\n    certificate-authority: ca.crt\n\
+       users:\n- name: default\n  user:\n    token: {token}\n\
+       contexts:\n- name: default\n  context:\n    cluster: default\n    user: default\n"
+    )
+  }
+
+  #[test]
+  fn importing_never_replaces_what_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = write(dir.path(), "config", &all_default("https://one:6443", "first"));
+    let edge = write(dir.path(), "edge.yaml", &all_default("https://two:6443", "second"));
+    let kc = Kubeconfigs {
+      files: vec![config.clone()],
+    };
+
+    assert_eq!(kc.import_file(&edge).unwrap(), ["default-edge"]);
+    assert_eq!(kc.import_file(&edge).unwrap(), ["default-edge"]);
+    let (contexts, _) = kc.list();
+    let server = |name: &str| contexts.iter().find(|c| c.name == name).unwrap().server.clone();
+    assert_eq!(server("default"), "https://one:6443");
+    assert_eq!(server("default-edge"), "https://two:6443");
+
+    let doc = load_doc(&config).unwrap();
+    let user = |name: &str| find_named(&doc, "users", name).unwrap()["user"]["token"].clone();
+    assert_eq!(
+      (user("default"), user("default-edge")),
+      ("first".into(), "second".into())
+    );
+    let context = &find_named(&doc, "contexts", "default-edge").unwrap()["context"];
+    assert_eq!(
+      (&context["cluster"], &context["user"]),
+      (&"default-edge".into(), &"default-edge".into())
+    );
+    let ca = &find_named(&doc, "clusters", "default-edge").unwrap()["cluster"]["certificate-authority"];
+    assert_eq!(ca.as_str().unwrap(), dir.path().join("ca.crt").display().to_string());
+  }
+
+  #[test]
+  fn names_that_are_taken_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = write(dir.path(), "config", SAMPLE);
+    let kc = Kubeconfigs { files: vec![config] };
+    let mut cluster = NewCluster {
+      context_name: "alpha".into(),
+      server: "https://other:6443".into(),
+      ca_pem: None,
+      insecure: false,
+      namespace: None,
+      auth: AuthMethod::Token("tok".into()),
+    };
+    assert!(kc.add(&cluster).is_err());
+    cluster.context_name = "beta".into();
+    kc.add(&cluster).unwrap();
+    assert!(kc.edit_context("beta", "alpha", None, None, None).is_err());
+    kc.edit_context("beta", "gamma", None, None, None).unwrap();
+    assert!(kc.import_file(&dir.path().join("missing")).is_err());
   }
 
   #[cfg(unix)]

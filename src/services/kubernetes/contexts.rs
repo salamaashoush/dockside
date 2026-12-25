@@ -9,7 +9,7 @@ use gpui_kit::{App, Task};
 use tokio::task::JoinError;
 
 use crate::services::{Tokio, cluster_pool, custom_kubeconfig};
-use crate::state::{SettingsChanged, StateChanged, docker_state, settings_state};
+use crate::state::{ClusterCheck, SettingsChanged, StateChanged, docker_state, settings_state};
 use dockside_core::kubernetes::{ClusterSession, K8sKind, KubeClient, Kubeconfigs, NewCluster};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -164,8 +164,8 @@ pub fn import_kubeconfig_file(path: PathBuf, cx: &mut App) {
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
-      Ok(n) => {
-        toast_ok(cx, format!("Imported {n} context(s) from {shown}"));
+      Ok(contexts) => {
+        toast_ok(cx, format!("Imported {} from {shown}", contexts.join(", ")));
         refresh_kube_contexts(cx);
       }
       Err(e) => toast_err(cx, format!("Import failed: {e}")),
@@ -202,13 +202,13 @@ pub fn remove_kube_context(name: String, cx: &mut App) {
 }
 
 /// Rename a context and/or change its default namespace.
-pub fn edit_kube_context(old_name: String, new_name: String, namespace: Option<String>, cx: &mut App) {
+pub fn edit_kube_context(old_name: String, new_name: String, namespace: String, cx: &mut App) {
   let was_active = docker_state(cx).read(cx).current_kube_context_name().as_deref() == Some(old_name.as_str());
   let old_for_call = old_name.clone();
   let new_for_call = new_name.clone();
   let ns_for_call = namespace;
   let task = edit_kubeconfig(cx, move |kubeconfigs| {
-    kubeconfigs.edit_context(&old_for_call, &new_for_call, ns_for_call.as_deref(), None, None)
+    kubeconfigs.edit_context(&old_for_call, &new_for_call, Some(&ns_for_call), None, None)
   });
   cx.spawn(async move |cx| {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
@@ -247,22 +247,29 @@ pub fn set_current_kube_context(name: String, cx: &mut App) {
   .detach();
 }
 
-/// Probe a context: build a client for it and read the API server version.
+fn set_check(name: &str, check: ClusterCheck, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.cluster_checks.insert(name.to_string(), check);
+    cx.emit(StateChanged::KubeContextsUpdated);
+  });
+}
+
+/// Connect to a cluster without switching to it, and remember how it went.
 pub fn test_kube_connection(name: String, cx: &mut App) {
-  let label = name.clone();
+  set_check(&name, ClusterCheck::Running, cx);
   let session = ClusterSession {
     kubeconfig: custom_kubeconfig(cx),
-    context: Some(name),
+    context: Some(name.clone()),
   };
-  let task = Tokio::spawn(cx, async move {
+  let version = Tokio::spawn(cx, async move {
     KubeClient::connect_to(&session).await?.server_version().await
   });
   cx.spawn(async move |cx| {
-    let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
-    cx.update(|cx| match result {
-      Ok(v) => toast_ok(cx, format!("'{label}' reachable — server {v}")),
-      Err(e) => toast_err(cx, format!("'{label}' unreachable: {e}")),
-    });
+    let check = match version.await.unwrap_or_else(|e| Err(e.into())) {
+      Ok(version) => ClusterCheck::Reachable(version),
+      Err(err) => ClusterCheck::Failed(format!("{err:#}")),
+    };
+    cx.update(|cx| set_check(&name, check, cx));
   })
   .detach();
 }

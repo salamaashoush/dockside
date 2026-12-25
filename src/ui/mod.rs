@@ -1,5 +1,4 @@
 pub mod activity;
-pub mod clusters;
 pub mod command_palette;
 pub mod components;
 pub mod dashboard;

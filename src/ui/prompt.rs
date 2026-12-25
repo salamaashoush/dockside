@@ -4,12 +4,12 @@ use gpui_kit::component::{
   WindowExt,
   button::{Button, ButtonVariants},
   dialog::DialogFooter,
-  input::{Input, InputState},
+  input::InputState,
   v_flex,
 };
 use gpui_kit::{App, Entity, SharedString, Window, prelude::*, px};
 
-use crate::ui::components::form_field;
+use crate::ui::components::text_field;
 
 pub struct Field {
   label: &'static str,
@@ -52,12 +52,7 @@ pub fn ask(
   }
   window.open_dialog(cx, move |dialog, _, cx| {
     let form = fields.iter().fold(v_flex().gap_4(), |form, field| {
-      form.child(form_field(
-        field.label,
-        Input::new(&field.input).w_full(),
-        field.hint,
-        cx,
-      ))
+      form.child(text_field(field.label, &field.input, field.hint, cx))
     });
     let (fields, submit) = (fields.clone(), submit.clone());
     dialog.title(title.clone()).w(px(480.)).child(form).footer(

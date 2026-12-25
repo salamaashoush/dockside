@@ -1,6 +1,8 @@
 //! Kubernetes screens. Each kind is a short definition in [`kinds`]; layout
 //! and behaviour come from [`crate::ui::resource`].
 
+mod cluster_form;
+mod clusters;
 pub mod create_deployment;
 pub mod create_service;
 mod data;

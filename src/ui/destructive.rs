@@ -143,6 +143,7 @@ impl Destructive {
       Selection::Secret { name, namespace } => k8s(K8sKind::Secret, name, namespace),
       Selection::ConfigMap { name, namespace } => k8s(K8sKind::ConfigMap, name, namespace),
       Selection::Project(name) => Some(Self::ComposeDown { project: name.clone() }),
+      Selection::Cluster(name) => Some(Self::RemoveKubeContext { name: name.clone() }),
       Selection::Namespace(name) => Some(Self::DeleteNamespace { name: name.clone() }),
       Selection::Machine(MachineId::Host) | Selection::Node(_) | Selection::Event(_) | Selection::None => None,
     }
