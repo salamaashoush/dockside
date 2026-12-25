@@ -1323,7 +1323,7 @@ mod tests {
     assert!(pod.phase.is_running());
   }
 
-  fn job(status: serde_json::Value) -> JobInfo {
+  fn job(status: &serde_json::Value) -> JobInfo {
     let job = serde_json::json!({
       "metadata": { "name": "report", "namespace": "shop" },
       "spec": { "completions": 1, "template": {} },
@@ -1334,7 +1334,7 @@ mod tests {
 
   #[test]
   fn a_job_that_gave_up_has_a_duration() {
-    let job = job(serde_json::json!({
+    let job = job(&serde_json::json!({
       "failed": 4,
       "startTime": "2026-12-01T02:00:00Z",
       "conditions": [{ "type": "Failed", "status": "True", "lastTransitionTime": "2026-12-01T02:05:00Z" }],
@@ -1345,7 +1345,7 @@ mod tests {
 
   #[test]
   fn a_job_with_a_failed_attempt_is_still_running() {
-    let job = job(serde_json::json!({ "failed": 1, "active": 1, "startTime": "2026-12-01T02:00:00Z" }));
+    let job = job(&serde_json::json!({ "failed": 1, "active": 1, "startTime": "2026-12-01T02:00:00Z" }));
     assert!(!job.gave_up);
     assert!(job.duration.starts_with("running"), "{}", job.duration);
   }
