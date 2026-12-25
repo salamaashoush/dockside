@@ -6,6 +6,7 @@
 //! screen behaves alike.
 
 mod detail;
+mod files;
 mod panes;
 mod screen;
 mod table;
@@ -17,6 +18,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 
 pub use detail::{Fact, Section, message, pane_scroll, section_title};
+pub use files::{FileSource, FilesPane};
 pub(super) use panes::pane_toolbar;
 pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
 pub use screen::ResourceScreen;

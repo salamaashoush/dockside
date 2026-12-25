@@ -1,14 +1,23 @@
-use anyhow::Result;
-use bollard::models::ContainerCreateBody;
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{
-  CreateContainerOptions, ListVolumesOptions, LogsOptions, RemoveContainerOptions, RemoveVolumeOptions,
+  CreateContainerOptions, CreateImageOptions, DownloadFromContainerOptions, InspectContainerOptions,
+  InspectImageOptions, ListVolumesOptions, LogsOptions, RemoveContainerOptions, RemoveVolumeOptions,
+  StartContainerOptions, UploadToContainerOptions, WaitContainerOptions,
 };
-use futures::StreamExt;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use futures::{StreamExt, TryStreamExt};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use tokio::io::AsyncReadExt as _;
 
 use super::DockerClient;
+use crate::files::FileEntry;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VolumeInfo {
@@ -38,26 +47,6 @@ impl VolumeInfo {
 
   pub fn is_in_use(&self) -> bool {
     self.usage_data.as_ref().is_some_and(|u| u.ref_count > 0)
-  }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VolumeFileEntry {
-  pub name: String,
-  pub path: String,
-  pub is_dir: bool,
-  pub is_symlink: bool,
-  pub size: u64,
-  pub permissions: String,
-}
-
-impl VolumeFileEntry {
-  pub fn display_size(&self) -> String {
-    if self.is_dir {
-      "-".to_string()
-    } else {
-      bytesize::ByteSize(self.size).to_string()
-    }
   }
 }
 
@@ -98,204 +87,10 @@ impl DockerClient {
 
   pub async fn remove_volume(&self, name: &str, force: bool) -> Result<()> {
     let docker = self.client()?;
+    // A volume can't be removed while its files are open.
+    self.close_volume_files(name).await.ok();
     docker.remove_volume(name, Some(RemoveVolumeOptions { force })).await?;
     Ok(())
-  }
-
-  /// Tar+gzip the volume contents into `<dest_dir>/<volume_name>-<ts>.tar.gz`
-  /// using a throw-away alpine container. Returns the absolute path of the
-  /// archive on success.
-  pub async fn backup_volume(&self, volume_name: &str, dest_dir: &std::path::Path) -> Result<std::path::PathBuf> {
-    let docker = self.client()?;
-    if !dest_dir.is_dir() {
-      anyhow::bail!("Destination is not a directory: {}", dest_dir.display());
-    }
-    let dest_str = dest_dir
-      .to_str()
-      .ok_or_else(|| anyhow::anyhow!("Destination path is not valid UTF-8"))?;
-    let timestamp = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
-    let archive_name = format!("{volume_name}-{timestamp}.tar.gz");
-    let container_name = format!("docker-ui-vol-backup-{}", Timestamp::now().as_nanosecond());
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{volume_name}:/data:ro"), format!("{dest_str}:/backup")]),
-      auto_remove: Some(true),
-      ..Default::default()
-    };
-
-    let cmd = vec![
-      "sh".to_string(),
-      "-c".to_string(),
-      format!("tar -czf /backup/{archive_name} -C /data ."),
-    ];
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(cmd),
-      host_config: Some(host_config),
-      tty: Some(false),
-      ..Default::default()
-    };
-
-    docker
-      .create_container(
-        Some(CreateContainerOptions {
-          name: Some(container_name.clone()),
-          ..Default::default()
-        }),
-        config,
-      )
-      .await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
-
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    let mut exit_code: i64 = 0;
-    while let Some(item) = wait_stream.next().await {
-      if let Ok(resp) = item {
-        exit_code = resp.status_code;
-      }
-    }
-    if exit_code != 0 {
-      anyhow::bail!("Backup container exited with code {exit_code}");
-    }
-
-    Ok(dest_dir.join(&archive_name))
-  }
-
-  /// Restore a tar.gz archive into an existing volume. Existing files in the
-  /// volume are not removed first; the archive is unpacked over the top.
-  pub async fn restore_volume(&self, volume_name: &str, archive_path: &std::path::Path) -> Result<()> {
-    let docker = self.client()?;
-    if !archive_path.is_file() {
-      anyhow::bail!("Archive does not exist: {}", archive_path.display());
-    }
-    let parent = archive_path
-      .parent()
-      .ok_or_else(|| anyhow::anyhow!("Archive has no parent directory"))?;
-    let file_name = archive_path
-      .file_name()
-      .and_then(|s| s.to_str())
-      .ok_or_else(|| anyhow::anyhow!("Archive name is not valid UTF-8"))?;
-    let parent_str = parent
-      .to_str()
-      .ok_or_else(|| anyhow::anyhow!("Archive parent path is not valid UTF-8"))?;
-
-    let container_name = format!("docker-ui-vol-restore-{}", Timestamp::now().as_nanosecond());
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{volume_name}:/data"), format!("{parent_str}:/backup:ro")]),
-      auto_remove: Some(true),
-      ..Default::default()
-    };
-
-    let cmd = vec![
-      "sh".to_string(),
-      "-c".to_string(),
-      format!("tar -xzf /backup/{file_name} -C /data"),
-    ];
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(cmd),
-      host_config: Some(host_config),
-      tty: Some(false),
-      ..Default::default()
-    };
-
-    docker
-      .create_container(
-        Some(CreateContainerOptions {
-          name: Some(container_name.clone()),
-          ..Default::default()
-        }),
-        config,
-      )
-      .await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
-
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    let mut exit_code: i64 = 0;
-    while let Some(item) = wait_stream.next().await {
-      if let Ok(resp) = item {
-        exit_code = resp.status_code;
-      }
-    }
-    if exit_code != 0 {
-      anyhow::bail!("Restore container exited with code {exit_code}");
-    }
-    Ok(())
-  }
-
-  /// Create `dst_name` as a fresh volume and copy the contents of `src_name`
-  /// into it via a throw-away container.
-  pub async fn clone_volume(&self, src_name: &str, dst_name: &str) -> Result<VolumeInfo> {
-    let docker = self.client()?;
-    let dst_volume = self.create_volume_with_opts(dst_name, "local", Vec::new()).await?;
-
-    let container_name = format!("docker-ui-vol-clone-{}", Timestamp::now().as_nanosecond());
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{src_name}:/from:ro"), format!("{dst_name}:/to")]),
-      auto_remove: Some(true),
-      ..Default::default()
-    };
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(vec![
-        "sh".to_string(),
-        "-c".to_string(),
-        "cp -a /from/. /to/".to_string(),
-      ]),
-      host_config: Some(host_config),
-      tty: Some(false),
-      ..Default::default()
-    };
-
-    docker
-      .create_container(
-        Some(CreateContainerOptions {
-          name: Some(container_name.clone()),
-          ..Default::default()
-        }),
-        config,
-      )
-      .await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
-
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    let mut exit_code: i64 = 0;
-    while let Some(item) = wait_stream.next().await {
-      if let Ok(resp) = item {
-        exit_code = resp.status_code;
-      }
-    }
-    if exit_code != 0 {
-      docker
-        .remove_volume(dst_name, Some(RemoveVolumeOptions { force: true }))
-        .await
-        .ok();
-      anyhow::bail!("Clone container exited with code {exit_code}");
-    }
-    Ok(dst_volume)
   }
 
   pub async fn create_volume_with_opts(
@@ -328,371 +123,319 @@ impl DockerClient {
       usage_data: None,
     })
   }
+}
 
-  /// List files in a volume by running a temporary container with ls command
-  /// Docker API doesn't expose direct volume file browsing, so we create a
-  /// lightweight container that runs ls and exits immediately.
-  pub async fn list_volume_files(&self, volume_name: &str, path: &str) -> Result<Vec<VolumeFileEntry>> {
+/// Marks containers Dockside runs for itself, so that lists leave them out.
+pub(super) const HELPER_LABEL: &str = "dev.dockside.helper";
+const HELPER_IMAGE: &str = "busybox:stable";
+/// Where a helper container sees the volume.
+const MOUNT: &str = "/data";
+/// A helper that nothing closed, because Dockside quit, goes away by itself
+/// after this long. Reading files later starts another.
+const HELPER_LIFETIME: &str = "300";
+
+fn helper_name(volume: &str) -> String {
+  format!("dockside-files-{volume}")
+}
+
+/// Where the helper container sees `path` of the volume.
+fn mounted(path: &str) -> String {
+  format!("{MOUNT}/{}", path.trim_start_matches('/'))
+}
+
+/// The path within the volume of something the helper container sees.
+fn unmounted(path: &str) -> Option<String> {
+  match path.strip_prefix(MOUNT)? {
+    "" => Some("/".to_string()),
+    inner if inner.starts_with('/') => Some(inner.to_string()),
+    _ => None,
+  }
+}
+
+/// Docker can't look into a volume by itself, so files are reached through a
+/// container that mounts it.
+impl DockerClient {
+  async fn ensure_helper_image(&self) -> Result<()> {
     let docker = self.client()?;
-
-    // Normalize path - volume is mounted at /data
-    let normalized_path = if path.is_empty() || path == "/" {
-      "/data".to_string()
-    } else {
-      format!("/data{}", path.trim_end_matches('/'))
-    };
-
-    // Create a temporary container that runs ls command and exits
-    // Use timestamp for unique name
-    let timestamp = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .unwrap_or_default()
-      .as_nanos();
-    let container_name = format!("docker-ui-vol-{timestamp}");
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{}:/data:ro", volume_name)]),
+    if docker
+      .inspect_image(HELPER_IMAGE, None::<InspectImageOptions>)
+      .await
+      .is_ok()
+    {
+      return Ok(());
+    }
+    let options = CreateImageOptions {
+      from_image: Some(HELPER_IMAGE.to_string()),
       ..Default::default()
     };
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(vec!["ls".to_string(), "-la".to_string(), normalized_path.clone()]),
-      host_config: Some(host_config),
-      tty: Some(false),
-      attach_stdout: Some(true),
-      attach_stderr: Some(true),
-      ..Default::default()
-    };
-
-    let options = CreateContainerOptions {
-      name: Some(container_name.clone()),
-      ..Default::default()
-    };
-
-    // Create and start container (it will run ls and exit immediately)
-    docker.create_container(Some(options), config).await?;
     docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
+      .create_image(Some(options), None, None)
+      .try_for_each(|_| async { Ok(()) })
+      .await
+      .with_context(|| format!("Pulling {HELPER_IMAGE}, which Dockside uses to reach volumes"))
+  }
 
-    // Wait for container to finish
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    while (wait_stream.next().await).is_some() {}
+  /// A named helper is meant to be found again, and removes itself at its end.
+  async fn create_helper(&self, name: Option<String>, binds: Vec<String>, cmd: &[&str]) -> Result<String> {
+    self.ensure_helper_image().await?;
+    let config = ContainerCreateBody {
+      image: Some(HELPER_IMAGE.to_string()),
+      cmd: Some(cmd.iter().map(ToString::to_string).collect()),
+      labels: Some(HashMap::from([(HELPER_LABEL.to_string(), "true".to_string())])),
+      network_disabled: Some(true),
+      host_config: Some(HostConfig {
+        binds: Some(binds),
+        init: Some(true),
+        auto_remove: Some(name.is_some()),
+        ..Default::default()
+      }),
+      ..Default::default()
+    };
+    let options = CreateContainerOptions {
+      name,
+      ..Default::default()
+    };
+    Ok(self.client()?.create_container(Some(options), config).await?.id)
+  }
 
-    // Get the logs (output of ls command)
-    let log_options = LogsOptions {
+  async fn remove_helper(&self, id: &str) -> Result<()> {
+    let options = RemoveContainerOptions {
+      force: true,
+      ..Default::default()
+    };
+    self.client()?.remove_container(id, Some(options)).await?;
+    Ok(())
+  }
+
+  /// Run a command to its end. Fails when the command does.
+  async fn run_helper(&self, binds: Vec<String>, cmd: &[&str]) -> Result<()> {
+    let id = self.create_helper(None, binds, cmd).await?;
+    let result = self.wait_for_helper(&id).await;
+    self.remove_helper(&id).await.ok();
+    result
+  }
+
+  async fn wait_for_helper(&self, id: &str) -> Result<()> {
+    let docker = self.client()?;
+    docker.start_container(id, None::<StartContainerOptions>).await?;
+    let mut exit = docker.wait_container(id, None::<WaitContainerOptions>);
+    let failure = match exit.next().await {
+      Some(Ok(_)) => return Ok(()),
+      Some(Err(err)) => err.to_string(),
+      None => "Docker stopped reporting on it".to_string(),
+    };
+    let options = LogsOptions {
       stdout: true,
       stderr: true,
       ..Default::default()
     };
-
-    let mut logs_stream = docker.logs(&container_name, Some(log_options));
-    let mut output = String::new();
-    while let Some(chunk) = logs_stream.next().await {
-      if let Ok(log) = chunk {
-        output.push_str(&log.to_string());
-      }
-    }
-
-    // Remove the container
-    let _ = docker
-      .remove_container(
-        &container_name,
-        Some(RemoveContainerOptions {
-          force: true,
-          ..Default::default()
-        }),
-      )
+    let output: String = docker
+      .logs(id, Some(options))
+      .filter_map(|line| async { line.ok().map(|line| line.to_string()) })
+      .collect()
       .await;
-
-    // Parse the output
-    let base_path = if path.is_empty() || path == "/" {
-      "/".to_string()
-    } else {
-      path.trim_end_matches('/').to_string()
-    };
-
-    let mut entries = Vec::new();
-    for line in output.lines().skip(1) {
-      // Skip "total" line
-      let parts: Vec<&str> = line.split_whitespace().collect();
-      if parts.len() >= 9 {
-        let permissions = parts[0].to_string();
-        let size: u64 = parts[4].parse().unwrap_or(0);
-        let raw_name = parts[8..].join(" ");
-
-        let is_dir = permissions.starts_with('d');
-        let is_symlink = permissions.starts_with('l');
-
-        // For symlinks, extract just the name part (before ->)
-        let name = if is_symlink {
-          raw_name.split(" -> ").next().unwrap_or(&raw_name).to_string()
-        } else {
-          raw_name
-        };
-
-        if name == "." || name == ".." {
-          continue;
-        }
-
-        let file_path = if base_path == "/" {
-          format!("/{name}")
-        } else {
-          format!("{base_path}/{name}")
-        };
-
-        entries.push(VolumeFileEntry {
-          name: name.clone(),
-          path: file_path,
-          is_dir,
-          is_symlink,
-          size,
-          permissions,
-        });
-      }
+    match output.trim() {
+      "" => bail!("{failure}"),
+      output => bail!("{output}"),
     }
+  }
 
-    // Sort: directories first, then by name
-    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-      (true, false) => std::cmp::Ordering::Less,
-      (false, true) => std::cmp::Ordering::Greater,
-      _ => a.name.cmp(&b.name),
-    });
+  /// A running container that has the volume mounted, for reading its files.
+  /// It is kept between calls; [`close_volume_files`](Self::close_volume_files)
+  /// removes it.
+  async fn volume_helper(&self, volume: &str) -> Result<String> {
+    let docker = self.client()?;
+    let name = helper_name(volume);
+    if let Ok(existing) = docker.inspect_container(&name, None::<InspectContainerOptions>).await {
+      if existing.state.and_then(|state| state.running) == Some(true) {
+        return Ok(name);
+      }
+      self.remove_helper(&name).await.ok();
+    }
+    self
+      .create_helper(
+        Some(name.clone()),
+        vec![format!("{volume}:{MOUNT}:ro")],
+        &["sleep", HELPER_LIFETIME],
+      )
+      .await?;
+    docker.start_container(&name, None::<StartContainerOptions>).await?;
+    Ok(name)
+  }
 
+  /// Let go of a volume whose files were being read.
+  pub async fn close_volume_files(&self, volume: &str) -> Result<()> {
+    self.remove_helper(&helper_name(volume)).await
+  }
+
+  pub async fn list_volume_files(&self, volume: &str, path: &str) -> Result<Vec<FileEntry>> {
+    let helper = self.volume_helper(volume).await?;
+    let mut entries = self.list_container_files(&helper, &mounted(path)).await?;
+    for entry in &mut entries {
+      entry.path = unmounted(&entry.path).unwrap_or_default();
+    }
     Ok(entries)
   }
 
-  /// Read file content from a volume using a temporary container
-  pub async fn read_volume_file(&self, volume_name: &str, path: &str) -> Result<String> {
-    let docker = self.client()?;
-
-    // Normalize path - volume is mounted at /data
-    let normalized_path = format!("/data{}", path.trim_start_matches('/'));
-
-    // Create a temporary container that runs cat command and exits
-    let timestamp = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .unwrap_or_default()
-      .as_nanos();
-    let container_name = format!("docker-ui-vol-read-{timestamp}");
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{}:/data:ro", volume_name)]),
-      ..Default::default()
-    };
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(vec!["cat".to_string(), normalized_path]),
-      host_config: Some(host_config),
-      tty: Some(false),
-      attach_stdout: Some(true),
-      attach_stderr: Some(true),
-      ..Default::default()
-    };
-
-    let options = CreateContainerOptions {
-      name: Some(container_name.clone()),
-      ..Default::default()
-    };
-
-    // Create and start container
-    docker.create_container(Some(options), config).await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
-
-    // Wait for container to finish
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    while (wait_stream.next().await).is_some() {}
-
-    // Get the logs (output of cat command)
-    let log_options = LogsOptions {
-      stdout: true,
-      stderr: true,
-      ..Default::default()
-    };
-
-    let mut logs_stream = docker.logs(&container_name, Some(log_options));
-    let mut output = String::new();
-    while let Some(chunk) = logs_stream.next().await {
-      if let Ok(log) = chunk {
-        output.push_str(&log.to_string());
-      }
-    }
-
-    // Remove the container
-    let _ = docker
-      .remove_container(
-        &container_name,
-        Some(RemoveContainerOptions {
-          force: true,
-          ..Default::default()
-        }),
-      )
-      .await;
-
-    Ok(output)
+  pub async fn read_volume_file(&self, volume: &str, path: &str) -> Result<String> {
+    let helper = self.volume_helper(volume).await?;
+    self.read_container_file(&helper, &mounted(path)).await
   }
 
-  /// Resolve a symlink in a volume using a temporary container
-  pub async fn resolve_volume_symlink(&self, volume_name: &str, path: &str) -> Result<String> {
-    let docker = self.client()?;
-
-    let normalized_path = format!("/data{}", path.trim_start_matches('/'));
-
-    let timestamp = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .unwrap_or_default()
-      .as_nanos();
-    let container_name = format!("docker-ui-vol-link-{timestamp}");
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{}:/data:ro", volume_name)]),
-      ..Default::default()
-    };
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(vec!["readlink".to_string(), "-f".to_string(), normalized_path]),
-      host_config: Some(host_config),
-      tty: Some(false),
-      attach_stdout: Some(true),
-      attach_stderr: Some(true),
-      ..Default::default()
-    };
-
-    let options = CreateContainerOptions {
-      name: Some(container_name.clone()),
-      ..Default::default()
-    };
-
-    docker.create_container(Some(options), config).await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
-      .await?;
-
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    while (wait_stream.next().await).is_some() {}
-
-    let log_options = LogsOptions {
-      stdout: true,
-      stderr: true,
-      ..Default::default()
-    };
-
-    let mut logs_stream = docker.logs(&container_name, Some(log_options));
-    let mut output = String::new();
-    while let Some(chunk) = logs_stream.next().await {
-      if let Ok(log) = chunk {
-        output.push_str(&log.to_string());
-      }
-    }
-
-    let _ = docker
-      .remove_container(
-        &container_name,
-        Some(RemoveContainerOptions {
-          force: true,
-          ..Default::default()
-        }),
-      )
-      .await;
-
-    // Convert /data path back to volume-relative path
-    let result = output.trim().replace("/data", "");
-    let result = if result.is_empty() { "/".to_string() } else { result };
-
-    Ok(result)
+  /// The target of a link, as a path within the volume.
+  pub async fn resolve_volume_symlink(&self, volume: &str, path: &str) -> Result<String> {
+    let helper = self.volume_helper(volume).await?;
+    let target = self.resolve_symlink(&helper, &mounted(path)).await?;
+    unmounted(&target).with_context(|| format!("The link points outside the volume, to {target}"))
   }
 
-  /// Check if a path in a volume is a directory using a temporary container
-  pub async fn is_volume_directory(&self, volume_name: &str, path: &str) -> Result<bool> {
-    let docker = self.client()?;
+  pub async fn is_volume_directory(&self, volume: &str, path: &str) -> Result<bool> {
+    let helper = self.volume_helper(volume).await?;
+    self.is_directory(&helper, &mounted(path)).await
+  }
 
-    let normalized_path = format!("/data{}", path.trim_start_matches('/'));
+  /// Write everything in the volume to a new `.tar.gz` in `dest_dir` and
+  /// return its path.
+  pub async fn backup_volume(&self, volume: &str, dest_dir: &Path) -> Result<PathBuf> {
+    if !dest_dir.is_dir() {
+      bail!("{} is not a folder", dest_dir.display());
+    }
+    let timestamp = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
+    let archive = dest_dir.join(format!("{volume}-{timestamp}.tar.gz"));
+    // Named as incomplete until it isn't.
+    let partial = archive.with_extension("gz.part");
 
-    let timestamp = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .unwrap_or_default()
-      .as_nanos();
-    let container_name = format!("docker-ui-vol-dir-{timestamp}");
-
-    let host_config = bollard::models::HostConfig {
-      binds: Some(vec![format!("{}:/data:ro", volume_name)]),
-      ..Default::default()
-    };
-
-    let config = ContainerCreateBody {
-      image: Some("alpine:latest".to_string()),
-      cmd: Some(vec![
-        "sh".to_string(),
-        "-c".to_string(),
-        format!("test -d '{}' && echo dir", normalized_path),
-      ]),
-      host_config: Some(host_config),
-      tty: Some(false),
-      attach_stdout: Some(true),
-      attach_stderr: Some(true),
-      ..Default::default()
-    };
-
-    let options = CreateContainerOptions {
-      name: Some(container_name.clone()),
-      ..Default::default()
-    };
-
-    docker.create_container(Some(options), config).await?;
-    docker
-      .start_container(
-        &container_name,
-        None::<bollard::query_parameters::StartContainerOptions>,
-      )
+    let id = self
+      .create_helper(None, vec![format!("{volume}:{MOUNT}:ro")], &["true"])
       .await?;
+    let written = self.download_compressed(&id, &partial).await;
+    self.remove_helper(&id).await.ok();
+    if let Err(err) = written {
+      std::fs::remove_file(&partial).ok();
+      return Err(err);
+    }
+    std::fs::rename(&partial, &archive)?;
+    Ok(archive)
+  }
 
-    let mut wait_stream =
-      docker.wait_container(&container_name, None::<bollard::query_parameters::WaitContainerOptions>);
-    while (wait_stream.next().await).is_some() {}
-
-    let log_options = LogsOptions {
-      stdout: true,
-      stderr: true,
-      ..Default::default()
+  async fn download_compressed(&self, container: &str, to: &Path) -> Result<()> {
+    let options = DownloadFromContainerOptions {
+      path: format!("{MOUNT}/."),
     };
-
-    let mut logs_stream = docker.logs(&container_name, Some(log_options));
-    let mut output = String::new();
-    while let Some(chunk) = logs_stream.next().await {
-      if let Ok(log) = chunk {
-        output.push_str(&log.to_string());
+    let mut archive = self.client()?.download_from_container(container, Some(options));
+    let file = std::fs::File::create_new(to).with_context(|| format!("Creating {}", to.display()))?;
+    let (chunks, mut received) = tokio::sync::mpsc::channel::<bytes::Bytes>(16);
+    let writer = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+      let mut encoder = GzEncoder::new(std::io::BufWriter::new(file), Compression::default());
+      while let Some(chunk) = received.blocking_recv() {
+        encoder.write_all(&chunk)?;
+      }
+      encoder.finish()?.flush()
+    });
+    let mut failure = None;
+    while let Some(chunk) = archive.next().await {
+      match chunk {
+        Ok(chunk) => {
+          if chunks.send(chunk).await.is_err() {
+            // The writer has stopped, and says why below.
+            break;
+          }
+        }
+        Err(err) => {
+          failure = Some(err);
+          break;
+        }
       }
     }
-
-    let _ = docker
-      .remove_container(
-        &container_name,
-        Some(RemoveContainerOptions {
-          force: true,
-          ..Default::default()
-        }),
-      )
-      .await;
-
-    Ok(output.contains("dir"))
+    drop(chunks);
+    writer.await?.with_context(|| format!("Writing {}", to.display()))?;
+    failure.map_or(Ok(()), |err| Err(err.into()))
   }
+
+  /// Unpack an archive into the volume. Files that are not in the archive
+  /// stay as they are.
+  pub async fn restore_volume(&self, volume: &str, archive: &Path) -> Result<()> {
+    let file = tokio::fs::File::open(archive)
+      .await
+      .with_context(|| format!("Opening {}", archive.display()))?;
+    let id = self
+      .create_helper(None, vec![format!("{volume}:{MOUNT}")], &["true"])
+      .await?;
+    let chunks = futures::stream::try_unfold(file, |mut file| async move {
+      let mut chunk = bytes::BytesMut::with_capacity(64 * 1024);
+      let read = file.read_buf(&mut chunk).await?;
+      Ok::<_, std::io::Error>((read > 0).then(|| (chunk.freeze(), file)))
+    });
+    let options = UploadToContainerOptions {
+      path: MOUNT.to_string(),
+      ..Default::default()
+    };
+    let result = self
+      .client()?
+      .upload_to_container(&id, Some(options), bollard::body_try_stream(chunks))
+      .await;
+    self.remove_helper(&id).await.ok();
+    result.with_context(|| format!("Unpacking {}", archive.display()))
+  }
+
+  /// Create `target` with the contents of `source`.
+  pub async fn clone_volume(&self, source: &str, target: &str) -> Result<VolumeInfo> {
+    // Creating a volume that exists returns the existing one.
+    if self.client()?.inspect_volume(target).await.is_ok() {
+      bail!("A volume named {target} already exists");
+    }
+    let created = self.create_volume_with_opts(target, "local", Vec::new()).await?;
+    let binds = vec![format!("{source}:/from:ro"), format!("{target}:/to")];
+    if let Err(err) = self.run_helper(binds, &["cp", "-a", "/from/.", "/to/"]).await {
+      self.remove_volume(target, true).await.ok();
+      return Err(err);
+    }
+    Ok(created)
+  }
+
+  /// What each volume takes up and how many containers use it. The engine
+  /// measures every volume to answer, which can take a while.
+  pub async fn volume_usage(&self) -> Result<HashMap<String, VolumeUsage>> {
+    let version = self.client()?.client_version();
+    let path = format!("/v{version}/system/df?type=volume&verbose=1");
+    let body = super::system::get_raw(&self.connection_string(), &path).await?;
+    parse_usage(&body)
+  }
+}
+
+fn parse_usage(body: &[u8]) -> Result<HashMap<String, VolumeUsage>> {
+  #[derive(Default, Deserialize)]
+  #[serde(rename_all = "PascalCase", default)]
+  struct Report {
+    /// Where engines before API 1.52 put the volumes.
+    volumes: Option<Vec<bollard::models::Volume>>,
+    volume_usage: Option<Items>,
+  }
+  #[derive(Default, Deserialize)]
+  #[serde(rename_all = "PascalCase", default)]
+  struct Items {
+    items: Option<Vec<bollard::models::Volume>>,
+  }
+  let report: Report = serde_json::from_slice(body)?;
+  Ok(
+    report
+      .volume_usage
+      .and_then(|usage| usage.items)
+      .or(report.volumes)
+      .unwrap_or_default()
+      .into_iter()
+      .filter_map(|volume| {
+        let usage = volume.usage_data?;
+        Some((
+          volume.name,
+          VolumeUsage {
+            size: usage.size,
+            ref_count: usage.ref_count,
+          },
+        ))
+      })
+      .collect(),
+  )
 }
 
 #[cfg(test)]
@@ -772,43 +515,28 @@ mod tests {
   }
 
   #[test]
-  fn test_volume_file_entry_display_size() {
-    // Directory
-    let dir = VolumeFileEntry {
-      name: "data".to_string(),
-      path: "/data".to_string(),
-      is_dir: true,
-      is_symlink: false,
-      size: 4096,
-      permissions: "drwxr-xr-x".to_string(),
-    };
-    assert_eq!(dir.display_size(), "-");
+  fn volume_paths_survive_the_round_trip() {
+    for path in ["/", "/readme.md", "/data/conf dir/app.toml"] {
+      assert_eq!(
+        unmounted(&mounted(path)).unwrap().trim_end_matches('/'),
+        path.trim_end_matches('/')
+      );
+    }
+    assert_eq!(mounted("/readme.md"), "/data/readme.md");
+    assert_eq!(unmounted("/data").as_deref(), Some("/"));
+    assert_eq!(unmounted("/etc/passwd"), None);
+    assert_eq!(unmounted("/database"), None);
+  }
 
-    // File with size (bytesize uses binary units)
-    let file = VolumeFileEntry {
-      name: "config.json".to_string(),
-      path: "/config.json".to_string(),
-      is_dir: false,
-      is_symlink: false,
-      size: 2048, // 2 KiB
-      permissions: "-rw-r--r--".to_string(),
-    };
-    assert_eq!(file.display_size(), "2.0 KiB");
-
-    // Large file
-    let large = VolumeFileEntry {
-      size: 1024 * 1024 * 256, // 256 MiB
-      ..file.clone()
-    };
-    assert_eq!(large.display_size(), "256.0 MiB");
-
-    // Symlink (treated as file)
-    let symlink = VolumeFileEntry {
-      is_dir: false,
-      is_symlink: true,
-      size: 20,
-      ..file.clone()
-    };
-    assert_eq!(symlink.display_size(), "20 B");
+  #[test]
+  fn usage_is_read_from_old_and_new_engines() {
+    let volume = r#"{"Name":"appdata","Driver":"local","Mountpoint":"/m","Labels":{},"Options":{},"Scope":"local","UsageData":{"RefCount":2,"Size":307241}}"#;
+    let old = format!(r#"{{"Volumes":[{volume}]}}"#);
+    let new = format!(r#"{{"VolumeUsage":{{"Items":[{volume}],"TotalSize":307241}}}}"#);
+    for body in [old, new] {
+      let usage = parse_usage(body.as_bytes()).unwrap();
+      assert_eq!((usage["appdata"].size, usage["appdata"].ref_count), (307_241, 2));
+    }
+    assert!(parse_usage(br#"{"VolumeUsage":{}}"#).unwrap().is_empty());
   }
 }

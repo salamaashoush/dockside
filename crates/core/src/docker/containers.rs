@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 use super::DockerClient;
+use super::volumes::HELPER_LABEL;
+use crate::files::{FileEntry, parse_listing, shell_quote};
 
 /// Translate any bare `\n` in the input into `\r\n` so a terminal
 /// emulator (libghostty) advances both column and row. Bollard log
@@ -219,27 +221,6 @@ pub struct MountInfo {
   pub name: Option<String>,
 }
 
-/// File entry in a container filesystem
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContainerFileEntry {
-  pub name: String,
-  pub path: String,
-  pub is_dir: bool,
-  pub is_symlink: bool,
-  pub size: u64,
-  pub permissions: String,
-}
-
-impl ContainerFileEntry {
-  pub fn display_size(&self) -> String {
-    if self.is_dir {
-      "-".to_string()
-    } else {
-      bytesize::ByteSize(self.size).to_string()
-    }
-  }
-}
-
 impl DockerClient {
   pub async fn list_containers(&self, all: bool) -> Result<Vec<ContainerInfo>> {
     let docker = self.client()?;
@@ -253,6 +234,13 @@ impl DockerClient {
 
     let mut result = Vec::new();
     for container in containers {
+      if container
+        .labels
+        .as_ref()
+        .is_some_and(|labels| labels.contains_key(HELPER_LABEL))
+      {
+        continue;
+      }
       let id = container.id.unwrap_or_default();
       let names = container.names.unwrap_or_default();
       let name = names
@@ -810,16 +798,16 @@ impl DockerClient {
       .await
       .map_err(|e| translate_exec_error("start exec", id, &e))?;
 
-    let mut stdout = String::new();
-    let mut stderr = String::new();
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
     if let StartExecResults::Attached { mut output, .. } = output {
       while let Some(Ok(msg)) = output.next().await {
         match msg {
           LogOutput::StdOut { message } | LogOutput::Console { message } => {
-            stdout.push_str(&String::from_utf8_lossy(&message));
+            stdout.extend_from_slice(&message);
           }
           LogOutput::StdErr { message } => {
-            stderr.push_str(&String::from_utf8_lossy(&message));
+            stderr.extend_from_slice(&message);
           }
           LogOutput::StdIn { .. } => {}
         }
@@ -836,8 +824,8 @@ impl DockerClient {
     };
 
     Ok(ExecResult {
-      stdout,
-      stderr,
+      stdout: String::from_utf8_lossy(&stdout).into_owned(),
+      stderr: String::from_utf8_lossy(&stderr).into_owned(),
       exit_code,
     })
   }
@@ -847,18 +835,21 @@ impl DockerClient {
   /// Tries `ls -la` first, then falls back to a `sh`-based stat loop for
   /// busybox-style images. Returns a structured error if no listing strategy
   /// works (typical for distroless / scratch images).
-  pub async fn list_container_files(&self, id: &str, path: &str) -> Result<Vec<ContainerFileEntry>> {
+  pub async fn list_container_files(&self, id: &str, path: &str) -> Result<Vec<FileEntry>> {
+    // Without the slash, a link to a directory is listed as the link itself.
+    let directory = format!("{}/", path.trim_end_matches('/'));
+    let directory = directory.as_str();
     // Strategy 1: GNU/BusyBox `ls -la` — covers most images including alpine,
     // ubuntu, debian, busybox, postgres, nginx, etc.
-    let ls_result = self.exec_command_full(id, vec!["ls", "-la", "--", path]).await?;
+    let ls_result = self.exec_command_full(id, vec!["ls", "-la", "--", directory]).await?;
     if ls_result.is_success() && !ls_result.stdout.is_empty() {
-      return Ok(parse_ls_la_output(&ls_result.stdout, path));
+      return Ok(parse_listing(&ls_result.stdout, path));
     }
 
     // Strategy 2: BusyBox `ls` without GNU flags (no `--` end-of-options).
-    let ls_simple = self.exec_command_full(id, vec!["ls", "-la", path]).await?;
+    let ls_simple = self.exec_command_full(id, vec!["ls", "-la", directory]).await?;
     if ls_simple.is_success() && !ls_simple.stdout.is_empty() {
-      return Ok(parse_ls_la_output(&ls_simple.stdout, path));
+      return Ok(parse_listing(&ls_simple.stdout, path));
     }
 
     // No `ls` available — surface the clearest error we have.
@@ -877,21 +868,24 @@ impl DockerClient {
   pub async fn read_container_file(&self, id: &str, path: &str) -> Result<String> {
     const MAX_READ_BYTES: u64 = 1024 * 1024;
 
-    let result = self.exec_command_full(id, vec!["cat", "--", path]).await?;
-    if !result.is_success() {
-      // Retry without `--` for busybox-style cat.
-      let fallback = self.exec_command_full(id, vec!["cat", path]).await?;
-      if !fallback.is_success() {
-        let stderr = if fallback.stderr.trim().is_empty() {
-          result.stderr
-        } else {
-          fallback.stderr
-        };
-        return Err(translate_filesystem_error("read file", path, &stderr));
-      }
-      return finalize_file_read(fallback.stdout, MAX_READ_BYTES);
+    // One byte more than is shown tells a longer file apart.
+    let limit = (MAX_READ_BYTES + 1).to_string();
+    let head = self
+      .exec_command_full(id, vec!["head", "-c", &limit, "--", path])
+      .await?;
+    if head.is_success() {
+      return finalize_file_read(head.stdout, MAX_READ_BYTES);
     }
-    finalize_file_read(result.stdout, MAX_READ_BYTES)
+    let cat = self.exec_command_full(id, vec!["cat", path]).await?;
+    if cat.is_success() {
+      return finalize_file_read(cat.stdout, MAX_READ_BYTES);
+    }
+    let stderr = if cat.stderr.trim().is_empty() {
+      head.stderr
+    } else {
+      cat.stderr
+    };
+    Err(translate_filesystem_error("read file", path, &stderr))
   }
 
   /// Copy a host file or directory into a container at `dest_path`. The
@@ -1116,51 +1110,6 @@ fn translate_filesystem_error(action: &str, path: &str, stderr: &str) -> anyhow:
   }
 }
 
-/// Parse `ls -la` output into `ContainerFileEntry` rows.
-fn parse_ls_la_output(output: &str, path: &str) -> Vec<ContainerFileEntry> {
-  let mut entries = Vec::new();
-
-  for line in output.lines().skip_while(|l| l.starts_with("total ")) {
-    let parts: Vec<&str> = line.split_whitespace().collect();
-    if parts.len() < 9 {
-      continue;
-    }
-    let permissions = parts[0].to_string();
-    let size: u64 = parts[4].parse().unwrap_or(0);
-    let raw_name = parts[8..].join(" ");
-    let is_dir = permissions.starts_with('d');
-    let is_symlink = permissions.starts_with('l');
-    let name = if is_symlink {
-      raw_name.split(" -> ").next().unwrap_or(&raw_name).to_string()
-    } else {
-      raw_name
-    };
-    if name == "." || name == ".." {
-      continue;
-    }
-    let full_path = if path == "/" {
-      format!("/{name}")
-    } else {
-      format!("{}/{}", path.trim_end_matches('/'), name)
-    };
-    entries.push(ContainerFileEntry {
-      name,
-      path: full_path,
-      is_dir,
-      is_symlink,
-      size,
-      permissions,
-    });
-  }
-
-  entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-    (true, false) => std::cmp::Ordering::Less,
-    (false, true) => std::cmp::Ordering::Greater,
-    _ => a.name.cmp(&b.name),
-  });
-  entries
-}
-
 /// Cap file content at `max_bytes` and reject obvious binary blobs so the UI
 /// gets a clear message instead of trying to render garbage.
 fn finalize_file_read(content: String, max_bytes: u64) -> Result<String> {
@@ -1184,12 +1133,6 @@ fn finalize_file_read(content: String, max_bytes: u64) -> Result<String> {
     ));
   }
   Ok(content)
-}
-
-/// Single-quote a path for `sh -c` use.
-fn shell_quote(s: &str) -> String {
-  let escaped = s.replace('\'', r"'\''");
-  format!("'{escaped}'")
 }
 
 #[cfg(test)]
@@ -1265,38 +1208,6 @@ mod tests {
       ..container.clone()
     };
     assert_eq!(short_container.short_id(), "abc");
-  }
-
-  #[test]
-  fn test_container_file_entry_display_size() {
-    // Directory shows "-"
-    let dir = ContainerFileEntry {
-      name: "test".to_string(),
-      path: "/test".to_string(),
-      is_dir: true,
-      is_symlink: false,
-      size: 4096,
-      permissions: "drwxr-xr-x".to_string(),
-    };
-    assert_eq!(dir.display_size(), "-");
-
-    // File shows formatted size (bytesize uses binary units)
-    let file = ContainerFileEntry {
-      name: "test.txt".to_string(),
-      path: "/test.txt".to_string(),
-      is_dir: false,
-      is_symlink: false,
-      size: 1024,
-      permissions: "-rw-r--r--".to_string(),
-    };
-    assert_eq!(file.display_size(), "1.0 KiB");
-
-    // Large file
-    let large_file = ContainerFileEntry {
-      size: 1024 * 1024 * 5, // 5 MiB
-      ..file.clone()
-    };
-    assert_eq!(large_file.display_size(), "5.0 MiB");
   }
 
   #[test]
@@ -1377,33 +1288,5 @@ mod tests {
       bridge_ip: None,
     };
     assert_eq!(container.short_id(), "123456789012");
-  }
-
-  #[test]
-  fn test_container_file_entry_zero_size() {
-    // Empty files should display as 0 B
-    let empty_file = ContainerFileEntry {
-      name: "empty.txt".to_string(),
-      path: "/empty.txt".to_string(),
-      is_dir: false,
-      is_symlink: false,
-      size: 0,
-      permissions: "-rw-r--r--".to_string(),
-    };
-    assert_eq!(empty_file.display_size(), "0 B");
-  }
-
-  #[test]
-  fn test_container_file_entry_symlink_shows_size() {
-    // Symlinks are files, should show size not "-"
-    let symlink = ContainerFileEntry {
-      name: "link".to_string(),
-      path: "/link".to_string(),
-      is_dir: false,
-      is_symlink: true,
-      size: 42,
-      permissions: "lrwxrwxrwx".to_string(),
-    };
-    assert_eq!(symlink.display_size(), "42 B");
   }
 }

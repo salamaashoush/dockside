@@ -54,7 +54,6 @@ fn classify_file_explorer_error(error: &str) -> (&'static str, &'static str) {
 }
 
 /// Trait for file entry types that can be displayed in the file explorer.
-/// All file entry types (`ContainerFileEntry`, `VolumeFileEntry`, `VmFileEntry`) implement this.
 pub trait FileEntry: Clone {
   fn name(&self) -> &str;
   fn path(&self) -> &str;
@@ -72,51 +71,7 @@ pub trait FileEntry: Clone {
   }
 }
 
-// Implement FileEntry for all file types
-
-impl FileEntry for dockside_core::docker::ContainerFileEntry {
-  fn name(&self) -> &str {
-    &self.name
-  }
-  fn path(&self) -> &str {
-    &self.path
-  }
-  fn is_dir(&self) -> bool {
-    self.is_dir
-  }
-  fn is_symlink(&self) -> bool {
-    self.is_symlink
-  }
-  fn permissions(&self) -> &str {
-    &self.permissions
-  }
-  fn display_size(&self) -> String {
-    self.display_size()
-  }
-}
-
-impl FileEntry for dockside_core::docker::VolumeFileEntry {
-  fn name(&self) -> &str {
-    &self.name
-  }
-  fn path(&self) -> &str {
-    &self.path
-  }
-  fn is_dir(&self) -> bool {
-    self.is_dir
-  }
-  fn is_symlink(&self) -> bool {
-    self.is_symlink
-  }
-  fn permissions(&self) -> &str {
-    &self.permissions
-  }
-  fn display_size(&self) -> String {
-    self.display_size()
-  }
-}
-
-impl FileEntry for dockside_core::colima::VmFileEntry {
+impl FileEntry for dockside_core::files::FileEntry {
   fn name(&self) -> &str {
     &self.name
   }

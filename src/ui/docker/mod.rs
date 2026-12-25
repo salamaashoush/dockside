@@ -2,7 +2,10 @@
 //! the engine they belong to.
 
 pub mod create_network;
+pub mod create_volume;
 mod networks;
+mod volume_dialogs;
+mod volumes;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button};

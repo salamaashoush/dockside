@@ -18,6 +18,7 @@ use crate::services;
 use crate::ui::components::{KvCreateDialog, KvResourceKind};
 use crate::ui::containers::CreateContainerDialog;
 use crate::ui::docker::create_network::CreateNetworkDialog;
+use crate::ui::docker::create_volume::CreateVolumeDialog;
 use crate::ui::images::LintReportDialog;
 use crate::ui::images::build_dialog::BuildImageDialog;
 use crate::ui::images::pull_dialog::PullImageDialog;
@@ -27,7 +28,6 @@ use crate::ui::images::tag_dialog::TagImageDialog;
 use crate::ui::k8s::create_deployment::CreateDeploymentDialog;
 use crate::ui::k8s::create_service::CreateServiceDialog;
 use crate::ui::machines::MachineDialog;
-use crate::ui::volumes::create_dialog::CreateVolumeDialog;
 use dockside_core::docker::LintReport;
 
 /// Opens the Pull Image dialog with Pull button configured

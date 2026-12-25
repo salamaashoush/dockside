@@ -21,7 +21,7 @@ pub use client::*;
 mod client_stub {
   use anyhow::{Result, anyhow};
 
-  use super::{ColimaConfig, ColimaVm, ModelRunner, VmFileEntry, VmOsInfo};
+  use super::{ColimaConfig, ColimaVm, ModelRunner, VmOsInfo};
 
   fn unsupported<T>() -> Result<T> {
     Err(anyhow!("Colima is not supported on this platform"))
@@ -90,7 +90,7 @@ mod client_stub {
       unsupported()
     }
 
-    pub fn list_files(_name: Option<&str>, _path: &str) -> Result<Vec<VmFileEntry>> {
+    pub fn list_files(_name: Option<&str>, _path: &str) -> Result<Vec<crate::files::FileEntry>> {
       Ok(Vec::new())
     }
 

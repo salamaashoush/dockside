@@ -1,9 +1,8 @@
 use anyhow::{Result, anyhow};
 use std::process::Stdio;
 
-use super::{
-  ColimaConfig, ColimaVm, ModelRunner, MountType, VmArch, VmFileEntry, VmOsInfo, VmRuntime, VmStatus, VmType,
-};
+use super::{ColimaConfig, ColimaVm, ModelRunner, MountType, VmArch, VmOsInfo, VmRuntime, VmStatus, VmType};
+use crate::files::{FileEntry, parse_listing, shell_quote};
 use crate::process::colima_cmd;
 
 pub struct ColimaClient;
@@ -503,98 +502,30 @@ impl ColimaClient {
   }
 
   /// List files in a directory in the VM
-  pub fn list_files(name: Option<&str>, path: &str) -> Result<Vec<VmFileEntry>> {
-    // Use ls -la with specific format for parsing
+  pub fn list_files(name: Option<&str>, path: &str) -> Result<Vec<FileEntry>> {
+    // Without the slash, a link to a directory is listed as the link itself.
+    let directory = shell_quote(&format!("{}/", path.trim_end_matches('/')));
     let output = Self::run_command(
       name,
-      &format!("ls -la --time-style=long-iso {path} 2>/dev/null || ls -la {path}"),
+      &format!("ls -la --time-style=long-iso {directory} 2>/dev/null || ls -la {directory}"),
     )?;
-
-    let mut entries = Vec::new();
-
-    for line in output.lines().skip(1) {
-      // Skip "total" line
-      if line.starts_with("total") {
-        continue;
-      }
-
-      let parts: Vec<&str> = line.split_whitespace().collect();
-      if parts.len() >= 8 {
-        let permissions = parts[0].to_string();
-        let owner = (*parts.get(2).unwrap_or(&"")).to_string();
-        let size: u64 = parts.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
-
-        // Date can be in different formats
-        let modified = if parts.len() >= 8 {
-          format!("{} {}", parts.get(5).unwrap_or(&""), parts.get(6).unwrap_or(&""))
-        } else {
-          String::new()
-        };
-
-        // Name is the last part (may contain spaces for symlinks)
-        let name_start = if parts.len() >= 8 { 7 } else { parts.len() - 1 };
-        let file_name = parts[name_start..].join(" ");
-
-        // Handle symlinks (name -> target)
-        let (display_name, is_symlink) = if file_name.contains(" -> ") {
-          let n = file_name.split(" -> ").next().unwrap_or(&file_name);
-          (n.to_string(), true)
-        } else {
-          (file_name.clone(), permissions.starts_with('l'))
-        };
-
-        // Skip . and .. entries
-        if display_name == "." || display_name == ".." {
-          continue;
-        }
-
-        let is_dir = permissions.starts_with('d');
-        let full_path = if path == "/" {
-          format!("/{display_name}")
-        } else {
-          format!("{}/{}", path.trim_end_matches('/'), display_name)
-        };
-
-        entries.push(VmFileEntry {
-          name: display_name,
-          path: full_path,
-          is_dir,
-          is_symlink,
-          size,
-          permissions,
-          owner,
-          modified,
-        });
-      }
-    }
-
-    // Sort: directories first, then by name
-    entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-      (true, false) => std::cmp::Ordering::Less,
-      (false, true) => std::cmp::Ordering::Greater,
-      _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-    });
-
-    Ok(entries)
+    Ok(parse_listing(&output, path))
   }
 
   /// Read a file from the VM
   pub fn read_file(name: Option<&str>, path: &str, max_lines: u32) -> Result<String> {
-    Self::run_command(
-      name,
-      &format!("head -n {max_lines} {path} 2>/dev/null || echo 'Unable to read file'"),
-    )
+    Self::run_command(name, &format!("head -n {max_lines} {}", shell_quote(path)))
   }
 
   /// Resolve a symlink to its target path
   pub fn resolve_symlink(name: Option<&str>, path: &str) -> Result<String> {
-    let output = Self::run_command(name, &format!("readlink -f {path} 2>/dev/null"))?;
+    let output = Self::run_command(name, &format!("readlink -f {}", shell_quote(path)))?;
     Ok(output.trim().to_string())
   }
 
   /// Check if a path is a directory
   pub fn is_directory(name: Option<&str>, path: &str) -> Result<bool> {
-    let output = Self::run_command(name, &format!("test -d '{path}' && echo dir"))?;
+    let output = Self::run_command(name, &format!("if test -d {}; then echo dir; fi", shell_quote(path)))?;
     Ok(output.contains("dir"))
   }
 

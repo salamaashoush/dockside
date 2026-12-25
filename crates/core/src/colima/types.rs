@@ -317,35 +317,6 @@ pub struct VmOsInfo {
   pub arch: String,
 }
 
-/// A file entry in the VM filesystem
-#[derive(Debug, Clone)]
-pub struct VmFileEntry {
-  pub name: String,
-  pub path: String,
-  pub is_dir: bool,
-  pub is_symlink: bool,
-  pub size: u64,
-  pub permissions: String,
-  pub owner: String,
-  pub modified: String,
-}
-
-impl VmFileEntry {
-  pub fn display_size(&self) -> String {
-    if self.is_dir {
-      "-".to_string()
-    } else if self.size < 1024 {
-      format!("{} B", self.size)
-    } else if self.size < 1024 * 1024 {
-      format!("{:.1} KB", self.size as f64 / 1024.0)
-    } else if self.size < 1024 * 1024 * 1024 {
-      format!("{:.1} MB", self.size as f64 / (1024.0 * 1024.0))
-    } else {
-      format!("{:.1} GB", self.size as f64 / (1024.0 * 1024.0 * 1024.0))
-    }
-  }
-}
-
 // ============================================================================
 // Configuration file structures (for reading/writing colima.yaml)
 // ============================================================================
@@ -960,54 +931,6 @@ mod tests {
       ..Default::default()
     };
     assert_eq!(vm_without_mount.display_mount_type(), "virtiofs");
-  }
-
-  #[test]
-  fn test_vm_file_entry_display_size() {
-    // Directory
-    let dir = VmFileEntry {
-      name: "test".to_string(),
-      path: "/test".to_string(),
-      is_dir: true,
-      is_symlink: false,
-      size: 4096,
-      permissions: "drwxr-xr-x".to_string(),
-      owner: "root".to_string(),
-      modified: "2024-01-01".to_string(),
-    };
-    assert_eq!(dir.display_size(), "-");
-
-    // Small file (bytes)
-    let small = VmFileEntry {
-      is_dir: false,
-      size: 500,
-      ..dir.clone()
-    };
-    assert_eq!(small.display_size(), "500 B");
-
-    // KB file
-    let kb = VmFileEntry {
-      is_dir: false,
-      size: 1536, // 1.5 KB
-      ..dir.clone()
-    };
-    assert_eq!(kb.display_size(), "1.5 KB");
-
-    // MB file
-    let mb = VmFileEntry {
-      is_dir: false,
-      size: 5 * 1024 * 1024, // 5 MB
-      ..dir.clone()
-    };
-    assert_eq!(mb.display_size(), "5.0 MB");
-
-    // GB file
-    let gb = VmFileEntry {
-      is_dir: false,
-      size: 2 * 1024 * 1024 * 1024, // 2 GB
-      ..dir.clone()
-    };
-    assert_eq!(gb.display_size(), "2.0 GB");
   }
 
   #[test]

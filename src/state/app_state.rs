@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use dockside_core::colima::{ColimaConfig, VmFileEntry, VmOsInfo};
+use dockside_core::colima::{ColimaConfig, VmOsInfo};
+use dockside_core::files::FileEntry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CurrentView {
@@ -84,7 +85,7 @@ pub struct MachineTabState {
   /// Current directory path in file browser
   pub current_path: String,
   /// Files in current directory
-  pub files: Vec<VmFileEntry>,
+  pub files: Vec<FileEntry>,
   /// Whether files are currently loading
   pub files_loading: bool,
   /// Selected file path for viewing
@@ -188,7 +189,7 @@ mod tests {
     assert!(!state.logs_loading);
     assert_eq!(state.log_type, MachineLogType::System);
     assert_eq!(state.current_path, "");
-    assert!(state.files.is_empty());
+    assert_eq!(state.files, []);
     assert!(!state.files_loading);
     assert!(state.selected_file.is_none());
     assert_eq!(state.file_content, "");

@@ -177,6 +177,8 @@ fn count(n: Option<i64>) -> usize {
 }
 
 /// `GET /system/df` as served by daemons older than API 1.52.
+pub(super) use legacy::get as get_raw;
+
 mod legacy {
   use anyhow::{Result, anyhow};
   use bollard::models::{BuildCache, ContainerSummary, ContainerSummaryStateEnum, ImageSummary, Volume};

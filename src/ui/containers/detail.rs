@@ -35,7 +35,7 @@ fn format_bytes(bytes: u64) -> String {
 use crate::assets::AppIcon;
 use crate::terminal::TerminalView;
 use crate::ui::components::{FileExplorer, FileExplorerConfig, FileExplorerState, ProcessView};
-use dockside_core::docker::{ContainerFileEntry, ContainerInfo};
+use dockside_core::docker::ContainerInfo;
 
 type TabChangeCallback = Rc<dyn Fn(&ContainerDetailTab, &mut Window, &mut App) + 'static>;
 type RefreshCallback = Rc<dyn Fn(&(), &mut Window, &mut App) + 'static>;
@@ -58,7 +58,7 @@ pub struct ContainerTabState {
   pub inspect: String,
   pub inspect_loading: bool,
   pub current_path: String,
-  pub files: Vec<ContainerFileEntry>,
+  pub files: Vec<dockside_core::files::FileEntry>,
   pub files_loading: bool,
   /// Error when listing files failed
   pub files_error: Option<String>,

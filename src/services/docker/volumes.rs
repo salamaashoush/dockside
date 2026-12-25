@@ -1,5 +1,7 @@
 //! Volume operations
 
+use std::collections::HashMap;
+
 use crate::services::finish_operation;
 use gpui_kit::App;
 
@@ -112,41 +114,48 @@ pub fn delete_volume(name: String, cx: &mut App) {
 }
 
 pub fn refresh_volumes(cx: &mut App) {
+  let mut known: HashMap<_, _> = docker_state(cx)
+    .read(cx)
+    .volumes
+    .iter()
+    .filter_map(|volume| Some((volume.name.clone(), volume.usage_data.clone()?)))
+    .collect();
   super::refresh_list(
     cx,
-    |docker| async move { docker.list_volumes().await },
+    |docker| async move {
+      let mut volumes = docker.list_volumes().await?;
+      for volume in &mut volumes {
+        volume.usage_data = known.remove(&volume.name);
+      }
+      Ok(volumes)
+    },
     |state| (&mut state.volumes, &mut state.volumes_state),
     StateChanged::VolumesUpdated,
   );
+  refresh_volume_usage(cx);
 }
 
-pub fn list_volume_files(volume_name: String, path: String, cx: &mut App) {
+/// Sizes arrive after the list, because the engine has to measure them.
+fn refresh_volume_usage(cx: &mut App) {
   let state = docker_state(cx);
-  let volume_name_clone = volume_name.clone();
-  let path_clone = path.clone();
-
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.list_volume_files(&volume_name, &path).await
+  let usage = with_docker(cx, |docker| async move {
+    // Listing again after measuring keeps the two in step.
+    let mut usage = docker.volume_usage().await?;
+    let mut volumes = docker.list_volumes().await?;
+    for volume in &mut volumes {
+      volume.usage_data = usage.remove(&volume.name);
+    }
+    Ok(volumes)
   });
-
   cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| {
-      state.update(cx, |_state, cx| match result {
-        Ok(Ok(files)) => {
-          cx.emit(StateChanged::VolumeFilesLoaded {
-            volume_name: volume_name_clone,
-            path: path_clone,
-            files,
-          });
-        }
-        Ok(Err(_)) | Err(_) => {
-          cx.emit(StateChanged::VolumeFilesError {
-            volume_name: volume_name_clone,
-          });
-        }
+    if let Ok(Ok(volumes)) = usage.await {
+      cx.update(|cx| {
+        state.update(cx, |state, cx| {
+          state.volumes = volumes;
+          cx.emit(StateChanged::VolumesUpdated);
+        });
       });
-    });
+    }
   })
   .detach();
 }

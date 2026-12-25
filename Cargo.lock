@@ -1874,6 +1874,7 @@ dependencies = [
  "bytes",
  "bytesize",
  "dirs 7.0.0",
+ "flate2",
  "futures",
  "hex",
  "http-body-util",

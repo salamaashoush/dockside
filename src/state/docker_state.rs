@@ -11,8 +11,6 @@ use dockside_core::kubernetes::{
 
 use super::app_state::CurrentView;
 
-use dockside_core::docker::VolumeFileEntry;
-
 /// Tab indices for machine detail view
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(usize)]
@@ -229,14 +227,6 @@ pub enum StateChanged {
   ViewChanged,
   SelectionChanged,
   Loading,
-  VolumeFilesLoaded {
-    volume_name: String,
-    path: String,
-    files: Vec<VolumeFileEntry>,
-  },
-  VolumeFilesError {
-    volume_name: String,
-  },
   ImageInspectLoaded {
     image_id: String,
     data: ImageInspectData,
@@ -567,25 +557,28 @@ impl DockerState {
     self.networks_state = failed;
   }
 
-  // Containers
+  #[cfg(feature = "driver")]
   pub fn set_containers(&mut self, containers: Vec<ContainerInfo>) {
     self.containers = containers;
     self.containers_state = LoadState::Loaded;
   }
 
   // Images
+  #[cfg(feature = "driver")]
   pub fn set_images(&mut self, images: Vec<ImageInfo>) {
     self.images = images;
     self.images_state = LoadState::Loaded;
   }
 
   // Volumes
+  #[cfg(feature = "driver")]
   pub fn set_volumes(&mut self, volumes: Vec<VolumeInfo>) {
     self.volumes = volumes;
     self.volumes_state = LoadState::Loaded;
   }
 
   // Networks
+  #[cfg(feature = "driver")]
   pub fn set_networks(&mut self, networks: Vec<NetworkInfo>) {
     self.networks = networks;
     self.networks_state = LoadState::Loaded;

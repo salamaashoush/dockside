@@ -39,6 +39,17 @@ where
   })
 }
 
+/// Like [`with_docker`], for reads whose caller shows the failure itself.
+pub fn ask_docker<F, Fut, R>(cx: &mut App, work: F) -> Task<anyhow::Result<R>>
+where
+  F: FnOnce(DockerClient) -> Fut + Send + 'static,
+  Fut: Future<Output = anyhow::Result<R>> + Send,
+  R: Send + 'static,
+{
+  let answer = with_docker(cx, work);
+  cx.spawn(async move |_| answer.await?)
+}
+
 /// Event emitted when a task completes (for UI to show notifications)
 #[derive(Clone, Debug)]
 pub enum DispatcherEvent {

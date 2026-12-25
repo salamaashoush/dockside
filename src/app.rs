@@ -44,9 +44,8 @@ use crate::ui::prune::PruneView;
 use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::SetupDialog;
-use crate::ui::volumes::VolumesView;
 use dockside_core::colima::MachineId;
-use dockside_core::docker::NetworkInfo;
+use dockside_core::docker::{NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, K8sKind, PodInfo, PvcInfo,
   SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -62,7 +61,7 @@ pub struct DocksideApp {
   prune_view: Entity<PruneView>,
   containers_view: Entity<ContainersView>,
   compose_view: Entity<ComposeView>,
-  volumes_view: Entity<VolumesView>,
+  volumes_view: Entity<DockerPage<VolumeInfo>>,
   images_view: Entity<ImagesView>,
   networks_view: Entity<DockerPage<NetworkInfo>>,
   activity_view: Entity<ActivityMonitorView>,
@@ -152,7 +151,7 @@ impl DocksideApp {
     let prune_view = cx.new(PruneView::new);
     let containers_view = cx.new(|cx| ContainersView::new(window, cx));
     let compose_view = cx.new(|cx| ComposeView::new(window, cx));
-    let volumes_view = cx.new(|cx| VolumesView::new(window, cx));
+    let volumes_view = cx.new(|cx| DockerPage::new("Volumes", window, cx));
     let images_view = cx.new(|cx| ImagesView::new(window, cx));
     let networks_view = cx.new(|cx| DockerPage::new("Networks", window, cx));
     let activity_view = cx.new(|cx| ActivityMonitorView::new(window, cx));
