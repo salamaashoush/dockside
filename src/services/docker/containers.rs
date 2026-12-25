@@ -2,11 +2,11 @@
 
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, finish_operation, start_task, with_docker};
+use crate::services::{complete_task, fail_task, finish_operation, start_task, with_docker};
 use crate::state::{StateChanged, docker_state};
 use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
 
-use super::super::core::{DispatcherEvent, dispatcher, docker_client};
+use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn toggle_container_bulk_selection(id: &str, cx: &mut App) {
   let state = docker_state(cx);
@@ -305,28 +305,12 @@ pub fn request_export_container(id: String, container_name: String, cx: &mut App
 }
 
 pub fn refresh_containers(cx: &mut App) {
-  let state = docker_state(cx);
-  let client = docker_client();
-
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    match guard.as_ref() {
-      Some(docker) => docker.list_containers(true).await.unwrap_or_default(),
-      None => vec![],
-    }
-  });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    let containers = result.unwrap_or_default();
-    cx.update(|cx| {
-      state.update(cx, |state, cx| {
-        state.set_containers(containers);
-        cx.emit(StateChanged::ContainersUpdated);
-      });
-    });
-  })
-  .detach();
+  super::refresh_list(
+    cx,
+    |docker| async move { docker.list_containers(true).await },
+    |state| (&mut state.containers, &mut state.containers_state),
+    StateChanged::ContainersUpdated,
+  );
 }
 
 pub fn create_container(options: crate::ui::containers::CreateContainerOptions, cx: &mut App) {

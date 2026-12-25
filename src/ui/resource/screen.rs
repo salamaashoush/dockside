@@ -23,7 +23,7 @@ use super::{Pane, Resource, message};
 use crate::assets::AppIcon;
 use crate::keybindings::FocusSearch;
 use crate::state::{DetailTab, LoadState, StateChanged, docker_state};
-use crate::ui::components::{render_k8s_error, render_loading};
+use crate::ui::components::render_loading;
 
 /// How often a visible screen updates ages and measurements.
 const CLOCK: Duration = Duration::from_secs(15);
@@ -245,9 +245,7 @@ impl<R: Resource> ResourceScreen<R> {
     match R::load_state(cx) {
       LoadState::NotLoaded | LoadState::Loading => render_loading(R::NOUN.many, cx).into_any_element(),
       // Rows already on screen are worth more than an error page.
-      LoadState::Error(err) if total == 0 => {
-        render_k8s_error(R::NOUN.many, &err, |_, _, cx| R::refresh(cx), cx).into_any_element()
-      }
+      LoadState::Error(err) if total == 0 => R::render_failure(&err, cx),
       _ if total == 0 => message(
         Icon::new(R::ICON),
         format!("No {}", R::NOUN.many),

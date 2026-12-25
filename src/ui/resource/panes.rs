@@ -18,7 +18,7 @@ use crate::terminal::{LogStream, TerminalSessionType, TerminalView};
 use crate::ui::components::render_loading;
 
 /// The strip of controls above a pane's content.
-fn pane_toolbar(cx: &App) -> Div {
+pub fn pane_toolbar(cx: &App) -> Div {
   h_flex()
     .flex_shrink_0()
     .gap_1()

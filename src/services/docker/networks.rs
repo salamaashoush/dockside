@@ -4,25 +4,15 @@ use crate::services::finish_operation;
 use gpui_kit::App;
 
 use crate::services::{start_task, with_docker};
-use crate::state::{StateChanged, docker_state};
+use crate::state::StateChanged;
 
 pub fn refresh_networks(cx: &mut App) {
-  let state = docker_state(cx);
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.list_networks().await });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| {
-      if let Ok(Ok(networks)) = result {
-        state.update(cx, |state, cx| {
-          state.set_networks(networks);
-          cx.emit(StateChanged::NetworksUpdated);
-        });
-      }
-    });
-  })
-  .detach();
+  super::refresh_list(
+    cx,
+    |docker| async move { docker.list_networks().await },
+    |state| (&mut state.networks, &mut state.networks_state),
+    StateChanged::NetworksUpdated,
+  );
 }
 
 pub fn create_network(name: String, enable_ipv6: bool, subnet: Option<String>, cx: &mut App) {

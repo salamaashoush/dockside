@@ -554,6 +554,19 @@ impl DockerState {
     self.active_machine = None;
   }
 
+  /// Nothing can be listed. What was listed before is no longer true.
+  pub fn docker_unavailable(&mut self, reason: &str) {
+    self.containers.clear();
+    self.images.clear();
+    self.volumes.clear();
+    self.networks.clear();
+    let failed = LoadState::Error(reason.to_string());
+    self.containers_state = failed.clone();
+    self.images_state = failed.clone();
+    self.volumes_state = failed.clone();
+    self.networks_state = failed;
+  }
+
   // Containers
   pub fn set_containers(&mut self, containers: Vec<ContainerInfo>) {
     self.containers = containers;

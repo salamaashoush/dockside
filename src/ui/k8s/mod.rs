@@ -12,7 +12,7 @@ mod scale_dialog;
 mod yaml;
 
 use dockside_core::kubernetes::K8sKind;
-use gpui_kit::{App, SharedString, Window};
+use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, SharedString, Window};
 
 pub use group::{ClusterGroup, GroupTab};
 
@@ -21,7 +21,7 @@ use self::yaml::YamlPane;
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, LoadState, ObjectRef, StateChanged, StoredObject, docker_state};
-use crate::ui::components::Tone;
+use crate::ui::components::{Tone, render_k8s_error};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section};
 
@@ -190,6 +190,11 @@ impl<T: ObjectScreen> Resource for T {
 
   fn refresh(cx: &mut App) {
     services::refresh_objects::<T>(cx);
+  }
+
+  fn render_failure(error: &str, cx: &App) -> AnyElement {
+    let retry = |_: &ClickEvent, _: &mut Window, cx: &mut App| <T as Resource>::refresh(cx);
+    render_k8s_error(<T as Resource>::NOUN.many, error, retry, cx).into_any_element()
   }
 
   fn poll(cx: &mut App) {

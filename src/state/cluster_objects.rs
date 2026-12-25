@@ -19,6 +19,7 @@ pub enum DetailTab {
   Data,
   Pods,
   Jobs,
+  Containers,
   Yaml,
   Events,
 }
@@ -33,6 +34,7 @@ impl DetailTab {
       Self::Data => "Data",
       Self::Pods => "Pods",
       Self::Jobs => "Jobs",
+      Self::Containers => "Containers",
       Self::Yaml => "YAML",
       Self::Events => "Events",
     }

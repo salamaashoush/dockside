@@ -14,15 +14,16 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 
 use gpui_kit::component::Icon;
-use gpui_kit::{AnyView, App, SharedString, Window};
+use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 
 pub use detail::{Fact, Section, message, pane_scroll, section_title};
+pub(super) use panes::pane_toolbar;
 pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
 pub use screen::ResourceScreen;
 
 use crate::assets::AppIcon;
 use crate::state::{DetailTab, LoadState, StateChanged};
-use crate::ui::components::Tone;
+use crate::ui::components::{Tone, render_error};
 
 /// How a kind of resource is named in the interface.
 #[derive(Debug, Clone, Copy)]
@@ -229,6 +230,10 @@ pub trait Resource: Clone + 'static {
   fn all(cx: &App) -> Vec<Self>;
   fn load_state(cx: &App) -> LoadState;
   fn refresh(cx: &mut App);
+  /// What to show instead of an empty list when listing failed.
+  fn render_failure(error: &str, cx: &App) -> AnyElement {
+    render_error(Self::NOUN.many, error, |_, _, cx| Self::refresh(cx), cx).into_any_element()
+  }
   /// Called regularly while the screen is visible, for measurements that no
   /// event announces.
   fn poll(_cx: &mut App) {}

@@ -22,6 +22,11 @@ use super::{
 pub struct Age(Option<Timestamp>);
 
 impl Age {
+  /// The age of something created this many seconds after the epoch.
+  pub fn since_unix(created: Option<i64>) -> Self {
+    Self(created.and_then(|seconds| Timestamp::from_second(seconds).ok()))
+  }
+
   pub fn since(created: Option<Timestamp>) -> Self {
     Self(created)
   }

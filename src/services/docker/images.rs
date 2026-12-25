@@ -3,34 +3,18 @@
 use crate::services::finish_operation;
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task, with_docker};
+use crate::services::{complete_task, fail_task, start_task, with_docker};
 use crate::state::{ImageInspectData, StateChanged, docker_state};
 
-use super::super::core::{DispatcherEvent, dispatcher, docker_client};
+use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn refresh_images(cx: &mut App) {
-  let state = docker_state(cx);
-  let client = docker_client();
-
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    match guard.as_ref() {
-      Some(docker) => docker.list_images(false).await.unwrap_or_default(),
-      None => vec![],
-    }
-  });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    let images = result.unwrap_or_default();
-    cx.update(|cx| {
-      state.update(cx, |state, cx| {
-        state.set_images(images);
-        cx.emit(StateChanged::ImagesUpdated);
-      });
-    });
-  })
-  .detach();
+  super::refresh_list(
+    cx,
+    |docker| async move { docker.list_images(false).await },
+    |state| (&mut state.images, &mut state.images_state),
+    StateChanged::ImagesUpdated,
+  );
 }
 
 pub fn delete_image(id: String, cx: &mut App) {

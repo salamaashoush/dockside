@@ -44,11 +44,15 @@ pub enum Section {
 }
 
 impl Section {
-  /// Kubernetes labels in a stable order.
   pub fn labels(labels: &HashMap<String, String>) -> Self {
-    let mut lines: Vec<SharedString> = labels.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
+    Self::pairs("Labels", labels)
+  }
+
+  /// Keys and values in a stable order.
+  pub fn pairs(title: &'static str, pairs: &HashMap<String, String>) -> Self {
+    let mut lines: Vec<SharedString> = pairs.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
     lines.sort();
-    Self::List("Labels", lines)
+    Self::List(title, lines)
   }
 
   fn is_empty(&self) -> bool {

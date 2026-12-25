@@ -3,10 +3,10 @@
 use crate::services::finish_operation;
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task, with_docker};
+use crate::services::{complete_task, fail_task, start_task, with_docker};
 use crate::state::{StateChanged, docker_state};
 
-use super::super::core::{DispatcherEvent, dispatcher, docker_client};
+use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn create_volume(name: String, driver: String, labels: Vec<(String, String)>, cx: &mut App) {
   let task_id = start_task(cx, format!("Creating volume {name}..."));
@@ -112,28 +112,12 @@ pub fn delete_volume(name: String, cx: &mut App) {
 }
 
 pub fn refresh_volumes(cx: &mut App) {
-  let state = docker_state(cx);
-  let client = docker_client();
-
-  let tokio_task = Tokio::spawn(cx, async move {
-    let guard = client.read().await;
-    match guard.as_ref() {
-      Some(docker) => docker.list_volumes().await.unwrap_or_default(),
-      None => vec![],
-    }
-  });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    let volumes = result.unwrap_or_default();
-    cx.update(|cx| {
-      state.update(cx, |state, cx| {
-        state.set_volumes(volumes);
-        cx.emit(StateChanged::VolumesUpdated);
-      });
-    });
-  })
-  .detach();
+  super::refresh_list(
+    cx,
+    |docker| async move { docker.list_volumes().await },
+    |state| (&mut state.volumes, &mut state.volumes_state),
+    StateChanged::VolumesUpdated,
+  );
 }
 
 pub fn list_volume_files(volume_name: String, path: String, cx: &mut App) {

@@ -17,7 +17,7 @@ use super::dialog::{ClusterFormDialog, ImportDialog, RenameDialog};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DockerState, StateChanged, docker_state};
-use crate::ui::components::{k8s_header_title, render_k8s_header};
+use crate::ui::components::{header_title, render_k8s_header};
 use crate::ui::destructive::Destructive;
 use dockside_core::kubernetes::KubeContextInfo;
 
@@ -269,7 +269,7 @@ impl Render for ClustersView {
       );
 
     let header = render_k8s_header(
-      k8s_header_title("Clusters", format!("{} context(s)", contexts.len()), cx),
+      header_title("Clusters", format!("{} context(s)", contexts.len()), cx),
       false,
       actions,
       cx,

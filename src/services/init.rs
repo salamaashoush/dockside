@@ -109,11 +109,6 @@ pub fn load_initial_data(cx: &mut App) {
         docker_info.clone().map(Machine::Host)
       };
 
-      let containers = docker.list_containers(true).await.unwrap_or_default();
-      let images = docker.list_images(false).await.unwrap_or_default();
-      let volumes = docker.list_volumes().await.unwrap_or_default();
-      let networks = docker.list_networks().await.unwrap_or_default();
-
       // Build machines list: Host first (if present), then Colima VMs
       let mut machines: Vec<Machine> = Vec::new();
       if let Some(host) = host_machine {
@@ -121,40 +116,46 @@ pub fn load_initial_data(cx: &mut App) {
       }
       machines.extend(vms.into_iter().map(Machine::Colima));
 
-      (machines, docker_info, None, containers, images, volumes, networks)
+      (machines, docker_info, None)
     } else {
       // No Docker connection - just return Colima VMs without host
       let machines: Vec<Machine> = vms.into_iter().map(Machine::Colima).collect();
       let error = connected.err().map(|e| e.to_string());
-      (machines, None, error, vec![], vec![], vec![], vec![])
+      (machines, None, error)
     }
   });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
-    let (machines, docker_info, docker_error, containers, images, volumes, networks) = result.unwrap_or_default();
+    let (machines, docker_info, docker_error) = result.unwrap_or_default();
     if let Some(error) = &docker_error {
       tracing::warn!("Docker is not available: {error}");
     }
 
     cx.update(|cx| {
+      let is_connected = docker_error.is_none();
       state.update(cx, |state, cx| {
         // Set machines directly (includes Host + Colima VMs)
         state.set_machines(machines);
+        if let Some(error) = &docker_error {
+          state.docker_unavailable(error);
+          cx.emit(StateChanged::ContainersUpdated);
+          cx.emit(StateChanged::ImagesUpdated);
+          cx.emit(StateChanged::VolumesUpdated);
+          cx.emit(StateChanged::NetworksUpdated);
+        }
         state.docker_info = docker_info;
         state.docker_error = docker_error;
-        state.set_containers(containers);
-        state.set_images(images);
-        state.set_volumes(volumes);
-        state.set_networks(networks);
         state.is_loading = false;
         cx.emit(StateChanged::MachinesUpdated);
-        cx.emit(StateChanged::ContainersUpdated);
-        cx.emit(StateChanged::ImagesUpdated);
-        cx.emit(StateChanged::VolumesUpdated);
-        cx.emit(StateChanged::NetworksUpdated);
         cx.emit(StateChanged::Loading);
       });
+      if is_connected {
+        super::refresh_containers(cx);
+        super::refresh_images(cx);
+        super::refresh_volumes(cx);
+        super::refresh_networks(cx);
+      }
     });
   })
   .detach();

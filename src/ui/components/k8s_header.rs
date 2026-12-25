@@ -35,10 +35,22 @@ pub fn render_k8s_header(
   } else {
     colors.muted_foreground
   };
+  let context = h_flex()
+    .gap_2()
+    .child(actions)
+    .when(show_namespace, |el| el.child(render_namespace_selector(cx)))
+    .child(div().size(px(8.)).rounded_full().bg(status).flex_shrink_0())
+    .child(render_context_selector(cx));
+  render_page_header(left, context, cx)
+}
+
+/// The top of every page: its title or tabs, and on the right what they
+/// belong to, such as a cluster or an engine.
+pub fn render_page_header(left: impl IntoElement, context: impl IntoElement, cx: &App) -> impl IntoElement {
+  let colors = cx.theme().colors;
   h_flex()
     .w_full()
     .h(px(HEADER_HEIGHT))
-    .items_center()
     .flex_shrink_0()
     .bg(colors.tab_bar)
     .child(v_flex().flex_1().min_w_0().h_full().justify_end().child(left))
@@ -49,20 +61,13 @@ pub fn render_k8s_header(
         .border_b_1()
         .border_color(colors.border)
         .px(px(PAGE_INSET))
-        .gap(px(8.))
-        .items_center()
         .flex_shrink_0()
-        .child(actions)
-        .when(show_namespace, |el| el.child(render_namespace_selector(cx)))
-        .child(div().size(px(8.)).rounded_full().bg(status).flex_shrink_0())
-        .child(render_context_selector(cx)),
+        .child(context),
     )
 }
 
-/// A plain title block for non-tabbed k8s views (Clusters manager,
-/// future single-resource screens), styled to sit in the shared header
-/// exactly where a tab bar would.
-pub fn k8s_header_title(title: impl Into<String>, subtitle: impl Into<String>, cx: &App) -> impl IntoElement {
+/// The title of a page without tabs, placed where a tab bar would be.
+pub fn header_title(title: impl Into<String>, subtitle: impl Into<String>, cx: &App) -> impl IntoElement {
   let colors = cx.theme().colors;
   let title = title.into();
   let subtitle = subtitle.into();

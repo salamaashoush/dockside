@@ -6,7 +6,8 @@
 use std::collections::HashMap;
 
 use dockside_core::docker::{
-  ContainerInfo, ContainerState, ImageInfo, NetworkInfo, PortMapping, VolumeInfo, VolumeUsage,
+  ContainerInfo, ContainerState, ImageInfo, IpamConfig, IpamInfo, NetworkContainer, NetworkInfo, PortMapping,
+  VolumeInfo, VolumeUsage,
 };
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, KubeContextInfo, PodInfo, PvcInfo,
@@ -449,7 +450,7 @@ fn load_docker(cx: &mut App) {
       ref_count: used,
     }),
   };
-  let network = |name: &str| NetworkInfo {
+  let network = |name: &str, subnet: &str, attached: &[&str]| NetworkInfo {
     id: format!("{name:0<64}"),
     name: name.into(),
     driver: "bridge".into(),
@@ -459,8 +460,28 @@ fn load_docker(cx: &mut App) {
     created: Some(ago(400)),
     labels: HashMap::new(),
     options: HashMap::new(),
-    ipam: None,
-    containers: HashMap::new(),
+    ipam: Some(IpamInfo {
+      driver: Some("default".into()),
+      config: vec![IpamConfig {
+        subnet: Some(format!("{subnet}.0.0/16")),
+        gateway: Some(format!("{subnet}.0.1")),
+        ip_range: None,
+      }],
+    }),
+    containers: attached
+      .iter()
+      .zip(2..)
+      .map(|(name, host)| {
+        let endpoint = NetworkContainer {
+          name: Some((*name).into()),
+          endpoint_id: None,
+          mac_address: None,
+          ipv4_address: Some(format!("{subnet}.0.{host}/16")),
+          ipv6_address: None,
+        };
+        (format!("{name:0<64}"), endpoint)
+      })
+      .collect(),
   };
   docker_state(cx).update(cx, |state, cx| {
     state.set_containers(vec![
@@ -476,7 +497,10 @@ fn load_docker(cx: &mut App) {
       image("axllent/mailpit:latest", 31, 2_000),
     ]);
     state.set_volumes(vec![volume("shop_pgdata", 1_840, 1), volume("old_cache", 620, 0)]);
-    state.set_networks(vec![network("bridge"), network("shop_default")]);
+    state.set_networks(vec![
+      network("bridge", "172.17", &["mailpit"]),
+      network("shop_default", "172.18", &["db", "web"]),
+    ]);
     state.is_loading = false;
     cx.emit(StateChanged::ContainersUpdated);
     cx.emit(StateChanged::ImagesUpdated);
