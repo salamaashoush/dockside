@@ -1,47 +1,15 @@
 //! Container operations
 
-use gpui_kit::App;
+use std::sync::Arc;
 
-use crate::services::{complete_task, fail_task, finish_operation, start_task, with_docker};
-use crate::state::{StateChanged, docker_state};
+use gpui_kit::{App, Task};
+
+use crate::services::{ask_docker, complete_task, fail_task, finish_operation, start_task, with_docker};
+use crate::state::{ContainerUsage, StateChanged, docker_state, settings_state};
+use crate::terminal::LogStream;
 use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
 
 use super::super::core::{DispatcherEvent, dispatcher};
-
-pub fn toggle_container_bulk_selection(id: &str, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |s, cx| {
-    s.toggle_bulk_container(id);
-    cx.notify();
-  });
-}
-
-pub fn clear_container_bulk_selection(cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |s, cx| {
-    s.clear_bulk_container();
-    cx.notify();
-  });
-}
-
-pub fn bulk_action_containers(action: &str, cx: &mut App) {
-  let ids: Vec<String> = docker_state(cx)
-    .read(cx)
-    .selected_container_ids
-    .iter()
-    .cloned()
-    .collect();
-  for id in ids {
-    match action {
-      "start" => start_container(id, cx),
-      "stop" => stop_container(id, cx),
-      "restart" => restart_container(id, cx),
-      "delete" => delete_container(id, cx),
-      _ => {}
-    }
-  }
-  clear_container_bulk_selection(cx);
-}
 
 pub fn start_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Starting container...".to_string());
@@ -271,39 +239,6 @@ pub fn export_container(id: String, output_path: String, cx: &mut App) {
   );
 }
 
-/// Request to open rename dialog for a container
-pub fn request_rename_container(id: String, current_name: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::RenameContainerRequest {
-      container_id: id,
-      current_name,
-    });
-  });
-}
-
-/// Request to open commit dialog for a container
-pub fn request_commit_container(id: String, container_name: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::CommitContainerRequest {
-      container_id: id,
-      container_name,
-    });
-  });
-}
-
-/// Request to open export dialog for a container
-pub fn request_export_container(id: String, container_name: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ExportContainerRequest {
-      container_id: id,
-      container_name,
-    });
-  });
-}
-
 pub fn refresh_containers(cx: &mut App) {
   super::refresh_list(
     cx,
@@ -313,7 +248,82 @@ pub fn refresh_containers(cx: &mut App) {
   );
 }
 
-pub fn create_container(options: crate::ui::containers::CreateContainerOptions, cx: &mut App) {
+/// Measure every running container.
+pub fn refresh_container_usage(cx: &mut App) {
+  let measured = ask_docker(cx, |docker| async move { docker.get_all_container_stats().await });
+  cx.spawn(async move |cx| {
+    // Without a measurement the last one stands.
+    let Ok(measured) = measured.await else { return };
+    cx.update(|cx| {
+      docker_state(cx).update(cx, |state, cx| {
+        state.container_usage = measured
+          .container_stats
+          .iter()
+          .map(|stats| {
+            let usage = ContainerUsage {
+              cpu_percent: state.container_sampler.sample(stats).map(|rate| rate.cpu_percent),
+              memory: stats.memory_usage,
+            };
+            (stats.id.clone(), usage)
+          })
+          .collect();
+        let usage = &state.container_usage;
+        state.container_sampler.retain(|id| usage.contains_key(id));
+        cx.emit(StateChanged::ContainerDetailsUpdated);
+      });
+    });
+  })
+  .detach();
+}
+
+/// Load what the list doesn't say about a container.
+pub fn inspect_container_extras(id: String, cx: &mut App) {
+  let container = id.clone();
+  let extras = ask_docker(
+    cx,
+    move |docker| async move { docker.container_extras(&container).await },
+  );
+  cx.spawn(async move |cx| match extras.await {
+    Ok(extras) => cx.update(|cx| {
+      docker_state(cx).update(cx, |state, cx| {
+        state.container_extras.insert(id, extras);
+        cx.emit(StateChanged::ContainerDetailsUpdated);
+      });
+    }),
+    Err(err) => tracing::debug!("Failed to inspect container {id}: {err:#}"),
+  })
+  .detach();
+}
+
+/// Follow a container's logs into `stream` until the returned task is dropped.
+pub fn follow_container_logs(id: &str, timestamps: bool, stream: Arc<LogStream>, cx: &mut App) -> Task<()> {
+  #[cfg(feature = "driver")]
+  if crate::services::is_demo() {
+    crate::demo::write_logs(&stream);
+  }
+  let id = id.to_string();
+  let tail = settings_state(cx).read(cx).settings.max_log_lines;
+  let feedback = Arc::clone(&stream);
+  let follow = ask_docker(cx, move |docker| async move {
+    let (sender, mut chunks) = tokio::sync::mpsc::channel(256);
+    let write = async {
+      while let Some(chunk) = chunks.recv().await {
+        stream.feed_bytes(chunk);
+      }
+    };
+    let (result, ()) = tokio::join!(docker.stream_container_logs(&id, Some(tail), timestamps, sender), write);
+    result
+  });
+  cx.spawn(async move |_| {
+    let ending = match follow.await {
+      Ok(()) => "End of logs".to_string(),
+      Err(err) => format!("{err:#}"),
+    };
+    feedback.feed_bytes(format!("\r\n\x1b[2m{ending}\x1b[0m\r\n").into_bytes());
+  })
+}
+
+pub fn create_container(options: crate::ui::docker::create_container::CreateContainerOptions, cx: &mut App) {
   let image_name = options.image.clone();
   let start_after = options.start_after_create;
   let task_id = start_task(cx, format!("Creating container from {image_name}..."));

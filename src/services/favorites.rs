@@ -33,7 +33,7 @@ pub fn is_favorite(item: &FavoriteRef, cx: &App) -> bool {
 /// `Selection` so the detail view opens immediately.
 pub fn open_favorite(item: &FavoriteRef, cx: &mut App) {
   if let Some(object) = ObjectRef::from_favorite(item) {
-    super::open_object(object, DetailTab::Info, cx);
+    super::open_object(&object, DetailTab::Info, cx);
     return;
   }
   let state = docker_state(cx);

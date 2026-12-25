@@ -16,8 +16,8 @@ use gpui_kit::{App, AppContext, IntoElement, ParentElement, Styled, Window, div,
 
 use crate::services;
 use crate::ui::components::{KvCreateDialog, KvResourceKind};
-use crate::ui::containers::CreateContainerDialog;
 use crate::ui::docker::build_image::BuildImageDialog;
+use crate::ui::docker::create_container::CreateContainerDialog;
 use crate::ui::docker::create_network::CreateNetworkDialog;
 use crate::ui::docker::create_volume::CreateVolumeDialog;
 use crate::ui::docker::lint_report::LintReportDialog;

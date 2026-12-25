@@ -246,7 +246,7 @@ impl NodeDetail {
                 .xsmall()
                 .on_click(move |_ev, _w, cx| {
                   services::open_object(
-                    ObjectRef {
+                    &ObjectRef {
                       kind: K8sKind::Pod,
                       name: name.clone(),
                       namespace: ns.clone(),

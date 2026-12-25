@@ -1,4 +1,4 @@
-use super::{DetailTab, ObjectRef};
+use super::DetailTab;
 use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
@@ -61,44 +61,6 @@ impl MachineDetailTab {
       MachineDetailTab::Logs => "Logs",
       MachineDetailTab::Terminal => "Terminal",
       MachineDetailTab::Files => "Files",
-    }
-  }
-}
-
-/// Tab indices for container detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum ContainerDetailTab {
-  #[default]
-  Info = 0,
-  Stats = 1,
-  Logs = 2,
-  Processes = 3,
-  Terminal = 4,
-  Files = 5,
-  Inspect = 6,
-}
-
-impl ContainerDetailTab {
-  pub const ALL: [ContainerDetailTab; 7] = [
-    ContainerDetailTab::Info,
-    ContainerDetailTab::Stats,
-    ContainerDetailTab::Logs,
-    ContainerDetailTab::Processes,
-    ContainerDetailTab::Terminal,
-    ContainerDetailTab::Files,
-    ContainerDetailTab::Inspect,
-  ];
-
-  pub fn label(self) -> &'static str {
-    match self {
-      ContainerDetailTab::Info => "Info",
-      ContainerDetailTab::Stats => "Stats",
-      ContainerDetailTab::Logs => "Logs",
-      ContainerDetailTab::Processes => "Processes",
-      ContainerDetailTab::Terminal => "Terminal",
-      ContainerDetailTab::Files => "Files",
-      ContainerDetailTab::Inspect => "Inspect",
     }
   }
 }
@@ -191,6 +153,13 @@ pub enum Selection {
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ContainerUsage {
+  /// `None` until there are two measurements to compare.
+  pub cpu_percent: Option<f64>,
+  pub memory: u64,
+}
+
 /// What inspecting an image adds to its entry in the list.
 #[derive(Clone, Debug, Default)]
 pub struct ImageDetails {
@@ -245,26 +214,8 @@ pub enum StateChanged {
     #[allow(dead_code)]
     machine_id: MachineId,
   },
-  /// Request to open a container with a specific tab
-  ContainerTabRequest {
-    container_id: String,
-    tab: ContainerDetailTab,
-  },
-  /// Request to open rename dialog for a container
-  RenameContainerRequest {
-    container_id: String,
-    current_name: String,
-  },
-  /// Request to open commit dialog for a container
-  CommitContainerRequest {
-    container_id: String,
-    container_name: String,
-  },
-  /// Request to open export dialog for a container
-  ExportContainerRequest {
-    container_id: String,
-    container_name: String,
-  },
+  /// Resource usage or inspected details of containers changed.
+  ContainerDetailsUpdated,
   // Services
   // Deployments
   /// Request to open Host Docker configuration dialog
@@ -314,6 +265,11 @@ pub struct DockerState {
 
   // Docker Data
   pub containers: Vec<ContainerInfo>,
+  /// By container ID, as last measured and inspected.
+  pub container_usage: std::collections::HashMap<String, ContainerUsage>,
+  pub container_extras: std::collections::HashMap<String, dockside_core::docker::ContainerExtras>,
+  /// Remembers the last measurement, which usage is relative to.
+  pub container_sampler: dockside_core::docker::StatsSampler,
   pub images: Vec<ImageInfo>,
   /// By image ID, which names the contents, so an entry stays true.
   pub image_details: std::collections::HashMap<String, ImageDetails>,
@@ -364,9 +320,7 @@ pub struct DockerState {
   /// Currently selected item - used by keyboard shortcuts
   pub selection: Selection,
   /// The detail tab to open once this object's screen is showing it.
-  pub requested_tab: Option<(ObjectRef, DetailTab)>,
-  /// IDs of containers ticked for bulk start/stop/restart/delete
-  pub selected_container_ids: std::collections::HashSet<String>,
+  pub requested_tab: Option<(String, DetailTab)>,
 
   // Loading states - general loading indicator
   pub is_loading: bool,
@@ -400,6 +354,9 @@ impl DockerState {
       docker_info: None,
       docker_error: None,
       containers: Vec::new(),
+      container_usage: std::collections::HashMap::new(),
+      container_extras: std::collections::HashMap::new(),
+      container_sampler: dockside_core::docker::StatsSampler::default(),
       images: Vec::new(),
       image_details: std::collections::HashMap::new(),
       image_scans: std::collections::HashMap::new(),
@@ -432,7 +389,6 @@ impl DockerState {
       active_detail_tab: 0,
       selection: Selection::None,
       requested_tab: None,
-      selected_container_ids: std::collections::HashSet::new(),
       is_loading: true,
       // Per-resource load states
       containers_state: LoadState::NotLoaded,
@@ -459,20 +415,6 @@ impl DockerState {
   // Selection management
   pub fn set_selection(&mut self, selection: Selection) {
     self.selection = selection;
-  }
-
-  pub fn toggle_bulk_container(&mut self, id: &str) {
-    if !self.selected_container_ids.remove(id) {
-      self.selected_container_ids.insert(id.to_string());
-    }
-  }
-
-  pub fn clear_bulk_container(&mut self) {
-    self.selected_container_ids.clear();
-  }
-
-  pub fn is_bulk_container_selected(&self, id: &str) -> bool {
-    self.selected_container_ids.contains(id)
   }
 
   // Machines
@@ -906,18 +848,6 @@ mod tests {
     assert!(matches!(loading, LoadState::Loading));
     assert!(matches!(loaded, LoadState::Loaded));
     assert!(matches!(error, LoadState::Error(_)));
-  }
-
-  #[test]
-  fn test_container_detail_tab() {
-    assert_eq!(ContainerDetailTab::ALL.len(), 7);
-    assert_eq!(ContainerDetailTab::Info.label(), "Info");
-    assert_eq!(ContainerDetailTab::Stats.label(), "Stats");
-    assert_eq!(ContainerDetailTab::Logs.label(), "Logs");
-    assert_eq!(ContainerDetailTab::Processes.label(), "Processes");
-    assert_eq!(ContainerDetailTab::Terminal.label(), "Terminal");
-    assert_eq!(ContainerDetailTab::Files.label(), "Files");
-    assert_eq!(ContainerDetailTab::Inspect.label(), "Inspect");
   }
 
   #[test]

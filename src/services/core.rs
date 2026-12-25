@@ -39,6 +39,15 @@ where
   })
 }
 
+/// The connected engine's address, for tools that make their own connection.
+pub fn docker_host() -> Option<String> {
+  let client = docker_client();
+  client
+    .try_read()
+    .ok()
+    .and_then(|docker| docker.as_ref().map(DockerClient::docker_host))
+}
+
 /// Like [`with_docker`], for reads whose caller shows the failure itself.
 pub fn ask_docker<F, Fut, R>(cx: &mut App, work: F) -> Task<anyhow::Result<R>>
 where

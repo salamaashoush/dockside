@@ -30,7 +30,6 @@ use crate::ui::cluster::ClusterView;
 use crate::ui::clusters::ClustersView;
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::compose::ComposeView;
-use crate::ui::containers::ContainersView;
 use crate::ui::dashboard::DashboardView;
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
@@ -44,7 +43,7 @@ use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::SetupDialog;
 use dockside_core::colima::MachineId;
-use dockside_core::docker::{ImageInfo, NetworkInfo, VolumeInfo};
+use dockside_core::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, K8sKind, PodInfo, PvcInfo,
   SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -58,7 +57,7 @@ pub struct DocksideApp {
   docker_state: Entity<DockerState>,
   machines_view: Entity<MachinesView>,
   prune_view: Entity<PruneView>,
-  containers_view: Entity<ContainersView>,
+  containers_view: Entity<DockerPage<ContainerInfo>>,
   compose_view: Entity<ComposeView>,
   volumes_view: Entity<DockerPage<VolumeInfo>>,
   images_view: Entity<DockerPage<ImageInfo>>,
@@ -148,7 +147,7 @@ impl DocksideApp {
     // Create self-contained views
     let machines_view = cx.new(|cx| MachinesView::new(window, cx));
     let prune_view = cx.new(PruneView::new);
-    let containers_view = cx.new(|cx| ContainersView::new(window, cx));
+    let containers_view = cx.new(|cx| DockerPage::new("Containers", window, cx));
     let compose_view = cx.new(|cx| ComposeView::new(window, cx));
     let volumes_view = cx.new(|cx| DockerPage::new("Volumes", window, cx));
     let images_view = cx.new(|cx| DockerPage::new("Images", window, cx));
@@ -1214,12 +1213,11 @@ impl Render for DocksideApp {
         let selection = this.docker_state.read(cx).selection.clone();
         match selection {
           Selection::Container(container) => {
-            crate::services::set_view(CurrentView::Containers, cx);
-            crate::services::open_container_logs(container.id, cx);
+            crate::services::open_container_tab(&container.id, DetailTab::Logs, cx);
           }
           Selection::Pod { name, namespace } => {
             crate::services::set_view(CurrentView::Pods, cx);
-            crate::services::open_object(ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Logs, cx);
+            crate::services::open_object(&ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Logs, cx);
           }
           _ => {
             window.push_notification(
@@ -1233,12 +1231,11 @@ impl Render for DocksideApp {
         let selection = this.docker_state.read(cx).selection.clone();
         match selection {
           Selection::Container(container) => {
-            crate::services::set_view(CurrentView::Containers, cx);
-            crate::services::open_container_terminal(container.id, cx);
+            crate::services::open_container_tab(&container.id, DetailTab::Terminal, cx);
           }
           Selection::Pod { name, namespace } => {
             crate::services::set_view(CurrentView::Pods, cx);
-            crate::services::open_object(ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Terminal, cx);
+            crate::services::open_object(&ObjectRef { kind: K8sKind::Pod, name, namespace }, DetailTab::Terminal, cx);
           }
           _ => {
             window.push_notification(
@@ -1252,8 +1249,7 @@ impl Render for DocksideApp {
         let selection = this.docker_state.read(cx).selection.clone();
         match selection {
           Selection::Container(container) => {
-            crate::services::set_view(CurrentView::Containers, cx);
-            crate::services::open_container_inspect(container.id, cx);
+            crate::services::open_container_tab(&container.id, DetailTab::Inspect, cx);
           }
           Selection::Image(image) => {
             crate::services::inspect_image(image.id, cx);

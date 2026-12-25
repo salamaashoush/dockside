@@ -52,8 +52,8 @@ pub enum Destructive {
     name: String,
   },
   /// Every container ticked in the list.
-  DeleteSelectedContainers {
-    count: usize,
+  DeleteContainers {
+    ids: Vec<String>,
   },
   KillContainer {
     id: String,
@@ -155,13 +155,13 @@ impl Destructive {
         "Files written inside it are lost. Named volumes are kept.".into(),
         "Delete",
       ),
-      Self::DeleteSelectedContainers { count: 1 } => (
+      Self::DeleteContainers { ids } if ids.len() == 1 => (
         "Delete 1 selected container?".into(),
         "Files written inside it are lost. Named volumes are kept.".into(),
         "Delete",
       ),
-      Self::DeleteSelectedContainers { count } => (
-        format!("Delete {count} selected containers?"),
+      Self::DeleteContainers { ids } => (
+        format!("Delete {} selected containers?", ids.len()),
         "Files written inside them are lost. Named volumes are kept.".into(),
         "Delete",
       ),
@@ -242,7 +242,11 @@ impl Destructive {
   fn run(self, cx: &mut App) {
     match self {
       Self::DeleteContainer { id, .. } => services::delete_container(id, cx),
-      Self::DeleteSelectedContainers { .. } => services::bulk_action_containers("delete", cx),
+      Self::DeleteContainers { ids } => {
+        for id in ids {
+          services::delete_container(id, cx);
+        }
+      }
       Self::KillContainer { id, .. } => services::kill_container(id, cx),
       Self::DeleteImage { id, .. } => services::delete_image(id, cx),
       Self::DeleteVolume { name } => services::delete_volume(name, cx),

@@ -165,25 +165,14 @@ fn kill_process_async(source: ProcessSource, pid: u32, signal: &str, cx: &mut Ap
           .spawn(async move { ColimaClient::run_command(profile.as_deref(), &cmd) })
           .await
       }
-      ProcessSource::DockerContainer { container_id } => {
-        let tokio_handle = services::Tokio::runtime_handle();
-        let client = services::docker_client();
-        let container_id = container_id.clone();
-        let kill_cmd = format!("kill -{signal_num} {pid}");
-
-        tracing::debug!("Killing process {pid} in container {container_id}: {kill_cmd}");
-        cx.background_executor()
-          .spawn(async move {
-            tokio_handle.block_on(async {
-              let guard = client.read().await;
-              match guard.as_ref() {
-                Some(c) => c.exec_command(&container_id, vec!["/bin/sh", "-c", &kill_cmd]).await,
-                None => Err(anyhow::anyhow!("Docker client not connected")),
-              }
-            })
+      ProcessSource::DockerContainer { .. } => cx
+        .update(|cx| {
+          services::ask_docker(cx, move |docker| async move {
+            docker.signal_process(pid, &signal_num).await
           })
-          .await
-      }
+        })
+        .await
+        .map(|()| String::new()),
       ProcessSource::Host => {
         // Kill process on local system (requires sudo for processes owned by other users)
         tracing::debug!("Killing local process {pid} with signal {signal_num}");
@@ -214,6 +203,12 @@ fn kill_process_async(source: ProcessSource, pid: u32, signal: &str, cx: &mut Ap
       }
       Err(e) => {
         error!("Failed to kill process {pid}: {e}");
+        let message = format!("Failed to stop process {pid}: {e:#}");
+        cx.update(|cx| {
+          services::dispatcher(cx).update(cx, |_, cx| {
+            cx.emit(services::DispatcherEvent::TaskFailed { error: message });
+          });
+        });
       }
     }
   })

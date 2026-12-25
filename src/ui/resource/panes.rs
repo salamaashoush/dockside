@@ -240,12 +240,15 @@ impl Render for ShellPane {
       Ok(shell) => shell.clone().into_any_element(),
       Err(reason) => v_flex()
         .size_full()
-        .child(message(
-          Icon::new(AppIcon::Terminal),
-          "No shell available",
-          reason.clone(),
-          cx,
-        ))
+        .child(
+          message(Icon::new(AppIcon::Terminal), "No shell available", reason.clone(), cx).child(
+            Button::new("retry-shell")
+              .label("Try again")
+              .outline()
+              .small()
+              .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+          ),
+        )
         .into_any_element(),
     };
     v_flex()

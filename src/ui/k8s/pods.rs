@@ -118,7 +118,7 @@ impl ObjectScreen for PodInfo {
     let object = ObjectRef::of(self);
     let open = |label: &'static str, icon: AppIcon, tab: DetailTab| {
       let object = object.clone();
-      Action::new(label, icon, move |_, cx| services::open_object(object.clone(), tab, cx))
+      Action::new(label, icon, move |_, cx| services::open_object(&object, tab, cx))
     };
     let (name, namespace) = (self.name.clone(), self.namespace.clone());
     let mut actions = vec![

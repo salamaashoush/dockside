@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use gpui_kit::component::{
   ActiveTheme, IconName, Sizable,
   button::{Button, ButtonVariants},
+  checkbox::Checkbox,
   h_flex,
 };
 use gpui_kit::{
@@ -10,9 +13,17 @@ use gpui_kit::{
 };
 
 use super::{Action, Cell, ColumnSpec, Resource};
-use crate::ui::components::{Tone, link_chip, status_dot};
+use crate::ui::components::{Tone, link_chip, meta_chip, status_dot};
 
 const ACTIONS_WIDTH: f32 = 44.;
+const TICK_WIDTH: f32 = 40.;
+
+/// What a column shows.
+enum Part {
+  Tick,
+  Value(&'static ColumnSpec),
+  Actions,
+}
 
 /// Rows after filtering and sorting. Recomputed when an input changes, never
 /// while painting.
@@ -21,6 +32,8 @@ pub(super) struct ResourceTable<R: Resource> {
   total: usize,
   filter: String,
   sort: Option<(&'static str, bool)>,
+  can_tick: bool,
+  ticked: HashSet<SharedString>,
   /// The detail pane is open, so only primary columns fit.
   compact: bool,
   /// Width the columns share. Zero until the first layout.
@@ -34,6 +47,8 @@ impl<R: Resource> ResourceTable<R> {
       total: 0,
       filter: String::new(),
       sort: None,
+      can_tick: !R::bulk_actions().is_empty(),
+      ticked: HashSet::new(),
       compact: false,
       available: px(0.),
     }
@@ -41,6 +56,30 @@ impl<R: Resource> ResourceTable<R> {
 
   pub fn rows(&self) -> &[R] {
     &self.rows
+  }
+
+  pub fn ticked(&self) -> &HashSet<SharedString> {
+    &self.ticked
+  }
+
+  pub fn untick_all(&mut self) {
+    self.ticked.clear();
+  }
+
+  fn tick(&mut self, id: SharedString) {
+    if !self.ticked.remove(&id) {
+      self.ticked.insert(id);
+    }
+  }
+
+  /// Tick every row that is shown, or none when all of them already are.
+  fn tick_shown(&mut self) {
+    let shown: HashSet<SharedString> = self.rows.iter().map(R::id).collect();
+    if shown.is_subset(&self.ticked) {
+      self.ticked.clear();
+    } else {
+      self.ticked.extend(shown);
+    }
   }
 
   pub fn total(&self) -> usize {
@@ -70,17 +109,22 @@ impl<R: Resource> ResourceTable<R> {
   }
 
   /// The first column takes whatever width the others leave.
-  fn width(&self, col_ix: usize, spec: &ColumnSpec) -> Pixels {
-    if col_ix > 0 {
+  fn width(&self, spec: &ColumnSpec) -> Pixels {
+    if !self.is_first(spec) {
       return px(spec.width);
     }
-    let total: f32 = self.columns().map(|column| column.width).sum::<f32>() + ACTIONS_WIDTH;
+    let tick = if self.can_tick { TICK_WIDTH } else { 0. };
+    let total: f32 = self.columns().map(|column| column.width).sum::<f32>() + ACTIONS_WIDTH + tick;
     px(spec.width).max(px(spec.width) + self.available - px(total))
   }
 
   pub fn reload(&mut self, cx: &App) {
     let mut rows = R::all(cx);
     self.total = rows.len();
+    if !self.ticked.is_empty() {
+      let existing: HashSet<SharedString> = rows.iter().map(R::id).collect();
+      self.ticked.retain(|id| existing.contains(id));
+    }
     if !self.filter.is_empty() {
       rows.retain(|row| matches(row, &self.filter, cx));
     }
@@ -99,8 +143,20 @@ impl<R: Resource> ResourceTable<R> {
     R::COLUMNS.iter().filter(move |column| !(compact && column.secondary))
   }
 
-  fn spec(&self, col_ix: usize) -> Option<&'static ColumnSpec> {
-    self.columns().nth(col_ix)
+  fn is_first(&self, spec: &ColumnSpec) -> bool {
+    self.columns().next().is_some_and(|first| first.key == spec.key)
+  }
+
+  fn part(&self, col_ix: usize) -> Part {
+    let value_ix = if self.can_tick {
+      match col_ix.checked_sub(1) {
+        None => return Part::Tick,
+        Some(ix) => ix,
+      }
+    } else {
+      col_ix
+    };
+    self.columns().nth(value_ix).map_or(Part::Actions, Part::Value)
   }
 }
 
@@ -175,9 +231,12 @@ pub(super) fn render_cell(cell: Cell, is_first: bool, row: &SharedString, cx: &A
     Cell::Links(links) => h_flex()
       .gap_1()
       .overflow_hidden()
-      .children(links.into_iter().map(|host| {
-        let url = format!("http://{host}");
-        link_chip(SharedString::from(format!("{row}-{host}")), host, url, cx)
+      .children(links.into_iter().map(|(label, url)| match url {
+        Some(url) => {
+          let id = SharedString::from(format!("{row}-{label}"));
+          link_chip(id, label, url.to_string(), cx).into_any_element()
+        }
+        None => meta_chip(label, cx).into_any_element(),
       }))
       .into_any_element(),
   };
@@ -190,7 +249,7 @@ pub(super) fn render_cell(cell: Cell, is_first: bool, row: &SharedString, cx: &A
 
 impl<R: Resource> TableDelegate for ResourceTable<R> {
   fn columns_count(&self, _cx: &App) -> usize {
-    self.columns().count() + 1
+    self.columns().count() + 1 + usize::from(self.can_tick)
   }
 
   fn rows_count(&self, _cx: &App) -> usize {
@@ -198,15 +257,13 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
   }
 
   fn column(&self, col_ix: usize, _cx: &App) -> Column {
-    let Some(spec) = self.spec(col_ix) else {
-      return Column::new("actions", "")
-        .width(px(ACTIONS_WIDTH))
-        .resizable(false)
-        .movable(false);
+    let fixed = |key: &'static str, width: f32| Column::new(key, "").width(px(width)).resizable(false).movable(false);
+    let spec = match self.part(col_ix) {
+      Part::Tick => return fixed("tick", TICK_WIDTH),
+      Part::Actions => return fixed("actions", ACTIONS_WIDTH),
+      Part::Value(spec) => spec,
     };
-    let column = Column::new(spec.key, spec.name)
-      .width(self.width(col_ix, spec))
-      .movable(false);
+    let column = Column::new(spec.key, spec.name).width(self.width(spec)).movable(false);
     match self.sort {
       Some((key, true)) if key == spec.key => column.ascending(),
       Some((key, false)) if key == spec.key => column.descending(),
@@ -220,6 +277,18 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
     _window: &mut Window,
     cx: &mut Context<'_, TableState<Self>>,
   ) -> impl IntoElement {
+    if matches!(self.part(col_ix), Part::Tick) {
+      let all = !self.rows.is_empty() && self.rows.iter().all(|row| self.ticked.contains(&row.id()));
+      return h_flex().h_full().pl_2().child(
+        Checkbox::new("tick-all")
+          .checked(all)
+          .accessibility_label(format!("Select all {}", R::NOUN.many))
+          .on_click(cx.listener(|table, _, _, cx| {
+            table.delegate_mut().tick_shown();
+            cx.notify();
+          })),
+      );
+    }
     div()
       .w_full()
       .when(col_ix == 0, Styled::pl_2)
@@ -233,11 +302,11 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
     _window: &mut Window,
     cx: &mut Context<'_, TableState<Self>>,
   ) {
-    self.sort = self.spec(col_ix).and_then(|spec| match sort {
-      ColumnSort::Ascending => Some((spec.key, true)),
-      ColumnSort::Descending => Some((spec.key, false)),
-      ColumnSort::Default => None,
-    });
+    self.sort = match (self.part(col_ix), sort) {
+      (Part::Value(spec), ColumnSort::Ascending) => Some((spec.key, true)),
+      (Part::Value(spec), ColumnSort::Descending) => Some((spec.key, false)),
+      _ => None,
+    };
     self.reload(cx);
     cx.notify();
   }
@@ -266,19 +335,39 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
       return div().into_any_element();
     };
     let id = row.id();
-    let Some(spec) = self.spec(col_ix) else {
-      let row = row.clone();
-      return h_flex()
-        .justify_end()
-        .child(
-          Button::new(SharedString::from(format!("row-actions-{id}")))
-            .icon(IconName::Ellipsis)
-            .ghost()
-            .xsmall()
-            .tooltip(format!("Actions for {}", row.title()))
-            .dropdown_menu(move |menu, _, cx| action_menu(menu, row.actions(cx))),
-        )
-        .into_any_element();
+    let spec = match self.part(col_ix) {
+      Part::Value(spec) => spec,
+      Part::Tick => {
+        let checked = self.ticked.contains(&id);
+        return h_flex()
+          .h_full()
+          .pl_2()
+          .child(
+            Checkbox::new(SharedString::from(format!("tick-{id}")))
+              .checked(checked)
+              .accessibility_label(format!("Select {}", row.title()))
+              .on_click(cx.listener(move |table, _, _, cx| {
+                cx.stop_propagation();
+                table.delegate_mut().tick(id.clone());
+                cx.notify();
+              })),
+          )
+          .into_any_element();
+      }
+      Part::Actions => {
+        let row = row.clone();
+        return h_flex()
+          .justify_end()
+          .child(
+            Button::new(SharedString::from(format!("row-actions-{id}")))
+              .icon(IconName::Ellipsis)
+              .ghost()
+              .xsmall()
+              .tooltip(format!("Actions for {}", row.title()))
+              .dropdown_menu(move |menu, _, cx| action_menu(menu, row.actions(cx))),
+          )
+          .into_any_element();
+      }
     };
     render_cell(row.cell(spec.key, cx), col_ix == 0, &id, cx)
   }
@@ -288,7 +377,10 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
   }
 
   fn cell_label(&self, row_ix: usize, col_ix: usize, cx: &App) -> Option<SharedString> {
-    Some(self.rows.get(row_ix)?.cell(self.spec(col_ix)?.key, cx).label())
+    let Part::Value(spec) = self.part(col_ix) else {
+      return None;
+    };
+    Some(self.rows.get(row_ix)?.cell(spec.key, cx).label())
   }
 
   fn row_label(&self, row_ix: usize, _cx: &App) -> Option<SharedString> {

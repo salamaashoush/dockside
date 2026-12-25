@@ -20,6 +20,9 @@ pub enum DetailTab {
   Data,
   Pods,
   Jobs,
+  Stats,
+  Processes,
+  Inspect,
   Containers,
   Layers,
   Vulnerabilities,
@@ -38,6 +41,9 @@ impl DetailTab {
       Self::Data => "Data",
       Self::Pods => "Pods",
       Self::Jobs => "Jobs",
+      Self::Stats => "Stats",
+      Self::Processes => "Processes",
+      Self::Inspect => "Inspect",
       Self::Containers => "Containers",
       Self::Layers => "Layers",
       Self::Vulnerabilities => "Vulnerabilities",
@@ -96,6 +102,11 @@ macro_rules! object_variants {
           name: object.name().to_string(),
           namespace: object.namespace().to_string(),
         }
+      }
+
+      /// Identifies the object among everything Dockside shows.
+      pub fn key(&self) -> String {
+        format!("{:?}/{}/{}", self.kind, self.namespace, self.name)
       }
 
       pub fn view(&self) -> CurrentView {
@@ -167,6 +178,10 @@ mod tests {
     assert_eq!(DetailTab::Logs.label(), "Logs");
     assert_eq!(DetailTab::Terminal.label(), "Terminal");
     assert_eq!(DetailTab::Describe.label(), "Describe");
+    assert_eq!(DetailTab::Stats.label(), "Stats");
+    assert_eq!(DetailTab::Processes.label(), "Processes");
+    assert_eq!(DetailTab::Files.label(), "Files");
+    assert_eq!(DetailTab::Inspect.label(), "Inspect");
     assert_eq!(DetailTab::Yaml.label(), "YAML");
     assert_eq!(DetailTab::default(), DetailTab::Info);
   }

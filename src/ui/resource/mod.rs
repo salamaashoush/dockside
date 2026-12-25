@@ -79,7 +79,8 @@ pub enum Cell {
   Status(SharedString, Tone),
   /// Text whose order is not alphabetical, such as ages and sizes.
   Ranked(SharedString, i64),
-  Links(Vec<SharedString>),
+  /// Labels, and the URL each opens if it has one.
+  Links(Vec<(SharedString, Option<SharedString>)>),
   /// Text that opens a URL.
   Link(SharedString, SharedString),
   /// A status whose order is not alphabetical, such as a severity.
@@ -106,7 +107,10 @@ impl Cell {
       | Self::Ranked(text, _)
       | Self::Link(text, _)
       | Self::RankedStatus(text, ..) => text.clone(),
-      Self::Links(links) => links.join(", ").into(),
+      Self::Links(links) => {
+        let labels: Vec<&str> = links.iter().map(|(label, _)| label.as_ref()).collect();
+        labels.join(", ").into()
+      }
     }
   }
 
@@ -193,6 +197,34 @@ impl Action {
   }
 }
 
+type RunOnAll = fn(Vec<String>, &mut Window, &mut App);
+
+/// A command on every ticked resource. It is given their ids.
+#[derive(Clone)]
+pub struct BulkAction {
+  label: &'static str,
+  icon: AppIcon,
+  destructive: bool,
+  run: RunOnAll,
+}
+
+impl BulkAction {
+  pub fn new(label: &'static str, icon: AppIcon, run: RunOnAll) -> Self {
+    Self {
+      label,
+      icon,
+      destructive: false,
+      run,
+    }
+  }
+
+  #[must_use]
+  pub fn destructive(mut self) -> Self {
+    self.destructive = true;
+    self
+  }
+}
+
 /// The content of a detail tab. Lives until another resource is selected, or
 /// longer while it holds unsaved edits.
 pub struct Pane {
@@ -235,6 +267,10 @@ pub trait Resource: Clone + 'static {
   fn status(&self) -> Option<(SharedString, Tone)>;
   fn sections(&self, cx: &App) -> Vec<Section>;
   fn actions(&self, cx: &App) -> Vec<Action>;
+  /// Commands on several at once. Rows can be ticked when there are any.
+  fn bulk_actions() -> Vec<BulkAction> {
+    Vec::new()
+  }
   /// Commands on the collection as a whole, offered beside the filter.
   fn collection_actions() -> Vec<Action> {
     Vec::new()

@@ -13,7 +13,7 @@ use gpui_kit::component::{
   v_flex,
 };
 use gpui_kit::{
-  AnyElement, App, Context, Entity, Focusable, FontWeight, IntoElement, KeyDownEvent, Render, SharedString,
+  AnyElement, App, Context, Div, Entity, Focusable, FontWeight, IntoElement, KeyDownEvent, Render, SharedString,
   Subscription, Task, Window, div, prelude::*, px, rems,
 };
 
@@ -51,6 +51,8 @@ impl<R: Resource> ResourceScreen<R> {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder(format!("Filter {}", R::NOUN.many)));
 
     let subscriptions = vec![
+      // Ticking a row changes the toolbar.
+      cx.observe(&table, |_, _, cx| cx.notify()),
       cx.subscribe_in(&table, window, |this, _, event, _, cx| match event {
         TableEvent::SelectRow(ix) => {
           let row = this.table.read(cx).delegate().rows().get(*ix).cloned();
@@ -109,6 +111,7 @@ impl<R: Resource> ResourceScreen<R> {
   fn reload(&mut self, cx: &mut Context<'_, Self>) {
     let selected_id = R::selected_id(cx);
     let previous = self.selected.as_ref().map(R::id);
+    let previous_status = self.selected.as_ref().and_then(R::status);
     self.selected = selected_id
       .as_ref()
       .and_then(|id| R::all(cx).into_iter().find(|row| row.id() == *id));
@@ -117,6 +120,11 @@ impl<R: Resource> ResourceScreen<R> {
       if let Some(row) = self.selected.clone() {
         row.opened(cx);
       }
+    } else if let Some(row) = self.selected.clone()
+      && row.status() != previous_status
+    {
+      // What the details said about the old status no longer holds.
+      row.opened(cx);
     }
     if let Some(tab) = self.selected.clone().and_then(|row| row.take_requested_tab(cx)) {
       self.tab = tab;
@@ -183,6 +191,68 @@ impl<R: Resource> ResourceScreen<R> {
         table.set_selected_row(0, cx);
       }
     });
+  }
+
+  /// Takes the toolbar's place while rows are ticked.
+  fn render_bulk_bar(&self, cx: &mut Context<'_, Self>) -> Option<Div> {
+    let ticked = self.table.read(cx).delegate().ticked();
+    if ticked.is_empty() {
+      return None;
+    }
+    let ids: Vec<String> = ticked.iter().map(ToString::to_string).collect();
+    let table = self.table.clone();
+    let clear = move |cx: &mut App| {
+      table.update(cx, |table, cx| {
+        table.delegate_mut().untick_all();
+        cx.notify();
+      });
+    };
+    let clear_after = clear.clone();
+    Some(
+      h_flex()
+        .flex_shrink_0()
+        .px_4()
+        .py_2()
+        .gap_2()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().list_active)
+        .child(
+          div()
+            .flex_1()
+            .text_sm()
+            .child(format!("{} selected", R::NOUN.count(ids.len()))),
+        )
+        .children(R::bulk_actions().into_iter().map(|action| {
+          let (ids, clear) = (ids.clone(), clear_after.clone());
+          Button::new(action.label)
+            .label(action.label)
+            .icon(action.icon)
+            .small()
+            .map(|button| {
+              if action.destructive {
+                button.danger()
+              } else {
+                button.outline()
+              }
+            })
+            .on_click(move |_, window, cx| {
+              (action.run)(ids.clone(), window, cx);
+              // A question may still be cancelled, so keep the ticks for it.
+              if !action.destructive {
+                clear(cx);
+              }
+            })
+        }))
+        .child(
+          Button::new("clear-ticks")
+            .icon(IconName::Close)
+            .ghost()
+            .small()
+            .tooltip("Clear selection")
+            .on_click(move |_, _, cx| clear(cx)),
+        ),
+    )
   }
 
   fn render_toolbar(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<R> {
@@ -384,7 +454,10 @@ impl<R: Resource> ResourceScreen<R> {
 impl<R: Resource> Render for ResourceScreen<R> {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     self.is_visible = true;
-    let toolbar = self.render_toolbar(cx);
+    let toolbar = match self.render_bulk_bar(cx) {
+      Some(bar) => bar.into_any_element(),
+      None => self.render_toolbar(cx).into_any_element(),
+    };
     let list = self.render_list(cx);
     let detail = self
       .selected

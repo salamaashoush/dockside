@@ -382,7 +382,7 @@ impl ComposeView {
     cx: &mut Context<'_, Self>,
   ) -> impl IntoElement {
     let colors = cx.theme().colors;
-    let tone = crate::ui::containers::container_tone(service.state);
+    let tone = crate::ui::docker::container_tone(service.state);
     let status_text = container.map_or_else(|| service.state.to_string(), |c| c.status.clone());
     let mut ports: Vec<(u16, u16, bool)> = container
       .map(|c| {

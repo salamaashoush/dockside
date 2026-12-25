@@ -214,6 +214,34 @@ impl DockerClient {
     result
   }
 
+  /// Signal a process of a container by the number [`get_container_processes`]
+  /// reports, which is the engine's own and means nothing inside the
+  /// container.
+  ///
+  /// [`get_container_processes`]: Self::get_container_processes
+  pub async fn signal_process(&self, pid: u32, signal: &str) -> Result<()> {
+    self.ensure_helper_image().await?;
+    let config = ContainerCreateBody {
+      image: Some(HELPER_IMAGE.to_string()),
+      cmd: Some(vec!["kill".into(), format!("-{signal}"), pid.to_string()]),
+      labels: Some(HashMap::from([(HELPER_LABEL.to_string(), "true".to_string())])),
+      network_disabled: Some(true),
+      host_config: Some(HostConfig {
+        pid_mode: Some("host".to_string()),
+        ..Default::default()
+      }),
+      ..Default::default()
+    };
+    let id = self
+      .client()?
+      .create_container(None::<CreateContainerOptions>, config)
+      .await?
+      .id;
+    let result = self.wait_for_helper(&id).await;
+    self.remove_helper(&id).await.ok();
+    result
+  }
+
   async fn wait_for_helper(&self, id: &str) -> Result<()> {
     let docker = self.client()?;
     docker.start_container(id, None::<StartContainerOptions>).await?;

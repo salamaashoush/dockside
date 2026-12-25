@@ -3,8 +3,7 @@
 use gpui_kit::App;
 
 use crate::state::{
-  ContainerDetailTab, CurrentView, DetailTab, MachineDetailTab, ObjectRef, Selection, StateChanged, docker_state,
-  settings_state,
+  CurrentView, DetailTab, MachineDetailTab, ObjectRef, Selection, StateChanged, docker_state, settings_state,
 };
 use dockside_core::colima::MachineId;
 
@@ -57,50 +56,20 @@ pub fn restore_last_view(cx: &mut App) {
   });
 }
 
-// ==================== Container Tab Navigation ====================
-
-/// Open a container's terminal tab
-pub fn open_container_terminal(id: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ContainerTabRequest {
-      container_id: id,
-      tab: ContainerDetailTab::Terminal,
-    });
-  });
+/// Show one container with `tab` open, whatever view is open now.
+pub fn open_container_tab(id: &str, tab: DetailTab, cx: &mut App) {
+  docker_state(cx).update(cx, |state, _| state.requested_tab = Some((id.to_string(), tab)));
+  open_container(id, cx);
 }
 
-/// Open a container's logs tab
-pub fn open_container_logs(id: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ContainerTabRequest {
-      container_id: id,
-      tab: ContainerDetailTab::Logs,
-    });
-  });
-}
-
-/// Open a container's inspect tab
-pub fn open_container_inspect(id: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ContainerTabRequest {
-      container_id: id,
-      tab: ContainerDetailTab::Inspect,
-    });
-  });
-}
-
-/// Open a container's files tab
-pub fn open_container_files(id: String, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::ContainerTabRequest {
-      container_id: id,
-      tab: ContainerDetailTab::Files,
-    });
-  });
+/// The tab something asked to open for the resource with this key, once.
+pub fn take_requested_tab(key: &str, cx: &mut App) -> Option<DetailTab> {
+  docker_state(cx).update(cx, |state, _| {
+    state
+      .requested_tab
+      .take_if(|(requested, _)| requested == key)
+      .map(|(_, tab)| tab)
+  })
 }
 
 // ==================== Machine Tab Navigation ====================
@@ -149,11 +118,11 @@ pub fn open_node_yaml(name: String, cx: &mut App) {
 }
 
 /// Show one Kubernetes object, whatever view is open now.
-pub fn open_object(object: ObjectRef, tab: DetailTab, cx: &mut App) {
+pub fn open_object(object: &ObjectRef, tab: DetailTab, cx: &mut App) {
   docker_state(cx).update(cx, |state, cx| {
     state.set_view(object.view());
     state.set_selection(object.selection());
-    state.requested_tab = Some((object, tab));
+    state.requested_tab = Some((object.key(), tab));
     cx.emit(StateChanged::ViewChanged);
     cx.emit(StateChanged::SelectionChanged);
   });

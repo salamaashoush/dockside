@@ -15,6 +15,8 @@ pub enum TerminalSessionType {
   ColimaSsh { profile: Option<String> },
   /// Exec into a Docker container
   DockerExec {
+    /// The engine that runs it, in the form `DOCKER_HOST` takes.
+    host: String,
     container_id: String,
     shell: Option<String>,
   },
@@ -35,8 +37,12 @@ impl TerminalSessionType {
     Self::ColimaSsh { profile }
   }
 
-  pub fn docker_exec(container_id: String, shell: Option<String>) -> Self {
-    Self::DockerExec { container_id, shell }
+  pub fn docker_exec(host: String, container_id: String, shell: Option<String>) -> Self {
+    Self::DockerExec {
+      host,
+      container_id,
+      shell,
+    }
   }
 
   pub fn kubectl_exec(
@@ -73,8 +79,14 @@ impl TerminalSessionType {
         }
         ("colima", args)
       }
-      Self::DockerExec { container_id, shell } => {
+      Self::DockerExec {
+        host,
+        container_id,
+        shell,
+      } => {
+        // Without this docker uses whichever context is active in the shell.
         let mut args = vec![
+          format!("--host={host}"),
           "exec".to_string(),
           "-it".to_string(),
           "-e".to_string(),
@@ -234,6 +246,17 @@ impl TerminalShared {
 #[cfg(all(test, unix))]
 mod tests {
   use super::*;
+
+  #[cfg(unix)]
+  #[test]
+  fn a_container_shell_runs_on_its_own_engine() {
+    let session = TerminalSessionType::docker_exec("unix:///run/other.sock".into(), "abc".into(), None);
+    let (program, args) = session.command_line();
+    assert_eq!(
+      (program, args[0].as_str(), args[1].as_str()),
+      ("docker", "--host=unix:///run/other.sock", "exec")
+    );
+  }
 
   #[test]
   fn pod_shells_open_on_the_selected_cluster() {

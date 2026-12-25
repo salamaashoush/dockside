@@ -452,7 +452,13 @@ impl ObjectScreen for IngressInfo {
     match column {
       // Wildcard hosts are patterns, not addresses a browser can open.
       "hosts" if self.hosts.iter().any(|host| host.contains('*')) => Cell::Code(self.hosts.join(", ").into()),
-      "hosts" => Cell::Links(lines(&self.hosts)),
+      "hosts" => Cell::Links(
+        self
+          .hosts
+          .iter()
+          .map(|host| (host.clone().into(), Some(format!("http://{host}").into())))
+          .collect(),
+      ),
       "class" => Cell::optional(self.class_name.as_ref()),
       _ => Cell::Code(self.addresses.join(", ").into()),
     }

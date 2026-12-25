@@ -326,33 +326,6 @@ impl RenderOnce for ResourceRow {
   }
 }
 
-/// Muted label above a group of rows inside a list.
-pub fn section_label(text: impl Into<SharedString>, count: Option<usize>, cx: &App) -> gpui_kit::Div {
-  let colors = cx.theme().colors;
-  h_flex()
-    .w_full()
-    .px(px(8.))
-    .pt(px(12.))
-    .pb(px(4.))
-    .gap(px(6.))
-    .items_center()
-    .child(
-      div()
-        .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.muted_foreground)
-        .child(text.into()),
-    )
-    .when_some(count, |el, n| {
-      el.child(
-        div()
-          .text_xs()
-          .text_color(colors.muted_foreground.opacity(0.7))
-          .child(n.to_string()),
-      )
-    })
-}
-
 /// One settings line: label and description on the left, control on the
 /// right. Used by Settings and every toggle list (Prune, feature flags).
 pub fn setting_row(

@@ -65,7 +65,7 @@ impl Render for RelatedPane {
           .child(div().flex_1().min_w_0().truncate().text_sm().child(object.name.clone()))
           .child(div().text_sm().text_color(muted).child(row.meta))
           .child(div().text_sm().child(row.status))
-          .on_click(move |_, _, cx| services::open_object(object.clone(), DetailTab::Info, cx))
+          .on_click(move |_, _, cx| services::open_object(&object, DetailTab::Info, cx))
       })),
     ))
   }

@@ -141,7 +141,7 @@ impl<T: ObjectScreen> Resource for T {
     let mut actions = ObjectScreen::actions(self);
     actions.push(Action::new("View YAML", gpui_kit::component::IconName::File, {
       let object = object.clone();
-      move |_, cx| services::open_object(object.clone(), DetailTab::Yaml, cx)
+      move |_, cx| services::open_object(&object, DetailTab::Yaml, cx)
     }));
     actions.push(Action::new("Copy name", AppIcon::Copy, {
       let name = object.name.clone();
@@ -225,12 +225,6 @@ impl<T: ObjectScreen> Resource for T {
   }
 
   fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    let object = ObjectRef::of(self);
-    docker_state(cx).update(cx, |state, _| {
-      state
-        .requested_tab
-        .take_if(|(requested, _)| *requested == object)
-        .map(|(_, tab)| tab)
-    })
+    services::take_requested_tab(&ObjectRef::of(self).key(), cx)
   }
 }
