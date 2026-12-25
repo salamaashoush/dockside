@@ -1,0 +1,4 @@
+[env]
+# Dev builds otherwise compile the terminal core in Zig's Debug mode, which
+# parses output hundreds of times slower.
+LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"

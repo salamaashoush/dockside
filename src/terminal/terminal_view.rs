@@ -1,557 +1,439 @@
-//! Terminal view component with full keyboard support
-//!
-//! Provides a terminal UI that supports:
-//! - Full keyboard input (all Ctrl, Alt, function keys)
-//! - Per-cell colors and styling
-//! - Mouse wheel scrolling
-//! - Dynamic terminal resize based on container bounds
-//! - vim, nano, htop, and other full-screen applications
+//! The terminal view: draws a [`TerminalSource`] and routes keyboard, mouse,
+//! clipboard and search input to it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::time::Duration;
 
-use gpui::{
-  App, Bounds, ClipboardItem, Context, FocusHandle, Focusable, Hsla, InteractiveElement, KeyDownEvent, MouseButton,
-  MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollWheelEvent, Styled, Window,
-  div, hsla, prelude::*, px,
-};
-use gpui_component::{
-  Icon, IconName,
+use gpui_kit::component::{
+  ActiveTheme, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
-  theme::ActiveTheme,
+  input::{Input, InputEvent, InputState},
   v_flex,
 };
+use gpui_kit::{
+  App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, KeyDownEvent,
+  MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString,
+  Subscription, Task, Window, div, prelude::*, px, relative,
+};
+use parking_lot::Mutex;
 
-use super::{PtyTerminal, TerminalSessionType, grid_element::GridMetrics};
-use crate::state::{TerminalCursorStyle, settings_state};
+use super::grid_element::{GridMetrics, TerminalGrid};
+use super::selection::{GridCell, Selection, find_matches};
+use super::{KeyInput, LogStream, PtyTerminal, TerminalContent, TerminalSessionType, TerminalSource};
+use crate::state::settings_state;
 
-/// Cell in scroll-aware coords. `col` is the viewport column (cols don't
-/// move with scrolling). `abs_row` is `viewport_row - scroll_offset` at
-/// record time, so it stays attached to the same line of content as the
-/// user scrolls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AbsCell {
-  col: u16,
-  abs_row: i32,
+const CURSOR_BLINK: Duration = Duration::from_millis(530);
+/// Pause between redraws while output is streaming.
+const FRAME: Duration = Duration::from_millis(16);
+const DRAG_SCROLL: Duration = Duration::from_millis(33);
+const DEFAULT_FONT: &str = "DejaVu Sans Mono";
+
+struct Search {
+  input: Entity<InputState>,
+  _changed: Subscription,
 }
 
-/// Normalized absolute selection (start precedes end in reading order).
-#[derive(Debug, Clone, Copy)]
-struct AbsSelection {
-  start: AbsCell,
-  end: AbsCell,
-}
-
-/// Active drag-selection state in scroll-aware cell coords.
-#[derive(Debug, Clone)]
-struct SelectionState {
-  anchor: AbsCell,
-  focus: AbsCell,
-  /// Mouse button still held — keep extending on move.
-  dragging: bool,
-  /// Cell content captured per `abs_row` while the row was visible in the
-  /// viewport. Lets copy work even after the row has scrolled out.
-  captured: std::collections::HashMap<i32, Vec<super::TerminalCell>>,
-}
-
-impl SelectionState {
-  fn normalized(&self) -> AbsSelection {
-    let (a, b) = (self.anchor, self.focus);
-    let (start, end) = if a.abs_row < b.abs_row || (a.abs_row == b.abs_row && a.col <= b.col) {
-      (a, b)
-    } else {
-      (b, a)
-    };
-    AbsSelection { start, end }
-  }
-  fn is_empty(&self) -> bool {
-    self.anchor == self.focus
-  }
-  fn new(anchor: AbsCell, focus: AbsCell, dragging: bool) -> Self {
-    Self {
-      anchor,
-      focus,
-      dragging,
-      captured: std::collections::HashMap::new(),
-    }
-  }
-}
-
-/// Convert a viewport cell at the given view scroll into an `AbsCell`.
-fn viewport_to_abs(col: u16, viewport_row: u16, view_scroll: i32) -> AbsCell {
-  AbsCell {
-    col,
-    abs_row: i32::from(viewport_row) - view_scroll,
-  }
-}
-
-/// A functional terminal view with full keyboard and color support
 pub struct TerminalView {
-  terminal: Option<Arc<dyn super::TerminalSource>>,
-  /// Session type for PTY-backed views; `None` for log-stream views.
-  session_type: Option<TerminalSessionType>,
+  source: Option<Arc<dyn TerminalSource>>,
+  /// What to start again on reconnect; `None` for log streams.
+  session: Option<TerminalSessionType>,
+  /// The session could not be started at all.
+  start_error: Option<String>,
   focus_handle: FocusHandle,
-  font_size: f32,
-  line_height: f32,
-  char_width: f32,
-  cursor_style: TerminalCursorStyle,
-  is_connected: bool,
-  error: Option<String>,
-  /// View-level scroll offset (lines from bottom, 0 = at bottom)
-  scroll_offset: usize,
-  /// Last known terminal size (cols, rows) for resize detection
-  last_size: (u16, u16),
-  /// Cursor blink phase. `true` = visible, `false` = hidden during blink off-phase.
-  cursor_visible_phase: bool,
-  /// Active text selection in scroll-aware cell coords.
-  selection: Option<SelectionState>,
-  /// Live cell-grid metrics published by the grid element each frame.
-  /// Read on mouse events to convert pixel coords back to cell coords.
-  grid_metrics: Arc<Mutex<Option<GridMetrics>>>,
-  /// Our own running count of how far the viewport has been scrolled up
-  /// from the active area (positive = into history, 0 = at bottom).
-  /// libghostty does NOT expose a scroll-offset on its snapshot — every
-  /// snapshot just contains "the current viewport rows" — so we have to
-  /// keep this counter ourselves and feed it into selection coord math.
-  view_scroll: i32,
-  /// Last mouse position observed during a drag. The auto-scroll loop
-  /// polls this to decide whether to scroll the viewport.
-  last_drag_pos: Option<Point<Pixels>>,
-  /// True while the auto-scroll-during-drag task is running. Prevents
-  /// spawning duplicates when re-entering drag.
-  drag_scroll_running: bool,
-  /// Find-bar state. Toggled with Cmd+F / Ctrl+F. When `visible`, the
-  /// query field is rendered above the grid and viewport matches are
-  /// highlighted.
-  search_visible: bool,
-  search_query: String,
-  search_input: Option<gpui::Entity<gpui_component::input::InputState>>,
+  cursor_on: bool,
+  selection: Option<Selection>,
+  search: Option<Search>,
+  metrics: Arc<Mutex<Option<GridMetrics>>>,
+  /// Wheel movement too small to have scrolled a whole row yet.
+  pending_scroll: f32,
+  drag_position: Point<Pixels>,
+  redraw: Task<()>,
+  drag_scroll: Task<()>,
+  _blink: Task<()>,
+  _settings: Subscription,
 }
 
 impl TerminalView {
-  pub fn new(session_type: TerminalSessionType, _window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-    let focus_handle = cx.focus_handle();
-
-    // Get terminal settings
-    let settings = &settings_state(cx).read(cx).settings;
-    let font_size = settings.terminal_font_size;
-    let line_height = font_size * settings.terminal_line_height;
-    let cursor_style = settings.terminal_cursor_style;
-    // Monospace character width is approximately 0.6 * font_size
-    let char_width = font_size * 0.6;
-
-    let mut view = Self {
-      terminal: None,
-      session_type: Some(session_type),
-      focus_handle,
-      font_size,
-      line_height,
-      char_width,
-      cursor_style,
-      is_connected: false,
-      error: None,
-      scroll_offset: 0,
-      last_size: (80, 24),
-      cursor_visible_phase: true,
-      selection: None,
-      grid_metrics: Arc::new(Mutex::new(None)),
-      view_scroll: 0,
-      last_drag_pos: None,
-      drag_scroll_running: false,
-      search_visible: false,
-      search_query: String::new(),
-      search_input: None,
-    };
-
+  pub fn new(session: TerminalSessionType, cx: &mut Context<'_, Self>) -> Self {
+    let mut view = Self::build(cx);
+    view.session = Some(session);
     view.connect(cx);
-    Self::start_polling(cx);
-    Self::start_cursor_blink(cx);
-
     view
   }
 
-  pub fn for_colima(profile: Option<String>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-    Self::new(TerminalSessionType::colima_ssh(profile), window, cx)
+  pub fn for_colima(profile: Option<String>, cx: &mut Context<'_, Self>) -> Self {
+    Self::new(TerminalSessionType::colima_ssh(profile), cx)
   }
 
-  pub fn connect(&mut self, cx: &mut Context<'_, Self>) {
-    let Some(session_type) = self.session_type.clone() else {
-      // Log-stream views don't reconnect — the source is already set.
-      return;
-    };
-    match PtyTerminal::new(&session_type) {
-      Ok(terminal) => {
-        self.is_connected = true;
-        self.error = None;
-        self.terminal = Some(Arc::new(terminal));
-      }
-      Err(e) => {
-        self.error = Some(e.to_string());
-        self.is_connected = false;
+  /// Show a log stream: same grid, selection and search, no input.
+  pub fn for_log_stream(stream: Arc<LogStream>, cx: &mut Context<'_, Self>) -> Self {
+    let mut view = Self::build(cx);
+    view.attach(stream, cx);
+    view
+  }
+
+  fn build(cx: &mut Context<'_, Self>) -> Self {
+    Self {
+      source: None,
+      session: None,
+      start_error: None,
+      focus_handle: cx.focus_handle().tab_stop(true),
+      cursor_on: true,
+      selection: None,
+      search: None,
+      metrics: Arc::default(),
+      pending_scroll: 0.0,
+      drag_position: Point::default(),
+      redraw: Task::ready(()),
+      drag_scroll: Task::ready(()),
+      _blink: Self::blink(cx),
+      _settings: cx.observe(&settings_state(cx), |_, _, cx| cx.notify()),
+    }
+  }
+
+  fn connect(&mut self, cx: &mut Context<'_, Self>) {
+    let Some(session) = &self.session else { return };
+    self.selection = None;
+    match PtyTerminal::new(session) {
+      Ok(terminal) => self.attach(Arc::new(terminal), cx),
+      Err(err) => {
+        self.source = None;
+        self.start_error = Some(err.to_string());
       }
     }
     cx.notify();
   }
 
-  /// Build a `TerminalView` that renders an external libghostty-backed
-  /// `LogStream`. No PTY, no session type, no input — just the same
-  /// grid + selection / scroll / drag-extend behaviour the interactive
-  /// terminal has.
-  pub fn for_log_stream(stream: Arc<crate::terminal::LogStream>, cx: &mut Context<'_, Self>) -> Self {
-    let focus_handle = cx.focus_handle();
-    let settings = &settings_state(cx).read(cx).settings;
-    let font_size = settings.terminal_font_size;
-    let line_height = font_size * settings.terminal_line_height;
-    let cursor_style = settings.terminal_cursor_style;
-    let char_width = font_size * 0.6;
-
-    let view = Self {
-      terminal: Some(stream),
-      session_type: None,
-      focus_handle,
-      font_size,
-      line_height,
-      char_width,
-      cursor_style,
-      is_connected: true,
-      error: None,
-      scroll_offset: 0,
-      last_size: (80, 24),
-      cursor_visible_phase: true,
-      selection: None,
-      grid_metrics: Arc::new(Mutex::new(None)),
-      view_scroll: 0,
-      last_drag_pos: None,
-      drag_scroll_running: false,
-      search_visible: false,
-      search_query: String::new(),
-      search_input: None,
-    };
-
-    Self::start_polling(cx);
-    Self::start_cursor_blink(cx);
-    view
+  /// Display `source`, redrawing only when it publishes something new.
+  fn attach(&mut self, source: Arc<dyn TerminalSource>, cx: &mut Context<'_, Self>) {
+    let shared = Arc::clone(source.shared());
+    self.source = Some(source);
+    self.start_error = None;
+    self.redraw = cx.spawn(async move |this, cx| {
+      loop {
+        shared.changed().await;
+        if this.update(cx, |_, cx| cx.notify()).is_err() || shared.is_closed() {
+          break;
+        }
+        cx.background_executor().timer(FRAME).await;
+      }
+    });
   }
 
-  /// Toggle `cursor_visible_phase` every ~500 ms. The render path inspects
-  /// `settings.terminal_cursor_blink` and only hides the cursor when both the
-  /// setting is on AND the phase is off.
-  fn start_cursor_blink(cx: &mut Context<'_, Self>) {
+  fn blink(cx: &mut Context<'_, Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       loop {
-        smol::Timer::after(std::time::Duration::from_millis(530)).await;
-        let alive = this
-          .update(cx, |this, cx| {
-            this.cursor_visible_phase = !this.cursor_visible_phase;
+        cx.background_executor().timer(CURSOR_BLINK).await;
+        let updated = this.update(cx, |this, cx| {
+          let blinks = this.session.is_some() && settings_state(cx).read(cx).settings.terminal_cursor_blink;
+          let cursor_on = !(blinks && this.cursor_on);
+          if cursor_on != this.cursor_on {
+            this.cursor_on = cursor_on;
             cx.notify();
-            true
-          })
-          .unwrap_or(false);
-        if !alive {
+          }
+        });
+        if updated.is_err() {
           break;
         }
       }
     })
-    .detach();
   }
 
-  fn start_polling(cx: &mut Context<'_, Self>) {
-    cx.spawn(async move |this, cx| {
-      loop {
-        smol::Timer::after(std::time::Duration::from_millis(16)).await;
-
-        let should_continue = this
-          .update(cx, |this, cx| {
-            // Check terminal connection status
-            if let Some(ref terminal) = this.terminal {
-              this.is_connected = terminal.is_connected();
-              if let Some(err) = terminal.error() {
-                this.error = Some(err);
-              }
-            }
-            cx.notify();
-            true
-          })
-          .unwrap_or(false);
-
-        if !should_continue {
-          break;
-        }
-      }
-    })
-    .detach();
-  }
-
-  fn send_key(&self, key: &str, ctrl: bool, alt: bool, shift: bool) {
-    if let Some(terminal) = &self.terminal {
-      terminal.send_key(key, ctrl, alt, shift);
-    }
-  }
-
-  fn send_char(&self, c: char) {
-    if let Some(terminal) = &self.terminal {
-      terminal.send_char(c);
-    }
-  }
-
-  /// Forward a wheel scroll into libghostty's viewport.
-  /// `delta > 0` = scroll up (reveal history) — libghostty wants negative.
-  /// Also updates the view-scroll counter so selection `abs_row` math stays
-  /// in sync with what libghostty actually shows.
-  fn scroll(&mut self, delta: i32, _max_scroll: usize) {
-    if let Some(terminal) = &self.terminal
-      && delta != 0
-    {
-      let clamped = i16::try_from(delta).unwrap_or(0);
-      terminal.scroll_by(-isize::from(clamped));
-      // Mirror in our own counter. Clamp to >= 0 — libghostty silently
-      // ignores requests to scroll below the active area, so we should too.
-      self.view_scroll = (self.view_scroll + i32::from(clamped)).max(0);
-    }
-  }
-
-  fn scroll_to_bottom(&mut self) {
-    if let Some(terminal) = &self.terminal {
-      terminal.scroll_to_bottom();
-      self.view_scroll = 0;
-    }
-  }
-
-  /// Resize terminal to fit given bounds (for future bounds-based resize)
-  #[allow(dead_code)]
-  pub fn resize_to_fit(&mut self, bounds: Bounds<Pixels>) {
-    // Account for padding (12px on each side)
-    let padding = 24.0;
-    let available_width: f32 = bounds.size.width.into();
-    let available_height: f32 = bounds.size.height.into();
-
-    let content_width = (available_width - padding).max(100.0);
-    let content_height = (available_height - padding).max(100.0);
-
-    // Calculate cols and rows
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let cols = (content_width / self.char_width).floor() as u16;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rows = (content_height / self.line_height).floor() as u16;
-
-    // Clamp to reasonable values
-    let cols = cols.clamp(20, 500);
-    let rows = rows.clamp(5, 200);
-
-    // Only resize if size changed
-    if cols != self.last_size.0 || rows != self.last_size.1 {
-      self.last_size = (cols, rows);
-      if let Some(ref terminal) = self.terminal {
-        terminal.resize(cols, rows);
-      }
-    }
+  fn content(&self) -> Arc<TerminalContent> {
+    self
+      .source
+      .as_ref()
+      .map(|source| source.shared().content())
+      .unwrap_or_default()
   }
 
   fn paste(&self, cx: &mut Context<'_, Self>) {
     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-      && let Some(terminal) = &self.terminal
+      && let Some(source) = &self.source
     {
-      for c in text.chars() {
-        terminal.send_char(c);
-      }
+      source.paste(text);
+      source.scroll_to_bottom();
     }
   }
 
   fn copy_selection(&self, cx: &mut Context<'_, Self>) {
-    let Some(sel) = self.selection.as_ref() else {
-      return;
-    };
-    if sel.is_empty() {
-      return;
+    if let Some(selection) = self.selection.as_ref().filter(|s| !s.is_empty()) {
+      cx.write_to_clipboard(ClipboardItem::new_string(selection.text()));
     }
-    let Some(terminal) = &self.terminal else { return };
-    let content = terminal.get_content_with_offset(self.scroll_offset);
-    let total_rows = content.lines.len();
-    if total_rows == 0 {
-      return;
-    }
-    let total_cols = content.lines.first().map_or(0, |l| l.cells.len());
-    if total_cols == 0 {
-      return;
-    }
-    let last_col = u16::try_from(total_cols - 1).unwrap_or(u16::MAX);
-    let cur_scroll = self.view_scroll;
-    let range = sel.normalized();
-    let s_abs = range.start.abs_row;
-    let e_abs = range.end.abs_row;
+  }
 
-    let mut out = String::new();
-    for abs in s_abs..=e_abs {
-      let (c0, c1) = if s_abs == e_abs {
-        (range.start.col.min(last_col), range.end.col.min(last_col))
-      } else if abs == s_abs {
-        (range.start.col.min(last_col), last_col)
-      } else if abs == e_abs {
-        (0u16, range.end.col.min(last_col))
+  fn open_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in visible output"));
+    input.update(cx, |input, cx| input.focus(window, cx));
+    self.search = Some(Search {
+      _changed: cx.subscribe(&input, |_, _, event, cx| {
+        if matches!(event, InputEvent::Change) {
+          cx.notify();
+        }
+      }),
+      input,
+    });
+    cx.notify();
+  }
+
+  fn close_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    self.search = None;
+    self.focus_handle.focus(window, cx);
+    cx.notify();
+  }
+
+  fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+    let keystroke = &event.keystroke;
+    let mods = keystroke.modifiers;
+    let key = keystroke.key.as_str();
+
+    // Plain Ctrl+letter belongs to the program, so outside macOS the view's
+    // own shortcuts also need Shift.
+    let shortcut = if cfg!(target_os = "macos") {
+      mods.platform && !mods.control && !mods.alt
+    } else {
+      mods.control && mods.shift && !mods.alt
+    };
+
+    if shortcut && key.eq_ignore_ascii_case("f") {
+      if self.search.is_some() {
+        self.close_search(window, cx);
       } else {
-        (0u16, last_col)
-      };
-
-      // Prefer captured snapshot for this abs row (works even after the
-      // row scrolled out of view). Fall back to current viewport if it's
-      // visible right now and we somehow have no captured copy.
-      let cells_owned: Option<Vec<super::TerminalCell>> = sel.captured.get(&abs).cloned().or_else(|| {
-        let v_row = abs + cur_scroll;
-        let v_row_u = usize::try_from(v_row).ok()?;
-        if v_row_u < total_rows {
-          Some(content.lines[v_row_u].cells.clone())
-        } else {
-          None
-        }
-      });
-
-      let mut piece = String::new();
-      if let Some(cells) = cells_owned {
-        let cap = (c1 - c0 + 1) as usize;
-        piece.reserve(cap);
-        for col in c0..=c1 {
-          let ch = cells.get(col as usize).map_or(' ', |c| c.char);
-          piece.push(if ch == '\0' { ' ' } else { ch });
-        }
+        self.open_search(window, cx);
       }
-      let trimmed = piece.trim_end_matches(' ').to_string();
-      out.push_str(&trimmed);
-      if abs != e_abs {
-        out.push('\n');
+      cx.stop_propagation();
+      return;
+    }
+    if !self.focus_handle.is_focused(window) {
+      if key == "escape" && self.search.is_some() {
+        self.close_search(window, cx);
+        cx.stop_propagation();
       }
+      return;
+    }
+    if shortcut {
+      match key.to_ascii_lowercase().as_str() {
+        "c" => self.copy_selection(cx),
+        "v" => self.paste(cx),
+        _ => return,
+      }
+      cx.stop_propagation();
+      return;
+    }
+    if mods.platform || self.session.is_none() {
+      return;
     }
 
-    if !out.is_empty() {
-      cx.write_to_clipboard(ClipboardItem::new_string(out));
-    }
+    let Some(source) = &self.source else { return };
+    source.scroll_to_bottom();
+    source.send_key(KeyInput {
+      key: keystroke.key.clone(),
+      text: keystroke.key_char.clone(),
+      ctrl: mods.control,
+      alt: mods.alt,
+      shift: mods.shift,
+    });
+    self.selection = None;
+    self.cursor_on = true;
+    cx.stop_propagation();
+    cx.notify();
   }
 
-  /// Convert a window-space pixel position into a viewport cell coord using
-  /// the metrics the grid published this frame. Returns `None` if metrics
-  /// are not yet available. The position is clamped INTO the grid even if
-  /// the actual mouse pos is outside (used by the auto-scroll loop to know
-  /// "which side did the cursor leave from").
-  fn pos_to_viewport_cell(&self, pos: Point<Pixels>) -> Option<(u16, u16)> {
-    let m = (*self.grid_metrics.lock().ok()?)?;
-    if f32::from(m.cell_width) <= 0.0 || f32::from(m.line_height) <= 0.0 || m.cols == 0 || m.rows == 0 {
-      return None;
-    }
-    let dx = f32::from(pos.x) - f32::from(m.origin.x);
-    let dy = f32::from(pos.y) - f32::from(m.origin.y);
-    let col_f = (dx / f32::from(m.cell_width)).floor();
-    let row_f = (dy / f32::from(m.line_height)).floor();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let col = col_f.clamp(0.0, f32::from(m.cols.saturating_sub(1))) as u16;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let row = row_f.clamp(0.0, f32::from(m.rows.saturating_sub(1))) as u16;
-    Some((col, row))
-  }
-
-  /// Convert pos to an `AbsCell` using the most recently rendered scroll
-  /// offset. This is what mouse handlers call so the recorded coords stay
-  /// stable as content scrolls.
-  fn pos_to_abs_cell(&self, pos: Point<Pixels>) -> Option<AbsCell> {
-    let (col, row) = self.pos_to_viewport_cell(pos)?;
-    Some(viewport_to_abs(col, row, self.view_scroll))
-  }
-
-  /// Returns -1 if `pos` is above the grid, +1 if below, 0 if inside.
-  /// Used by the drag auto-scroll loop.
-  fn drag_edge(&self, pos: Point<Pixels>) -> i32 {
-    let Some(m) = self.grid_metrics.lock().ok().and_then(|g| *g) else {
-      return 0;
+  fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
+    let Some(line_height) = self.metrics.lock().map(|m| m.line_height) else {
+      return;
     };
-    let top = f32::from(m.origin.y);
-    #[allow(clippy::cast_precision_loss)]
-    let bottom = top + f32::from(m.line_height) * f32::from(m.rows);
-    let y = f32::from(pos.y);
-    match (y < top, y >= bottom) {
-      (true, _) => -1,
-      (_, true) => 1,
-      _ => 0,
+    self.pending_scroll += match event.delta {
+      ScrollDelta::Lines(delta) => delta.y,
+      ScrollDelta::Pixels(delta) => delta.y / line_height,
+    };
+    let rows = self.pending_scroll.trunc();
+    if rows == 0.0 {
+      return;
+    }
+    self.pending_scroll -= rows;
+    if let Some(source) = &self.source {
+      #[allow(clippy::cast_possible_truncation, reason = "a wheel event moves a handful of rows")]
+      source.scroll_by(-(rows as isize));
+    }
+    cx.stop_propagation();
+  }
+
+  /// The cell under `position`, clamped to the grid.
+  fn cell_at(&self, position: Point<Pixels>) -> Option<GridCell> {
+    let metrics = (*self.metrics.lock())?;
+    let row = cell_index((position.y - metrics.origin.y) / metrics.line_height, metrics.rows)?;
+    Some(GridCell {
+      col: cell_index((position.x - metrics.origin.x) / metrics.cell_width, metrics.cols)?,
+      row: self.content().top_row + row,
+    })
+  }
+
+  fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+    self.focus_handle.focus(window, cx);
+    let Some(cell) = self.cell_at(event.position) else {
+      return;
+    };
+    let content = self.content();
+    self.selection = match (event.click_count, self.selection.take()) {
+      (1, Some(mut selection)) if event.modifiers.shift => {
+        selection.extend_to(cell);
+        selection.dragging = true;
+        Some(selection)
+      }
+      (2, _) => Selection::word_at(&content, cell),
+      (3, _) => Selection::line_at(&content, cell),
+      _ => Some(Selection::drag_from(cell)),
+    };
+    self.drag_position = event.position;
+    if self.is_dragging() {
+      self.drag_scroll = Self::scroll_while_dragging(cx);
+    }
+    cx.notify();
+  }
+
+  fn is_dragging(&self) -> bool {
+    self.selection.as_ref().is_some_and(|s| s.dragging)
+  }
+
+  fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<'_, Self>) {
+    self.drag_position = position;
+    if let Some(cell) = self.cell_at(position)
+      && let Some(selection) = &mut self.selection
+    {
+      selection.extend_to(cell);
+      cx.notify();
     }
   }
 
-  /// Spawn the auto-scroll loop that runs while the user is drag-selecting
-  /// and their cursor is outside the grid. Each tick scrolls the viewport
-  /// by one row toward the cursor and re-anchors the focus, so the
-  /// selection grows like in Ghostty / iTerm.
-  fn start_drag_autoscroll(cx: &mut Context<'_, Self>) {
+  fn end_drag(&mut self, cx: &mut Context<'_, Self>) {
+    if let Some(selection) = &mut self.selection {
+      selection.dragging = false;
+      if selection.is_empty() {
+        self.selection = None;
+      }
+      cx.notify();
+    }
+  }
+
+  /// Keep scrolling while a drag is held above or below the grid.
+  fn scroll_while_dragging(cx: &mut Context<'_, Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       loop {
-        smol::Timer::after(std::time::Duration::from_millis(33)).await;
-        let still_alive = this
-          .update(cx, |this, cx| {
-            let active = this.selection.as_ref().is_some_and(|s| s.dragging);
-            if !active {
-              this.drag_scroll_running = false;
-              return false;
+        cx.background_executor().timer(DRAG_SCROLL).await;
+        let dragging = this.update(cx, |this, cx| {
+          let metrics = *this.metrics.lock();
+          if let (Some(metrics), Some(source)) = (metrics, &this.source) {
+            let y = this.drag_position.y - metrics.origin.y;
+            if y < px(0.) {
+              source.scroll_by(-1);
+            } else if y >= metrics.line_height * metrics.rows {
+              source.scroll_by(1);
             }
-            let Some(pos) = this.last_drag_pos else {
-              return true;
-            };
-            let edge = this.drag_edge(pos);
-            if edge == 0 {
-              return true;
-            }
-            // edge < 0: cursor above grid → scroll into history (positive
-            // delta in `scroll()`'s convention reveals older lines).
-            this.scroll(if edge < 0 { 1 } else { -1 }, 0);
-            // Recompute focus from the (now-clamped) cursor position so
-            // selection extends to the new top/bottom row of the viewport.
-            if let Some(new_focus) = this.pos_to_abs_cell(pos)
-              && let Some(sel) = this.selection.as_mut()
-            {
-              sel.focus = new_focus;
-            }
-            cx.notify();
-            true
-          })
-          .unwrap_or(false);
-        if !still_alive {
+            this.drag_to(this.drag_position, cx);
+          }
+          this.is_dragging()
+        });
+        if !dragging.unwrap_or(false) {
           break;
         }
       }
     })
-    .detach();
   }
 
-  /// Snap `cell` outward to a word boundary in the given line. A "word" is
-  /// a run of non-space chars.
-  fn word_bounds_at(line: &super::TerminalLine, col: u16) -> (u16, u16) {
-    let cells = &line.cells;
-    if cells.is_empty() {
-      return (col, col);
+  fn render_error(err: &str, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    let (headline, hint) = classify_terminal_error(err);
+    let theme = cx.theme();
+    v_flex()
+      .size_full()
+      .items_center()
+      .justify_center()
+      .gap_3()
+      .p_6()
+      .text_center()
+      .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(headline))
+      .child(
+        div()
+          .max_w_128()
+          .text_sm()
+          .text_color(theme.muted_foreground)
+          .child(hint),
+      )
+      .child(
+        div()
+          .max_w_128()
+          .text_xs()
+          .font_family(theme.mono_font_family.clone())
+          .text_color(theme.muted_foreground)
+          .child(err.to_string()),
+      )
+      .child(Self::reconnect_button("Try again", cx))
+  }
+
+  fn reconnect_button(label: &'static str, cx: &mut Context<'_, Self>) -> Button {
+    Button::new("terminal-reconnect")
+      .label(label)
+      .small()
+      .outline()
+      .on_click(cx.listener(|this, _, _, cx| this.connect(cx)))
+  }
+
+  fn render_ended(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    h_flex()
+      .flex_shrink_0()
+      .justify_between()
+      .pt_2()
+      .child(
+        div()
+          .text_sm()
+          .text_color(cx.theme().muted_foreground)
+          .child("Session ended"),
+      )
+      .child(Self::reconnect_button("Reconnect", cx))
+  }
+
+  fn render_search(input: &Entity<InputState>, matches: usize, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    h_flex()
+      .flex_shrink_0()
+      .gap_2()
+      .pb_2()
+      .child(div().flex_1().child(Input::new(input).small()))
+      .child(
+        div()
+          .text_xs()
+          .text_color(cx.theme().muted_foreground)
+          .child(match matches {
+            1 => "1 match".to_string(),
+            n => format!("{n} matches"),
+          }),
+      )
+      .child(
+        Button::new("terminal-search-close")
+          .label("Done")
+          .small()
+          .ghost()
+          .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
+      )
+  }
+
+  fn render_scrollbar(content: &TerminalContent, cx: &App) -> Option<impl IntoElement + use<>> {
+    let visible = content.lines.len();
+    if content.total_rows <= visible {
+      return None;
     }
-    let last = u16::try_from(cells.len() - 1).unwrap_or(u16::MAX);
-    let c = usize::from(col.min(last));
-    let is_word = |ch: char| !ch.is_whitespace() && ch != '\0';
-    if !is_word(cells[c].char) {
-      return (col, col);
-    }
-    let mut left = c;
-    while left > 0 && is_word(cells[left - 1].char) {
-      left -= 1;
-    }
-    let mut right = c;
-    while right + 1 < cells.len() && is_word(cells[right + 1].char) {
-      right += 1;
-    }
-    (
-      u16::try_from(left).unwrap_or(u16::MAX),
-      u16::try_from(right).unwrap_or(u16::MAX),
+    let height = fraction(visible, content.total_rows).max(0.04);
+    let progress = fraction(content.top_row, content.total_rows - visible);
+    Some(
+      div()
+        .absolute()
+        .right_0()
+        .w_1()
+        .top(relative(progress * (1.0 - height)))
+        .h(relative(height))
+        .rounded(cx.theme().radius_full())
+        .bg(cx.theme().scrollbar_thumb),
     )
-  }
-
-  /// Last column with non-space content in the row, or 0 if blank.
-  fn line_end_col(line: &super::TerminalLine) -> u16 {
-    let mut last = 0u16;
-    for (i, c) in line.cells.iter().enumerate() {
-      if c.char != ' ' && c.char != '\0' {
-        last = u16::try_from(i).unwrap_or(u16::MAX);
-      }
-    }
-    last
   }
 }
 
@@ -562,608 +444,116 @@ impl Focusable for TerminalView {
 }
 
 impl Render for TerminalView {
-  fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    // Re-read terminal settings each frame so changes from the Settings view
-    // (font size, line height, cursor style) take effect without rebuilding
-    // the view.
+  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let settings = settings_state(cx).read(cx).settings.clone();
-    let font_size = settings.terminal_font_size;
-    let line_height = font_size * settings.terminal_line_height;
-    let char_width = font_size * 0.6;
-    let cursor_style = settings.terminal_cursor_style;
-    self.font_size = font_size;
-    self.line_height = line_height;
-    self.char_width = char_width;
-    self.cursor_style = cursor_style;
+    let error = self
+      .start_error
+      .clone()
+      .or_else(|| self.source.as_ref().and_then(|s| s.shared().error()));
+    let ended = self.session.is_some() && self.source.as_ref().is_some_and(|s| s.shared().is_closed());
 
-    // Theme colors
-    let colors = cx.theme().colors;
-    let bg_color = colors.sidebar;
-    let cursor_color = colors.link;
-
-    // Bounds-driven resize: the TerminalGrid element computes (cols, rows)
-    // from the actual container bounds in `prepaint` and calls the
-    // `on_resize` callback below. No more viewport-share guessing.
-    let _ = window;
-
-    // Handle error state
-    if let Some(ref err) = self.error {
-      let (headline, hint) = classify_terminal_error(err);
-
-      return div()
-        .id("terminal-error")
-        .size_full()
-        .flex_1()
-        .min_h_0()
-        .bg(bg_color)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-          v_flex()
-            .items_center()
-            .gap(px(12.))
-            .max_w(px(520.))
-            .px(px(24.))
-            .child(Icon::new(IconName::CircleX).size(px(48.)).text_color(colors.danger))
-            .child(
-              div()
-                .text_lg()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(colors.danger)
-                .text_center()
-                .child(headline.to_string()),
-            )
-            .child(
-              div()
-                .text_sm()
-                .text_color(colors.muted_foreground)
-                .text_center()
-                .child(hint.to_string()),
-            )
-            .child(
-              div()
-                .text_xs()
-                .font_family("monospace")
-                .text_color(colors.muted_foreground.opacity(0.7))
-                .text_center()
-                .child(err.clone()),
-            )
-            .child(
-              h_flex()
-                .gap(px(8.))
-                .mt(px(8.))
-                .child(
-                  Button::new("reconnect")
-                    .label("Reconnect")
-                    .primary()
-                    .on_click(cx.listener(|this, _ev, _window, cx| {
-                      this.error = None;
-                      this.connect(cx);
-                    })),
-                ),
-            ),
-        )
-        .into_any_element();
+    let content = self.content();
+    if let Some(selection) = &mut self.selection {
+      selection.capture(&content);
     }
+    let search_matches = self
+      .search
+      .as_ref()
+      .map(|search| find_matches(&content, &search.input.read(cx).value()))
+      .unwrap_or_default();
+    let match_count = search_matches.len();
 
-    // Handle connecting state
-    if !self.is_connected {
-      return div()
-        .id("terminal-connecting")
-        .size_full()
-        .flex_1()
-        .min_h_0()
-        .bg(bg_color)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-          v_flex()
-            .items_center()
-            .gap(px(16.))
-            .child(
-              Icon::new(IconName::Loader)
-                .size(px(48.))
-                .text_color(colors.muted_foreground),
-            )
-            .child(
-              div()
-                .text_sm()
-                .text_color(colors.muted_foreground)
-                .child("Connecting to container..."),
-            ),
-        )
-        .into_any_element();
-    }
-
-    // Get terminal content with our scroll offset
-    let (content, max_scroll) = if let Some(ref terminal) = self.terminal {
-      let max = terminal.max_scroll();
-      // Clamp scroll offset to valid range
-      if self.scroll_offset > max {
-        self.scroll_offset = max;
-      }
-      (terminal.get_content_with_offset(self.scroll_offset), max)
-    } else {
-      (super::TerminalContent::default(), 0)
+    let theme = cx.theme();
+    let background = theme.sidebar;
+    let radius = theme.radius;
+    let font_family: SharedString = match settings.terminal_font_family.trim() {
+      "" => DEFAULT_FONT.into(),
+      family => family.to_string().into(),
     };
-
-    // Apply blink: when the setting is enabled and we're in the off-phase,
-    // hide the cursor for this frame.
-    let mut content = content;
-    if settings.terminal_cursor_blink && !self.cursor_visible_phase {
-      content.cursor_visible = false;
-    }
-    let total_lines_for_scrollbar = content.lines.len();
-    let visible_rows = content.rows;
-    let scroll_offset_for_bar = content.scroll_offset;
-
-    // Capture cells for any selection rows currently in viewport. This
-    // is what makes copy work after the user scrolls past the selection
-    // — every visible row in range gets its content snapshotted while
-    // visible.
-    let cur_scroll = self.view_scroll;
-    if let Some(sel) = self.selection.as_mut() {
-      let range = sel.normalized();
-      for (row_idx, line) in content.lines.iter().enumerate() {
-        let row_i32 = i32::try_from(row_idx).unwrap_or(i32::MAX);
-        let abs = row_i32 - cur_scroll;
-        if abs >= range.start.abs_row && abs <= range.end.abs_row {
-          sel.captured.insert(abs, line.cells.clone());
-        }
-      }
-    }
-
-    // Convert the abs-row selection into clipped viewport coords for the
-    // grid renderer. Rows that are entirely off-screen drop out; the
-    // first/last visible row gets clipped to col 0 / last_col so the
-    // overlay rect stays a continuous shape.
-    let selection_for_grid = self.selection.as_ref().and_then(|sel| {
-      if sel.is_empty() {
-        return None;
-      }
-      let total_rows = content.lines.len();
-      let total_cols = content.lines.first().map_or(0, |l| l.cells.len());
-      if total_rows == 0 || total_cols == 0 {
-        return None;
-      }
-      let last_col = u16::try_from(total_cols - 1).unwrap_or(u16::MAX);
-      let rows_i32 = i32::try_from(total_rows).unwrap_or(i32::MAX);
-      let range = sel.normalized();
-      let s_v = range.start.abs_row + cur_scroll;
-      let e_v = range.end.abs_row + cur_scroll;
-      // Selection entirely above or below the viewport — nothing to draw.
-      if e_v < 0 || s_v >= rows_i32 {
-        return None;
-      }
-      let s_row_clamped = s_v.max(0);
-      let e_row_clamped = e_v.min(rows_i32 - 1);
-      let start_col = if s_row_clamped == s_v {
-        range.start.col.min(last_col)
-      } else {
-        0
-      };
-      let end_col = if e_row_clamped == e_v {
-        range.end.col.min(last_col)
-      } else {
-        last_col
-      };
-      let s_row = u16::try_from(s_row_clamped).unwrap_or(u16::MAX);
-      let e_row = u16::try_from(e_row_clamped).unwrap_or(u16::MAX);
-      Some(super::grid_element::GridSelection {
-        start: (start_col, s_row),
-        end: (end_col, e_row),
-      })
-    });
-
-    // Custom GPUI element handles the actual cell grid.
-    let on_resize = self.terminal.as_ref().map(|t| t.resize_callback());
-    let selection_color = colors.selection;
-    let selection_color = if selection_color.a >= 0.95 {
-      // If theme reports an opaque selection swatch, drop alpha so glyphs
-      // stay legible under the overlay.
-      Hsla {
-        a: 0.35,
-        ..selection_color
-      }
-    } else {
-      selection_color
-    };
-    // Compute search match cells (viewport rows only) for the current
-    // query. Skipped when the find bar is hidden or empty.
-    let search_matches: Vec<(u16, u16, u16)> = if self.search_visible && !self.search_query.is_empty() {
-      let q: Vec<char> = self.search_query.chars().collect();
-      let qlen = q.len();
-      let mut hits = Vec::new();
-      for (row_idx, line) in content.lines.iter().enumerate() {
-        let line_cells = &line.cells;
-        if line_cells.len() < qlen {
-          continue;
-        }
-        for start in 0..=line_cells.len().saturating_sub(qlen) {
-          if (0..qlen).all(|k| {
-            let cell = &line_cells[start + k];
-            let ch = if cell.char == '\0' { ' ' } else { cell.char };
-            ch.eq_ignore_ascii_case(&q[k])
-          }) {
-            let r = u16::try_from(row_idx).unwrap_or(u16::MAX);
-            let c0 = u16::try_from(start).unwrap_or(u16::MAX);
-            let c1 = u16::try_from(start + qlen - 1).unwrap_or(u16::MAX);
-            hits.push((r, c0, c1));
-          }
-        }
-      }
-      hits
-    } else {
-      Vec::new()
-    };
-
-    let search_match_color = Hsla {
-      h: 50.0 / 360.0,
-      s: 0.95,
-      l: 0.55,
-      a: 0.5,
-    };
-
-    let search_match_count = search_matches.len();
-    let _ = search_match_count; // displayed via the find bar via `match_count` below
-    let font_family: gpui::SharedString = if settings.terminal_font_family.trim().is_empty() {
-      "DejaVu Sans Mono".into()
-    } else {
-      settings.terminal_font_family.clone().into()
-    };
-    let grid = super::grid_element::TerminalGrid {
-      content,
+    let grid = TerminalGrid {
+      cursor_visible: content.cursor_visible && self.cursor_on && !ended && self.session.is_some(),
       font_family,
-      font_size: px(font_size),
+      font_size: px(settings.terminal_font_size),
       line_height_factor: settings.terminal_line_height,
-      default_fg: colors.foreground,
-      default_bg: bg_color,
-      cursor_color,
-      cursor_style,
-      on_resize,
-      last_reported_size: None,
-      selection: selection_for_grid,
-      selection_color,
-      metrics_sink: Some(self.grid_metrics.clone()),
-      search_matches: search_matches.clone(),
-      search_match_color,
+      default_fg: theme.foreground,
+      default_bg: background,
+      cursor_color: theme.link,
+      cursor_style: settings.terminal_cursor_style,
+      on_resize: self.source.as_ref().map(|s| s.resize_callback()),
+      selection: self
+        .selection
+        .as_ref()
+        .map(|s| s.visible_spans(&content))
+        .unwrap_or_default(),
+      selection_color: overlay(theme.selection),
+      search_matches,
+      search_match_color: overlay(theme.warning),
+      metrics_sink: Arc::clone(&self.metrics),
+      content: Arc::clone(&content),
     };
 
-    // Scrollbar - only show if there's content to scroll
-    #[allow(clippy::cast_precision_loss)]
-    let scrollbar = if total_lines_for_scrollbar > visible_rows {
-      let content_height = total_lines_for_scrollbar as f32 * line_height;
-      let track_height = content_height.max(100.0);
-
-      let visible_ratio = visible_rows as f32 / total_lines_for_scrollbar as f32;
-      let thumb_height = (visible_ratio * track_height).max(20.0).min(track_height);
-
-      let max_lines = (total_lines_for_scrollbar - visible_rows) as f32;
-      let scroll_ratio = if max_lines > 0.0 {
-        scroll_offset_for_bar as f32 / max_lines
-      } else {
-        0.0
-      };
-      let thumb_top = (1.0 - scroll_ratio) * (track_height - thumb_height);
-
-      Some(
-        div()
-          .absolute()
-          .right(px(4.))
-          .top(px(4.))
-          .h(px(track_height))
-          .w(px(8.))
-          .rounded(px(4.))
-          .bg(colors.border.opacity(0.3))
-          .child(
-            div()
-              .absolute()
-              .w_full()
-              .top(px(thumb_top))
-              .h(px(thumb_height))
-              .bg(colors.muted_foreground.opacity(0.7))
-              .rounded(px(4.)),
-          ),
-      )
-    } else {
-      None
-    };
-
-    // Store values for the scroll handler closure
-    let scroll_line_height = line_height;
-    let scroll_max = max_scroll;
-
-    div()
-      .id("terminal-container")
+    let root = v_flex()
+      .id("terminal")
       .track_focus(&self.focus_handle)
-      .flex()
-      .flex_col()
       .size_full()
-      .flex_1()
       .min_h_0()
-      .bg(bg_color)
-      .rounded(px(8.))
-      .p(px(12.))
-      .relative()
-      // Keyboard input - full support for all keys
-      .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-        let key = event.keystroke.key.as_str();
-        let ctrl = event.keystroke.modifiers.control;
-        let alt = event.keystroke.modifiers.alt;
-        let shift = event.keystroke.modifiers.shift;
-        let cmd = event.keystroke.modifiers.platform; // Cmd on macOS, Ctrl on other platforms
+      .p_3()
+      .bg(background)
+      .rounded(radius);
+    if let Some(err) = error {
+      return root.child(Self::render_error(&err, cx));
+    }
 
-        // Find-bar shortcuts: Cmd+F (mac) or Ctrl+F (Linux/Windows). Esc
-        // closes the bar.
-        if (cmd || (ctrl && !shift)) && !alt && key.to_lowercase() == "f" {
-          this.search_visible = !this.search_visible;
-          if !this.search_visible {
-            this.search_query.clear();
-          }
-          cx.notify();
-          return;
-        }
-        if this.search_visible && key == "escape" {
-          this.search_visible = false;
-          this.search_query.clear();
-          cx.notify();
-          return;
-        }
-
-        // Clipboard shortcuts:
-        //  - Cmd+C / Cmd+V on macOS (platform = Cmd)
-        //  - Ctrl+Shift+C / Ctrl+Shift+V on Linux/Windows so plain Ctrl+C
-        //    still sends SIGINT to the foreground process.
-        if cmd && !ctrl && !alt {
-          match key.to_lowercase().as_str() {
-            "v" => {
-              this.paste(cx);
-              this.scroll_to_bottom();
-              return;
-            }
-            "c" => {
-              this.copy_selection(cx);
-              return;
-            }
-            _ => {}
-          }
-        }
-        if ctrl && shift && !alt {
-          match key.to_lowercase().as_str() {
-            "c" => {
-              this.copy_selection(cx);
-              return;
-            }
-            "v" => {
-              this.paste(cx);
-              this.scroll_to_bottom();
-              return;
-            }
-            _ => {}
-          }
-        }
-
-        // Typing past the modifier guards above invalidates any selection.
-        this.selection = None;
-
-        // Auto-scroll to bottom when typing
-        this.scroll_to_bottom();
-
-        // Handle special keys and character input
-        match key {
-          // Navigation and function keys
-          "enter" | "backspace" | "tab" | "escape" | "space" | "up" | "down" | "left" | "right" | "home" | "end"
-          | "pageup" | "pagedown" | "insert" | "delete" | "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8"
-          | "f9" | "f10" | "f11" | "f12" => {
-            this.send_key(key, ctrl, alt, shift);
-          }
-          // Single character keys
-          _ if key.len() == 1 => {
-            if ctrl || alt {
-              this.send_key(key, ctrl, alt, shift);
-            } else {
-              // Regular character - send directly
-              if let Some(c) = key.chars().next() {
-                this.send_char(c);
-              }
-            }
-          }
-          _ => {}
+    let search_bar = self
+      .search
+      .as_ref()
+      .map(|search| Self::render_search(&search.input.clone(), match_count, cx));
+    root
+      .on_key_down(cx.listener(Self::on_key_down))
+      .on_scroll(cx.listener(|this, event, _, cx| this.on_scroll(event, cx)))
+      .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+        if event.dragging() && this.is_dragging() {
+          this.drag_to(event.position, cx);
         }
       }))
-      // Mouse wheel scrolling - view-level scroll handling
-      .on_scroll_wheel(cx.listener(move |this, event: &ScrollWheelEvent, _window, cx| {
-        // Get scroll delta - try both line and pixel delta
-        let raw_lines = match event.delta {
-          gpui::ScrollDelta::Lines(delta) => {
-            // Lines-based scroll (discrete scroll wheel)
-            delta.y
-          }
-          gpui::ScrollDelta::Pixels(delta) => {
-            // Pixel-based scroll (trackpad) - convert to lines
-            let y: f32 = delta.y.into();
-            y / scroll_line_height
-          }
-        };
-
-        // Convert to integer lines, ensuring at least 1 line for small movements
-        #[allow(clippy::cast_possible_truncation)]
-        let lines = if raw_lines.abs() >= 0.5 {
-          raw_lines.round() as i32
-        } else if raw_lines.abs() > 0.0 {
-          if raw_lines > 0.0 { 1 } else { -1 }
-        } else {
-          0
-        };
-
-        // `lines > 0` from GPUI = wheel scrolled up. Pass through directly
-        // — `scroll()` translates "+ = into history" into libghostty's
-        // negative-delta convention.
-        if lines != 0 {
-          // Selection is anchored in scroll-aware (abs_row) coords, so the
-          // highlight stays attached to the same content as the viewport
-          // moves — no clear here.
-          this.scroll(lines, scroll_max);
-          cx.notify();
-        }
-      }))
-      // Mouse-down: focus + start (or extend) selection.
-      .on_mouse_down(
-        MouseButton::Left,
-        cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-          this.focus_handle.focus(window, cx);
-          let Some(viewport_cell) = this.pos_to_viewport_cell(ev.position) else {
-            cx.notify();
-            return;
-          };
-          let scroll = this.view_scroll;
-          let abs = viewport_to_abs(viewport_cell.0, viewport_cell.1, scroll);
-          let row_v = viewport_cell.1;
-          match ev.click_count {
-            1 if ev.modifiers.shift => {
-              if let Some(sel) = this.selection.as_mut() {
-                sel.focus = abs;
-                sel.dragging = true;
-              } else {
-                this.selection = Some(SelectionState::new(abs, abs, true));
-              }
-            }
-            2 => {
-              if let Some(terminal) = &this.terminal {
-                let content = terminal.get_content_with_offset(this.scroll_offset);
-                if let Some(line) = content.lines.get(row_v as usize) {
-                  let (l, r) = Self::word_bounds_at(line, viewport_cell.0);
-                  let a = viewport_to_abs(l, row_v, scroll);
-                  let f = viewport_to_abs(r, row_v, scroll);
-                  this.selection = Some(SelectionState::new(a, f, false));
-                }
-              }
-            }
-            3 => {
-              if let Some(terminal) = &this.terminal {
-                let content = terminal.get_content_with_offset(this.scroll_offset);
-                if let Some(line) = content.lines.get(row_v as usize) {
-                  let end = Self::line_end_col(line);
-                  let a = viewport_to_abs(0, row_v, scroll);
-                  let f = viewport_to_abs(end, row_v, scroll);
-                  this.selection = Some(SelectionState::new(a, f, false));
-                }
-              }
-            }
-            _ => {
-              this.selection = Some(SelectionState::new(abs, abs, true));
-            }
-          }
-          // If we just entered a drag, kick off the auto-scroll loop.
-          if this
-            .selection
-            .as_ref()
-            .is_some_and(|s| s.dragging)
-            && !this.drag_scroll_running
-          {
-            this.drag_scroll_running = true;
-            this.last_drag_pos = Some(ev.position);
-            Self::start_drag_autoscroll(cx);
-          }
-          cx.notify();
-        }),
-      )
-      // Mouse-move: extend selection while the left button is held.
-      .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
-        if !ev.dragging() {
-          return;
-        }
-        let still_dragging = this.selection.as_ref().is_some_and(|s| s.dragging);
-        if !still_dragging {
-          return;
-        }
-        // Always remember the latest position so the auto-scroll loop can
-        // act on it even when the cursor stops moving outside the grid.
-        this.last_drag_pos = Some(ev.position);
-        if let Some(abs) = this.pos_to_abs_cell(ev.position)
-          && let Some(s) = this.selection.as_mut()
-        {
-          s.focus = abs;
-        }
-        cx.notify();
-      }))
-      // Mouse-up: finalize / clear empty selection.
-      .on_mouse_up(
-        MouseButton::Left,
-        cx.listener(|this, _ev: &MouseUpEvent, _window, cx| {
-          if let Some(sel) = this.selection.as_mut() {
-            sel.dragging = false;
-            if sel.is_empty() {
-              this.selection = None;
-            }
-          }
-          cx.notify();
-        }),
-      )
-      // Find bar — only present when active. Lazily creates an
-      // InputState on first show, mirrors the field's text into our
-      // own `search_query`, and shows the live match count.
-      .when(self.search_visible, |el| {
-        if self.search_input.is_none() {
-          self.search_input = Some(cx.new(|cx| {
-            gpui_component::input::InputState::new(window, cx)
-              .placeholder("Search visible logs (Esc to close)")
-          }));
-        }
-        if let Some(input) = self.search_input.clone() {
-          let current = input.read(cx).text().to_string();
-          if current != self.search_query {
-            self.search_query = current;
-          }
-        }
-        let match_count = search_matches.len();
-        el.child(
-          h_flex()
-            .id("terminal-find-bar")
-            .w_full()
-            .gap(px(8.))
-            .px(px(8.))
-            .py(px(6.))
-            .mb(px(8.))
-            .rounded(px(6.))
-            .bg(colors.muted)
-            .child(
-              div()
-                .text_xs()
-                .text_color(colors.muted_foreground)
-                .child("Find:"),
-            )
-            .when_some(self.search_input.clone(), |el, input| {
-              el.child(
-                div()
-                  .flex_1()
-                  .child(gpui_component::input::Input::new(&input).appearance(false)),
-              )
-            })
-            .child(
-              div()
-                .text_xs()
-                .text_color(colors.muted_foreground)
-                .child(format!("{match_count} matches")),
-            ),
-        )
-      })
-      // Terminal content area — custom Element renders the cell grid.
+      .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
+      .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
+      .children(search_bar)
       .child(
         div()
-          .id("terminal-content")
+          .id("terminal-grid")
+          .relative()
           .flex_1()
           .min_h_0()
           .w_full()
           .overflow_hidden()
-          .relative()
+          .cursor_text()
+          .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
           .child(grid)
-          .children(scrollbar),
+          .children(Self::render_scrollbar(&content, cx)),
       )
-      .into_any_element()
+      .when(ended, |el| el.child(Self::render_ended(cx)))
   }
+}
+
+/// Keep text under a highlight readable whatever alpha the theme chose.
+fn overlay(color: Hsla) -> Hsla {
+  color.alpha(color.a.min(0.35))
+}
+
+fn cell_index(position: f32, count: usize) -> Option<usize> {
+  let last = u16::try_from(count.checked_sub(1)?).unwrap_or(u16::MAX);
+  #[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to 0..=last before the cast"
+  )]
+  Some(position.clamp(0.0, f32::from(last)) as usize)
+}
+
+#[allow(clippy::cast_precision_loss, reason = "drives a scrollbar a few hundred pixels tall")]
+fn fraction(part: usize, whole: usize) -> f32 {
+  part as f32 / whole as f32
 }
 
 /// Classify a raw terminal error into (headline, hint) for the user.
@@ -1210,41 +600,4 @@ fn classify_terminal_error(err: &str) -> (&'static str, &'static str) {
     "Failed to attach terminal",
     "Inspect the error below for details, then try Reconnect.",
   )
-}
-
-/// Convert RGB values (0-255) to HSLA color (kept for potential future use).
-#[allow(dead_code, clippy::many_single_char_names)]
-fn rgb_to_hsla(red: u8, green: u8, blue: u8) -> Hsla {
-  let red_f = f32::from(red) / 255.0;
-  let green_f = f32::from(green) / 255.0;
-  let blue_f = f32::from(blue) / 255.0;
-
-  let max_val = red_f.max(green_f).max(blue_f);
-  let min_val = red_f.min(green_f).min(blue_f);
-  let lightness = f32::midpoint(max_val, min_val);
-
-  if (max_val - min_val).abs() < f32::EPSILON {
-    return hsla(0.0, 0.0, lightness, 1.0);
-  }
-
-  let delta = max_val - min_val;
-  let saturation = if lightness > 0.5 {
-    delta / (2.0 - max_val - min_val)
-  } else {
-    delta / (max_val + min_val)
-  };
-
-  let hue = if (max_val - red_f).abs() < f32::EPSILON {
-    let mut hue_val = (green_f - blue_f) / delta;
-    if green_f < blue_f {
-      hue_val += 6.0;
-    }
-    hue_val / 6.0
-  } else if (max_val - green_f).abs() < f32::EPSILON {
-    ((blue_f - red_f) / delta + 2.0) / 6.0
-  } else {
-    ((red_f - green_f) / delta + 4.0) / 6.0
-  };
-
-  hsla(hue, saturation, lightness, 1.0)
 }

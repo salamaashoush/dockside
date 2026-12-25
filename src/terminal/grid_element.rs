@@ -15,26 +15,17 @@
 //! (zed-industries/zed::crates/terminal_view/src/terminal_element.rs).
 
 use std::panic;
+use std::sync::Arc;
 
-use gpui::{
+use gpui_kit::{
   App, Bounds, Element, ElementId, Font, FontFeatures, FontStyle, FontWeight, GlobalElementId, Hsla,
-  InspectorElementId, IntoElement, LayoutId, Pixels, Point, SharedString, Size, Style, TextAlign, TextRun, Window,
-  fill, hsla, point, px, relative, size,
+  InspectorElementId, LayoutId, Pixels, Point, Rgba, SharedString, Size, Style, TextAlign, TextRun, Window, fill, hsla,
+  point, px, relative, size,
 };
 
 use super::TerminalContent;
+use super::selection::RowSpan;
 use crate::state::TerminalCursorStyle;
-
-/// Cell-grid coordinate (column, row) inside the rendered viewport.
-pub type GridPoint = (u16, u16);
-
-/// Normalized selection range in viewport cell coords. `start` precedes
-/// `end` in reading order (smaller row, or same row with smaller col).
-#[derive(Debug, Clone, Copy)]
-pub struct GridSelection {
-  pub start: GridPoint,
-  pub end: GridPoint,
-}
 
 /// Live cell metrics published by [`TerminalGrid::prepaint`] each frame so
 /// the parent view can convert window-space mouse coords back into cell
@@ -44,13 +35,13 @@ pub struct GridMetrics {
   pub origin: Point<Pixels>,
   pub cell_width: Pixels,
   pub line_height: Pixels,
-  pub cols: u16,
-  pub rows: u16,
+  pub cols: usize,
+  pub rows: usize,
 }
 
 /// Render a `TerminalContent` snapshot inside its parent's bounds.
 pub struct TerminalGrid {
-  pub content: TerminalContent,
+  pub content: Arc<TerminalContent>,
   pub font_family: SharedString,
   pub font_size: Pixels,
   pub line_height_factor: f32,
@@ -58,30 +49,20 @@ pub struct TerminalGrid {
   pub default_bg: Hsla,
   pub cursor_color: Hsla,
   pub cursor_style: TerminalCursorStyle,
-  /// Optional callback invoked from `prepaint` when the grid's cell-derived
-  /// `(cols, rows)` differ from the last reported size. Lets the element
-  /// drive PTY resize directly off real container bounds.
-  pub on_resize: Option<std::sync::Arc<dyn Fn(u16, u16) + Send + Sync + 'static>>,
-  /// Last-known reported size (used to dedupe resize callbacks).
-  pub last_reported_size: Option<(u16, u16)>,
-  /// Active text selection (already normalized).
-  pub selection: Option<GridSelection>,
-  /// Selection highlight color (translucent overlay).
+  pub cursor_visible: bool,
+  /// Called when layout yields a grid size other than the snapshot's.
+  pub on_resize: Option<super::ResizeCallback>,
+  pub selection: Vec<RowSpan>,
   pub selection_color: Hsla,
-  /// Per-cell-range search match highlights (row, `col_start`, `col_end` inclusive).
-  pub search_matches: Vec<(u16, u16, u16)>,
-  /// Highlight color for search matches.
+  pub search_matches: Vec<RowSpan>,
   pub search_match_color: Hsla,
-  /// Out-param: the metrics used this frame, written in `prepaint`.
-  pub metrics_sink: Option<std::sync::Arc<std::sync::Mutex<Option<GridMetrics>>>>,
+  /// Receives the metrics used this frame.
+  pub metrics_sink: Arc<parking_lot::Mutex<Option<GridMetrics>>>,
 }
 
 /// Computed layout state for a single frame.
 pub struct GridLayout {
-  #[allow(dead_code)]
-  cell_width: Pixels,
   line_height: Pixels,
-  origin: Point<Pixels>,
   bounds: Bounds<Pixels>,
   bg_runs: Vec<BgRun>,
   text_runs: Vec<TextRunSpec>,
@@ -116,13 +97,6 @@ struct CellAttrs {
   italic: bool,
   underline: bool,
   strikethrough: bool,
-}
-
-impl IntoElement for TerminalGrid {
-  type Element = Self;
-  fn into_element(self) -> Self {
-    self
-  }
 }
 
 impl Element for TerminalGrid {
@@ -186,22 +160,14 @@ impl Element for TerminalGrid {
     let cell_width = probe.width;
     let line_height = (probe.ascent + probe.descent).ceil() * self.line_height_factor;
 
-    // Fire a PTY resize when the bounds resolve to a different (cols, rows).
-    // Done in prepaint because that's the first place we know the actual
-    // container size and the real cell metrics.
-    if let Some(cb) = &self.on_resize
-      && f32::from(cell_width) > 0.0
-      && f32::from(line_height) > 0.0
-    {
-      #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-      let cols = (f32::from(bounds.size.width) / f32::from(cell_width)).floor() as u16;
-      #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-      let rows = (f32::from(bounds.size.height) / f32::from(line_height)).floor() as u16;
-      let cols = cols.clamp(20, 1000);
-      let rows = rows.clamp(5, 1000);
-      if self.last_reported_size != Some((cols, rows)) {
-        cb(cols, rows);
-        self.last_reported_size = Some((cols, rows));
+    let size_in_cells = grid_size(bounds.size, cell_width, line_height);
+    if let (Some(on_resize), Some((cols, rows))) = (&self.on_resize, size_in_cells) {
+      let shown = (
+        self.content.lines.first().map_or(0, |l| l.cells.len()),
+        self.content.lines.len(),
+      );
+      if shown != (usize::from(cols), usize::from(rows)) {
+        on_resize(cols, rows);
       }
     }
 
@@ -213,26 +179,13 @@ impl Element for TerminalGrid {
       px((f32::from(bounds.origin.y) * scale).floor() / scale),
     );
 
-    // Publish live metrics so the parent view can convert mouse coords
-    // back to cell coords using the same numbers we paint with.
-    if let Some(sink) = &self.metrics_sink {
-      #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-      let cols = if f32::from(cell_width) > 0.0 {
-        (f32::from(bounds.size.width) / f32::from(cell_width)).floor() as u16
-      } else {
-        0
-      };
-      let rows_u16 = u16::try_from(self.content.lines.len()).unwrap_or(u16::MAX);
-      if let Ok(mut g) = sink.lock() {
-        *g = Some(GridMetrics {
-          origin,
-          cell_width,
-          line_height,
-          cols,
-          rows: rows_u16,
-        });
-      }
-    }
+    *self.metrics_sink.lock() = size_in_cells.map(|(cols, _)| GridMetrics {
+      origin,
+      cell_width,
+      line_height,
+      cols: usize::from(cols),
+      rows: self.content.lines.len(),
+    });
 
     let bg_default = self.default_bg;
     let fg_default = self.default_fg;
@@ -241,9 +194,8 @@ impl Element for TerminalGrid {
     let mut cursor_overlay: Option<CursorOverlay> = None;
 
     for (row_idx, line) in self.content.lines.iter().enumerate() {
-      #[allow(clippy::cast_precision_loss)]
-      let row_y = origin.y + line_height * (row_idx as f32);
-      let cursor_in_row = self.content.cursor_visible && row_idx == self.content.cursor_row;
+      let row_y = origin.y + line_height * row_idx;
+      let cursor_in_row = self.cursor_visible && row_idx == self.content.cursor_row;
       let cursor_col = self.content.cursor_col;
 
       // ----- Background pass: merge same-color neighbors. -----
@@ -301,8 +253,6 @@ impl Element for TerminalGrid {
         if is_block_cursor {
           fg = bg_default;
         }
-        let _ = fg_default; // available for future palette-default handling
-
         let attrs = CellAttrs {
           fg,
           bold: cell.bold,
@@ -312,7 +262,10 @@ impl Element for TerminalGrid {
         };
 
         let mut buf = [0u8; 4];
-        let ch_str = cell.char.encode_utf8(&mut buf);
+        let ch_str: &str = match &cell.cluster {
+          Some(cluster) => cluster,
+          None => cell.char.encode_utf8(&mut buf),
+        };
         text_runs.push(make_text_run(
           origin,
           row_y,
@@ -326,8 +279,7 @@ impl Element for TerminalGrid {
 
       // ----- Cursor overlay (Bar / Underline). Block was painted inline. -----
       if cursor_in_row && !matches!(self.cursor_style, TerminalCursorStyle::Block) {
-        #[allow(clippy::cast_precision_loss)]
-        let cx_px = origin.x + cell_width * (cursor_col as f32);
+        let cx_px = origin.x + cell_width * cursor_col;
         let cell_bounds = Bounds::new(Point::new(cx_px, row_y), Size::new(cell_width, line_height));
         cursor_overlay = Some(CursorOverlay {
           bounds: cell_bounds,
@@ -337,67 +289,20 @@ impl Element for TerminalGrid {
       }
     }
 
-    // Selection rects: one bounds per row spanned, partial on first/last.
-    let mut selection_rects: Vec<Bounds<Pixels>> = Vec::new();
-    if let Some(sel) = self.selection {
-      let total_rows = self.content.lines.len();
-      let total_cols = self.content.lines.first().map_or(0usize, |l| l.cells.len());
-      if total_rows > 0 && total_cols > 0 {
-        let last_row = u16::try_from(total_rows - 1).unwrap_or(u16::MAX);
-        let last_col = u16::try_from(total_cols - 1).unwrap_or(u16::MAX);
-        let s_row = sel.start.1.min(last_row);
-        let e_row = sel.end.1.min(last_row);
-        for row in s_row..=e_row {
-          let (c0, c1) = if s_row == e_row {
-            (sel.start.0.min(last_col), sel.end.0.min(last_col))
-          } else if row == s_row {
-            (sel.start.0.min(last_col), last_col)
-          } else if row == e_row {
-            (0u16, sel.end.0.min(last_col))
-          } else {
-            (0u16, last_col)
-          };
-          if c0 > c1 {
-            continue;
-          }
-          #[allow(clippy::cast_precision_loss)]
-          let x = f32::from(origin.x) + f32::from(cell_width) * f32::from(c0);
-          #[allow(clippy::cast_precision_loss)]
-          let span = f32::from(c1 - c0 + 1);
-          let w = f32::from(cell_width) * span;
-          #[allow(clippy::cast_precision_loss)]
-          let y = origin.y + line_height * f32::from(row);
-          selection_rects.push(Bounds::new(point(px(x.floor()), y), size(px(w.ceil()), line_height)));
-        }
-      }
-    }
-
-    // Search match rects.
-    let mut search_rects: Vec<Bounds<Pixels>> = Vec::new();
-    if !self.search_matches.is_empty() {
-      let total_rows = self.content.lines.len();
-      if total_rows > 0 {
-        let last_row = u16::try_from(total_rows - 1).unwrap_or(u16::MAX);
-        for &(row, c0, c1) in &self.search_matches {
-          if row > last_row || c1 < c0 {
-            continue;
-          }
-          #[allow(clippy::cast_precision_loss)]
-          let x = f32::from(origin.x) + f32::from(cell_width) * f32::from(c0);
-          #[allow(clippy::cast_precision_loss)]
-          let span = f32::from(c1 - c0 + 1);
-          let w = f32::from(cell_width) * span;
-          #[allow(clippy::cast_precision_loss)]
-          let y = origin.y + line_height * f32::from(row);
-          search_rects.push(Bounds::new(point(px(x.floor()), y), size(px(w.ceil()), line_height)));
-        }
-      }
-    }
+    let span_rects = |spans: &[RowSpan]| -> Vec<Bounds<Pixels>> {
+      spans
+        .iter()
+        .map(|span| {
+          let y = origin.y + line_height * span.row;
+          make_bg(origin, y, span.start, span.end, fg_default, cell_width, line_height).bounds
+        })
+        .collect()
+    };
+    let selection_rects = span_rects(&self.selection);
+    let search_rects = span_rects(&self.search_matches);
 
     GridLayout {
-      cell_width,
       line_height,
-      origin,
       bounds,
       bg_runs,
       text_runs,
@@ -469,10 +374,6 @@ impl Element for TerminalGrid {
       };
       window.paint_quad(fill(bounds, cur.color));
     }
-
-    // Suppress unused-binding warnings for the snapped origin (used for math
-    // above; the bounds field carries the original rect).
-    let _ = layout.origin;
   }
 }
 
@@ -486,11 +387,8 @@ fn make_bg(
   cell_width: Pixels,
   line_height: Pixels,
 ) -> BgRun {
-  #[allow(clippy::cast_precision_loss)]
-  let x = f32::from(origin.x + cell_width * (start_col as f32));
-  #[allow(clippy::cast_precision_loss)]
-  let span = (end_col - start_col + 1) as f32;
-  let w = f32::from(cell_width) * span;
+  let x = f32::from(origin.x + cell_width * start_col);
+  let w = f32::from(cell_width * (end_col - start_col + 1));
   // floor() left, ceil() width — adjacent same-color rects tile with no seam.
   let bounds = Bounds::new(point(px(x.floor()), row_y), size(px(w.ceil()), line_height));
   BgRun { bounds, color }
@@ -505,8 +403,7 @@ fn make_text_run(
   cell_width: Pixels,
   family: &SharedString,
 ) -> TextRunSpec {
-  #[allow(clippy::cast_precision_loss)]
-  let x = origin.x + cell_width * (start_col as f32);
+  let x = origin.x + cell_width * start_col;
   let weight = if attrs.bold {
     FontWeight::BOLD
   } else {
@@ -518,7 +415,7 @@ fn make_text_run(
     FontStyle::Normal
   };
   let underline = if attrs.underline {
-    Some(gpui::UnderlineStyle {
+    Some(gpui_kit::UnderlineStyle {
       color: Some(attrs.fg),
       thickness: px(1.0),
       wavy: false,
@@ -527,7 +424,7 @@ fn make_text_run(
     None
   };
   let strikethrough = if attrs.strikethrough {
-    Some(gpui::StrikethroughStyle {
+    Some(gpui_kit::StrikethroughStyle {
       color: Some(attrs.fg),
       thickness: px(1.0),
     })
@@ -563,35 +460,35 @@ fn monospace_font(family: &SharedString, weight: FontWeight, style: FontStyle) -
   }
 }
 
-#[allow(clippy::many_single_char_names)]
-fn rgb_to_hsla(rgb: (u8, u8, u8)) -> Hsla {
-  let r = f32::from(rgb.0) / 255.0;
-  let g = f32::from(rgb.1) / 255.0;
-  let b = f32::from(rgb.2) / 255.0;
-  let max = r.max(g).max(b);
-  let min = r.min(g).min(b);
-  let l = f32::midpoint(max, min);
-  if (max - min).abs() < f32::EPSILON {
-    return hsla(0.0, 0.0, l, 1.0);
+fn rgb_to_hsla((r, g, b): (u8, u8, u8)) -> Hsla {
+  Rgba {
+    r: f32::from(r) / 255.0,
+    g: f32::from(g) / 255.0,
+    b: f32::from(b) / 255.0,
+    a: 1.0,
   }
-  let d = max - min;
-  let s = if l > 0.5 {
-    d / (2.0 - max - min)
-  } else {
-    d / (max + min)
-  };
-  let h = if (max - r).abs() < f32::EPSILON {
-    let mut h = (g - b) / d;
-    if g < b {
-      h += 6.0;
-    }
-    h / 6.0
-  } else if (max - g).abs() < f32::EPSILON {
-    ((b - r) / d + 2.0) / 6.0
-  } else {
-    ((r - g) / d + 4.0) / 6.0
-  };
-  hsla(h, s, l, 1.0)
+  .into()
+}
+
+/// Whole cells that fit in `available`, as `(columns, rows)`. `None` while the
+/// font has no measurable size.
+fn grid_size(available: Size<Pixels>, cell_width: Pixels, line_height: Pixels) -> Option<(u16, u16)> {
+  if cell_width <= px(0.) || line_height <= px(0.) {
+    return None;
+  }
+  Some((
+    clamp_cells(available.width / cell_width, 20.0),
+    clamp_cells(available.height / line_height, 5.0),
+  ))
+}
+
+#[allow(
+  clippy::cast_possible_truncation,
+  clippy::cast_sign_loss,
+  reason = "clamped to 5..=1000 before the cast"
+)]
+fn clamp_cells(cells: f32, min: f32) -> u16 {
+  cells.floor().clamp(min, 1000.0) as u16
 }
 
 fn colors_match(a: Hsla, b: Hsla) -> bool {

@@ -1,0 +1,213 @@
+//! Platform-independent terminal model: what a session runs, and the screen
+//! snapshot the renderer draws.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use parking_lot::Mutex;
+use tokio::sync::Notify;
+
+/// Type of terminal session
+#[derive(Debug, Clone)]
+pub enum TerminalSessionType {
+  /// SSH into a Colima VM
+  ColimaSsh { profile: Option<String> },
+  /// Exec into a Docker container
+  DockerExec {
+    container_id: String,
+    shell: Option<String>,
+  },
+  /// Exec into a Kubernetes pod
+  KubectlExec {
+    pod_name: String,
+    namespace: String,
+    container: Option<String>,
+    shell: Option<String>,
+  },
+  /// Run an arbitrary command (e.g. `colima model serve …`).
+  Custom { program: String, args: Vec<String> },
+}
+
+impl TerminalSessionType {
+  pub fn colima_ssh(profile: Option<String>) -> Self {
+    Self::ColimaSsh { profile }
+  }
+
+  pub fn docker_exec(container_id: String, shell: Option<String>) -> Self {
+    Self::DockerExec { container_id, shell }
+  }
+
+  pub fn kubectl_exec(pod_name: String, namespace: String, container: Option<String>, shell: Option<String>) -> Self {
+    Self::KubectlExec {
+      pod_name,
+      namespace,
+      container,
+      shell,
+    }
+  }
+
+  pub fn custom_command(program: String, args: Vec<String>) -> Self {
+    Self::Custom { program, args }
+  }
+
+  /// Program and arguments that start the session.
+  #[cfg(unix)]
+  pub(super) fn command_line(&self) -> (&str, Vec<String>) {
+    match self {
+      Self::ColimaSsh { profile } => {
+        let mut args = vec!["ssh".to_string()];
+        if let Some(p) = profile
+          && p != "default"
+        {
+          args.push("--profile".to_string());
+          args.push(p.clone());
+        }
+        ("colima", args)
+      }
+      Self::DockerExec { container_id, shell } => {
+        let mut args = vec![
+          "exec".to_string(),
+          "-it".to_string(),
+          "-e".to_string(),
+          "TERM=xterm-256color".to_string(),
+          container_id.clone(),
+        ];
+        if let Some(sh) = shell {
+          args.push(sh.clone());
+        } else {
+          args.push("sh".to_string());
+          args.push("-c".to_string());
+          args.push("exec $(command -v bash || command -v zsh || command -v ash || command -v sh)".to_string());
+        }
+        ("docker", args)
+      }
+      Self::KubectlExec {
+        pod_name,
+        namespace,
+        container,
+        shell,
+      } => {
+        let mut args = vec![
+          "exec".to_string(),
+          "-it".to_string(),
+          "-n".to_string(),
+          namespace.clone(),
+        ];
+        if let Some(c) = container {
+          args.push("-c".to_string());
+          args.push(c.clone());
+        }
+        args.push(pod_name.clone());
+        args.push("--".to_string());
+        if let Some(sh) = shell {
+          args.push("sh".to_string());
+          args.push("-c".to_string());
+          args.push(format!("TERM=xterm-256color exec {sh}"));
+        } else {
+          args.push("sh".to_string());
+          args.push("-c".to_string());
+          args.push(
+            "TERM=xterm-256color exec $(command -v bash || command -v zsh || command -v ash || command -v sh)"
+              .to_string(),
+          );
+        }
+        ("kubectl", args)
+      }
+      Self::Custom { program, args } => (program.as_str(), args.clone()),
+    }
+  }
+}
+
+/// A terminal cell. `fg` / `bg` are `None` when the cell uses the terminal
+/// default, so the renderer can substitute the app theme.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TerminalCell {
+  /// Base codepoint; `'\0'` for a blank cell or the tail of a wide character.
+  pub char: char,
+  /// Full grapheme cluster when it has more than one codepoint.
+  pub cluster: Option<Box<str>>,
+  pub fg: Option<(u8, u8, u8)>,
+  pub bg: Option<(u8, u8, u8)>,
+  pub bold: bool,
+  pub italic: bool,
+  pub underline: bool,
+  pub strikethrough: bool,
+  pub dim: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TerminalLine {
+  pub cells: Vec<TerminalCell>,
+}
+
+/// Viewport snapshot plus its position in the scrollback.
+#[derive(Debug, Clone, Default)]
+pub struct TerminalContent {
+  pub lines: Vec<TerminalLine>,
+  pub cursor_row: usize,
+  pub cursor_col: usize,
+  pub cursor_visible: bool,
+  /// Rows above the viewport. Selections are anchored to this.
+  pub top_row: usize,
+  /// Scrollback plus the active screen.
+  pub total_rows: usize,
+}
+
+/// A key press, before the terminal's current modes decide its encoding.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyInput {
+  /// GPUI key name, e.g. `a`, `enter`, `up`.
+  pub key: String,
+  /// Text the key produced under the active keyboard layout.
+  pub text: Option<String>,
+  pub ctrl: bool,
+  pub alt: bool,
+  pub shift: bool,
+}
+
+/// State published by a terminal backend and read by the view.
+#[derive(Default)]
+pub struct TerminalShared {
+  content: Mutex<Arc<TerminalContent>>,
+  error: Mutex<Option<String>>,
+  closed: AtomicBool,
+  changed: Notify,
+}
+
+impl TerminalShared {
+  pub fn content(&self) -> Arc<TerminalContent> {
+    Arc::clone(&self.content.lock())
+  }
+
+  pub fn error(&self) -> Option<String> {
+    self.error.lock().clone()
+  }
+
+  pub fn is_closed(&self) -> bool {
+    self.closed.load(Ordering::Acquire)
+  }
+
+  /// Resolves after the next publish. A publish with nobody waiting is
+  /// remembered, so none is missed between two calls.
+  pub async fn changed(&self) {
+    self.changed.notified().await;
+  }
+
+  #[cfg(unix)]
+  pub(super) fn publish(&self, content: TerminalContent) {
+    *self.content.lock() = Arc::new(content);
+    self.changed.notify_one();
+  }
+
+  #[cfg(unix)]
+  pub(super) fn fail(&self, error: &anyhow::Error) {
+    *self.error.lock() = Some(error.to_string());
+    self.changed.notify_one();
+  }
+
+  #[cfg(unix)]
+  pub(super) fn close(&self) {
+    self.closed.store(true, Ordering::Release);
+    self.changed.notify_one();
+  }
+}
