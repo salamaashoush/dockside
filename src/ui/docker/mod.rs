@@ -76,7 +76,7 @@ fn engine_selector(cx: &App) -> impl IntoElement + use<> {
   } else {
     Tone::Neutral
   };
-  let current = state.active_machine.clone();
+  let current = services::active_machine(cx);
   let label: SharedString = match (&current, &state.docker_info) {
     (Some(id), _) => id.name().to_string().into(),
     (None, Some(info)) => info.name.clone().into(),

@@ -7,13 +7,14 @@ use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, SharedString, Window};
 use super::node_tags::{NodeTagsPane, Tags};
 use super::pods::format_cpu;
 use super::related::{EventsPane, RelatedPane, pods_on};
-use super::yaml::{YamlPane, YamlSource};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::{Tone, render_k8s_error};
 use crate::ui::destructive::Destructive;
-use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section};
+use crate::ui::resource::{
+  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, YamlPane, YamlSource,
+};
 
 /// Used and total, with how full that is in tenths of a percent.
 struct Usage {
@@ -228,6 +229,8 @@ impl Resource for NodeInfo {
         let source = YamlSource {
           load: Rc::new(move |cx| services::node_yaml(name.clone(), cx)),
           save: Rc::new(move |yaml, on_finish, cx| services::apply_node_yaml(&saved, yaml, on_finish, cx)),
+          unchanged: "Matches the cluster",
+          apply: "Apply",
         };
         Some(YamlPane::open(source, window, cx))
       }

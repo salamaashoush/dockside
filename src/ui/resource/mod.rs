@@ -10,7 +10,9 @@ mod files;
 mod panes;
 mod rows;
 mod screen;
+mod stats;
 mod table;
+mod yaml;
 
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -24,6 +26,8 @@ pub(super) use panes::pane_toolbar;
 pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
 pub use rows::RowTable;
 pub use screen::ResourceScreen;
+pub use stats::{History, stat_card, stat_cards};
+pub use yaml::{YamlPane, YamlSource};
 
 use crate::assets::AppIcon;
 use crate::state::{DetailTab, LoadState, StateChanged};
@@ -262,6 +266,10 @@ pub trait Resource: Clone + 'static {
 
   /// Stable across refreshes and unique within the list.
   fn id(&self) -> SharedString;
+  /// The tabs this one has something to show in, if not all of them.
+  fn tabs(&self) -> &'static [DetailTab] {
+    Self::TABS
+  }
   fn title(&self) -> SharedString;
   fn cell(&self, column: &'static str, cx: &App) -> Cell;
   fn status(&self) -> Option<(SharedString, Tone)>;

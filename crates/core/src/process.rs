@@ -89,12 +89,25 @@ pub fn kubectl_cmd() -> Command {
 /// the command does, with the last thing it printed.
 pub async fn stream_command(
   command: &mut tokio::process::Command,
-  mut on_line: impl FnMut(String) + Send,
+  on_line: impl FnMut(String) + Send,
 ) -> anyhow::Result<()> {
+  stream(command.stdin(std::process::Stdio::null()), on_line).await
+}
+
+/// Like [`stream_command`], for a command that ends once its input does. The
+/// input stays open for as long as anyone listens, so that even a crash of
+/// this process ends whatever the command started elsewhere.
+pub async fn stream_until_dropped(
+  command: &mut tokio::process::Command,
+  on_line: impl FnMut(String) + Send,
+) -> anyhow::Result<()> {
+  stream(command.stdin(std::process::Stdio::piped()), on_line).await
+}
+
+async fn stream(command: &mut tokio::process::Command, mut on_line: impl FnMut(String) + Send) -> anyhow::Result<()> {
   use tokio::io::{AsyncBufReadExt as _, BufReader};
 
   let mut child = command
-    .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::piped())
     .stderr(std::process::Stdio::piped())
     .kill_on_drop(true)

@@ -61,10 +61,6 @@ impl TerminalView {
     view
   }
 
-  pub fn for_colima(profile: Option<String>, cx: &mut Context<'_, Self>) -> Self {
-    Self::new(TerminalSessionType::colima_ssh(profile), cx)
-  }
-
   /// Show a log stream: same grid, selection and search, no input.
   pub fn for_log_stream(stream: Arc<LogStream>, cx: &mut Context<'_, Self>) -> Self {
     let mut view = Self::build(cx);

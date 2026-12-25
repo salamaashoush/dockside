@@ -3,7 +3,7 @@
 use crate::services::finish_operation;
 use gpui_kit::{App, Task};
 
-use crate::services::{ask_docker, complete_task, fail_task, start_task, with_docker};
+use crate::services::{ask_docker, end_task, start_task, with_docker};
 use crate::state::{ImageDetails, ImageScan, StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -160,8 +160,8 @@ pub fn scan_all_images(cx: &mut App) {
         crate::services::task_manager::set_task_progress(
           cx,
           task_id,
-          fraction,
-          Some(format!("{}/{total}: {reference}", done + 1)),
+          Some(fraction),
+          format!("{} of {total}: {reference}", done + 1),
         );
         run_scan(image.id.clone(), reference, cx)
       });
@@ -174,7 +174,7 @@ pub fn scan_all_images(cx: &mut App) {
       });
       if is_missing {
         cx.update(|cx| {
-          fail_task(cx, task_id, "Trivy is not installed".to_string());
+          end_task(cx, task_id);
           dispatcher(cx).update(cx, |_, cx| {
             cx.emit(DispatcherEvent::TaskFailed {
               error: "Trivy is not installed. An image's Vulnerabilities tab shows how to get it.".to_string(),
@@ -185,7 +185,7 @@ pub fn scan_all_images(cx: &mut App) {
       }
     }
     cx.update(|cx| {
-      complete_task(cx, task_id);
+      end_task(cx, task_id);
       dispatcher(cx).update(cx, |_, cx| {
         cx.emit(DispatcherEvent::TaskCompleted {
           message: format!("Scanned {total} images"),
@@ -250,7 +250,7 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
     let result = tokio_task.await;
     cx.update(|cx| match result {
       Ok(Ok(bytes)) => {
-        complete_task(cx, task_id);
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskCompleted {
             message: format!("Saved {} ({})", dest_for_msg.display(), bytesize::ByteSize(bytes)),
@@ -258,13 +258,13 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
         });
       }
       Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
       }
       Err(e) => {
-        fail_task(cx, task_id, e.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });
@@ -339,7 +339,7 @@ pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
         format!("{}: {}", ev.id, ev.status)
       };
       cx.update(|cx| {
-        crate::services::task_manager::set_task_progress(cx, task_id, frac, Some(status));
+        crate::services::task_manager::set_task_progress(cx, task_id, Some(frac), status);
       });
     }
   })

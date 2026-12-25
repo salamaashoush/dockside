@@ -88,6 +88,23 @@ pub fn refresh_kube_contexts(cx: &mut App) {
   .detach();
 }
 
+/// The kubeconfig may have changed, and with it where clusters are.
+pub fn reload_clusters(cx: &mut App) {
+  let settings = &settings_state(cx).read(cx).settings;
+  if !settings.kubernetes_enabled {
+    return;
+  }
+  let dropped = edit_kubeconfig(cx, |_| Ok(()));
+  cx.spawn(async move |cx| {
+    dropped.await.ok();
+    cx.update(|cx| {
+      refresh_kube_contexts(cx);
+      super::super::watch_cluster(cx);
+    });
+  })
+  .detach();
+}
+
 /// Switch the active kubeconfig context: persist it, clear all k8s state,
 /// bump the generation guard, then fan out a full reload across every
 /// k8s view. No-op if `name` is already active.

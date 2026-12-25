@@ -8,7 +8,6 @@
 use gpui_kit::component::{
   IconName, Sizable, WindowExt,
   button::{Button, ButtonVariants},
-  dialog::DialogFooter,
   h_flex,
   input::{Input, InputState},
   scroll::ScrollableElement,
@@ -21,6 +20,7 @@ use gpui_kit::{
 
 use crate::services;
 use crate::state::{HostEntry, docker_state};
+use crate::ui::shell::DialogShell;
 use dockside_core::kubernetes::{JoinGuide, join_guide};
 
 pub struct AddNodeDialog {
@@ -489,20 +489,5 @@ pub fn open_add_node_dialog(window: &mut Window, cx: &mut App) {
   let guide = join_guide(&nodes, &server);
   let entity = cx.new(|cx| AddNodeDialog::new(guide, context, cx));
 
-  window.open_dialog(cx, move |dialog, _w, _cx| {
-    dialog
-      .title("Add Node")
-      .min_w(px(600.))
-      .child(entity.clone())
-      .footer(DialogFooter::new().children({
-        vec![
-          Button::new("close-add-node")
-            .label("Close")
-            .on_click(move |_e, window, cx| {
-              window.close_dialog(cx);
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  DialogShell::new("Add node").width(620.).show(entity, window, cx);
 }

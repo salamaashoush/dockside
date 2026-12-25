@@ -76,6 +76,12 @@ pub enum Destructive {
   DeleteMachine {
     name: String,
   },
+  DeleteMachineData {
+    name: String,
+  },
+  RestartForKubernetes {
+    machine: String,
+  },
   DeleteK8s {
     kind: K8sKind,
     name: String,
@@ -94,7 +100,9 @@ pub enum Destructive {
   RemoveKubeContext {
     name: String,
   },
-  ResetKubernetes,
+  ResetKubernetes {
+    machine: String,
+  },
 }
 
 /// What the confirmation dialog says.
@@ -193,8 +201,18 @@ impl Destructive {
       ),
       Self::DeleteMachine { name } => (
         format!("Delete machine “{name}”?"),
-        "Every container, image and volume inside it is permanently lost.".into(),
+        "Its containers, images and volumes stay on disk. Create a machine with the same name to get them back.".into(),
         "Delete",
+      ),
+      Self::DeleteMachineData { name } => (
+        format!("Delete machine “{name}” and its data?"),
+        "Every container, image and volume inside it is permanently lost.".into(),
+        "Delete everything",
+      ),
+      Self::RestartForKubernetes { machine } => (
+        format!("Enable Kubernetes on “{machine}”?"),
+        "The machine restarts, which stops its containers for a few minutes.".into(),
+        "Enable",
       ),
       Self::DeleteK8s { kind, name, namespace } => (
         format!("Delete {} “{name}”?", kind.noun()),
@@ -221,9 +239,9 @@ impl Destructive {
         "It is removed from your kubeconfig. The cluster itself is not affected.".into(),
         "Remove",
       ),
-      Self::ResetKubernetes => (
-        "Reset Kubernetes?".into(),
-        "Every workload and all data in the local cluster is permanently lost.".into(),
+      Self::ResetKubernetes { machine } => (
+        format!("Reset Kubernetes on “{machine}”?"),
+        "Every workload and all data in its cluster is permanently lost.".into(),
         "Reset",
       ),
     };
@@ -253,13 +271,15 @@ impl Destructive {
       Self::DeleteVolume { name } => services::delete_volume(name, cx),
       Self::DeleteNetwork { id, .. } => services::delete_network(id, cx),
       Self::ComposeDown { project } => services::compose_down(project, cx),
-      Self::DeleteMachine { name } => services::delete_machine(name, cx),
+      Self::DeleteMachine { name } => services::delete_machine(&name, false, cx),
+      Self::DeleteMachineData { name } => services::delete_machine(&name, true, cx),
+      Self::RestartForKubernetes { machine } => services::enable_kubernetes(&machine, cx),
       Self::DeleteK8s { kind, name, namespace } => delete_object(kind, &name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),
       Self::DeleteNamespace { name } => services::delete_namespace(name, cx),
       Self::DrainNode { name } => services::drain_node(&name, cx),
       Self::RemoveKubeContext { name } => services::remove_kube_context(name, cx),
-      Self::ResetKubernetes => services::reset_colima_kubernetes(cx),
+      Self::ResetKubernetes { machine } => services::reset_kubernetes(&machine, cx),
     }
   }
 }

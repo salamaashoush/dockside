@@ -2,9 +2,7 @@
 
 use gpui_kit::App;
 
-use crate::state::{
-  CurrentView, DetailTab, MachineDetailTab, ObjectRef, Selection, StateChanged, docker_state, settings_state,
-};
+use crate::state::{CurrentView, DetailTab, ObjectRef, Selection, StateChanged, docker_state, settings_state};
 use dockside_core::colima::MachineId;
 
 /// Set the current view
@@ -72,28 +70,10 @@ pub fn take_requested_tab(key: &str, cx: &mut App) -> Option<DetailTab> {
   })
 }
 
-// ==================== Machine Tab Navigation ====================
-
-/// Open a machine's terminal tab (Colima VMs only - Host doesn't support terminal)
-pub fn open_machine_terminal(machine_id: MachineId, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::MachineTabRequest {
-      machine_id,
-      tab: MachineDetailTab::Terminal,
-    });
-  });
-}
-
-/// Open a machine's files tab (Colima VMs only - Host doesn't support file browsing)
-pub fn open_machine_files(machine_id: MachineId, cx: &mut App) {
-  let state = docker_state(cx);
-  state.update(cx, |_state, cx| {
-    cx.emit(StateChanged::MachineTabRequest {
-      machine_id,
-      tab: MachineDetailTab::Files,
-    });
-  });
+/// Open a tab of a machine in the current view.
+pub fn open_machine_tab(name: &str, tab: DetailTab, cx: &mut App) {
+  docker_state(cx).update(cx, |state, _| state.requested_tab = Some((name.to_string(), tab)));
+  set_selection(Selection::Machine(MachineId::Colima(name.to_string())), cx);
 }
 
 pub fn open_node(name: &str, cx: &mut App) {

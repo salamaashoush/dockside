@@ -116,7 +116,7 @@ pub fn parse_ps_aux(output: &str) -> Vec<Process> {
 #[derive(Debug, Clone)]
 pub enum ProcessSource {
   /// Colima VM processes via SSH
-  ColimaVm { profile: Option<String> },
+  ColimaVm { profile: String },
   /// Docker container processes via docker exec ps aux
   DockerContainer { container_id: String },
   /// Host system processes (native Docker on Linux)
@@ -162,7 +162,7 @@ fn kill_process_async(source: ProcessSource, pid: u32, signal: &str, cx: &mut Ap
         let cmd = format!("sudo kill -{signal_num} {pid}");
         tracing::debug!("Killing process in VM: {cmd}");
         cx.background_executor()
-          .spawn(async move { ColimaClient::run_command(profile.as_deref(), &cmd) })
+          .spawn(async move { ColimaClient::run_command(&profile, &cmd) })
           .await
       }
       ProcessSource::DockerContainer { .. } => cx
@@ -248,7 +248,7 @@ impl ProcessView {
     view
   }
 
-  pub fn for_colima(profile: Option<String>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+  pub fn for_colima(profile: String, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
     Self::new(ProcessSource::ColimaVm { profile }, window, cx)
   }
 
@@ -268,7 +268,7 @@ impl ProcessView {
   ) -> Self {
     if machine.supports_terminal() {
       // Colima — needs SSH access via profile
-      Self::for_colima(machine.profile(), window, cx)
+      Self::for_colima(machine.name().to_string(), window, cx)
     } else {
       // Host — `ps aux` locally
       Self::for_host(window, cx)
@@ -331,7 +331,7 @@ impl ProcessView {
           // Run in background executor for sync colima command
           let profile = profile.clone();
           cx.background_executor()
-            .spawn(async move { ColimaClient::get_processes(profile.as_deref()) })
+            .spawn(async move { ColimaClient::get_processes(&profile) })
             .await
             .map(|output| parse_ps_aux(&output))
         }

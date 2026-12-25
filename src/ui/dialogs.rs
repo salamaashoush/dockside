@@ -1,21 +1,16 @@
-//! Centralized dialog helpers
-//!
-//! This module provides simple helper functions to open dialogs with all buttons
-//! and actions pre-configured. Call these functions from anywhere (views, command
-//! palette, menu bar) to open a fully functional dialog.
+//! Opens the dialogs that more than one part of the app offers.
 
-use gpui_kit::component::{
-  WindowExt,
-  button::{Button, ButtonVariants},
-  dialog::DialogFooter,
-  h_flex,
-  theme::ActiveTheme,
-  v_flex,
-};
+use std::sync::Arc;
+
+use dockside_core::docker::{ComposeProject, LintReport};
+use gpui_kit::component::{WindowExt, h_flex, theme::ActiveTheme, v_flex};
 use gpui_kit::{App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, Window, div, px};
 
+use super::prompt::{Field, ask_optional};
+use super::shell::DialogShell;
 use crate::services;
-use crate::ui::components::{KvCreateDialog, KvResourceKind, form_field};
+use crate::terminal::{LogStream, TerminalView};
+use crate::ui::components::{KvCreateDialog, KvResourceKind};
 use crate::ui::docker::build_image::BuildImageDialog;
 use crate::ui::docker::create_container::CreateContainerDialog;
 use crate::ui::docker::create_network::CreateNetworkDialog;
@@ -27,64 +22,27 @@ use crate::ui::docker::registry::RegistryBrowserDialog;
 use crate::ui::docker::tag_image::TagImageDialog;
 use crate::ui::k8s::create_deployment::CreateDeploymentDialog;
 use crate::ui::k8s::create_service::CreateServiceDialog;
-use crate::ui::machines::MachineDialog;
-use dockside_core::docker::{ComposeProject, LintReport};
 
-/// Opens the Pull Image dialog with Pull button configured
 pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(PullImageDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Pull Image")
-      .min_w(px(500.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_pull = dialog_clone.clone();
-        vec![
-          Button::new("pull")
-            .label("Pull")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_pull.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx);
-                if !options.image.is_empty() {
-                  services::pull_image(options.image, options.platform.as_docker_arg().map(String::from), cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(PullImageDialog::new);
+  let filled_in = form.clone();
+  DialogShell::new("Pull image")
+    .confirm("Pull", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.image.is_empty() {
+        window.close_dialog(cx);
+        services::pull_image(options.image, options.platform.as_docker_arg().map(String::from), cx);
+      }
+    })
+    .enter_confirms()
+    .show(form, window, cx);
 }
 
-/// Opens the Registry Browser dialog (Docker Hub search via the
-/// daemon's `/images/search`) with a Close button.
 pub fn open_registry_browser_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(RegistryBrowserDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    dialog
-      .title("Browse Docker Hub")
-      .min_w(px(700.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        vec![
-          Button::new("close")
-            .label("Close")
-            .ghost()
-            .on_click(|_ev, window, cx| {
-              window.close_dialog(cx);
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let browser = cx.new(RegistryBrowserDialog::new);
+  DialogShell::new("Browse Docker Hub")
+    .width(720.)
+    .show(browser, window, cx);
 }
 
 /// Prompt the user for a path then stream `docker save <image_ref>`
@@ -126,140 +84,65 @@ pub fn prompt_load_image_tarball(_window: &mut Window, cx: &mut App) {
   .detach();
 }
 
-/// Opens the Build Image dialog with Lint + Build buttons configured.
-/// On Build, the form dialog closes and a streaming output dialog
-/// opens with a libghostty-backed terminal viewer that follows the
-/// build log live (selection / copy / colors all work the same as
-/// container logs). Lint runs hadolint against the chosen Dockerfile
-/// in-place and surfaces the result inline; "View report" opens a
-/// detail dialog rendered by `LintReportDialog`.
+/// Building closes the form and opens its output. Linting shows what it found
+/// in the form.
 pub fn open_build_image_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(BuildImageDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Build Image")
-      .min_w(px(560.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_build = dialog_clone.clone();
-        let dialog_for_lint = dialog_clone.clone();
-        vec![
-          Button::new("build")
-            .label("Build")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_build.clone();
-              move |_ev, window, cx| {
-                let opts = dialog.read(cx).get_options(cx);
-                if opts.context_dir.is_empty() || opts.tag.is_empty() {
-                  return;
-                }
-                let log_stream = match crate::terminal::LogStream::new(120, 40) {
-                  Ok(s) => std::sync::Arc::new(s),
-                  Err(_) => return,
-                };
-                let tag = opts.tag.clone();
-                services::build_image(
-                  opts.context_dir,
-                  opts.dockerfile,
-                  opts.tag,
-                  opts.build_args,
-                  opts.target,
-                  opts.platform.as_docker_arg().map(String::from),
-                  opts.no_cache,
-                  opts.pull,
-                  &log_stream,
-                  cx,
-                );
-                window.close_dialog(cx);
-                open_build_output_dialog(tag, log_stream, window, cx);
-              }
-            })
-            .into_any_element(),
-          Button::new("lint")
-            .label("Lint")
-            .ghost()
-            .on_click({
-              let dialog = dialog_for_lint.clone();
-              move |_ev, _window, cx| {
-                BuildImageDialog::run_lint(&dialog, cx);
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(BuildImageDialog::new);
+  let (built, linted) = (form.clone(), form.clone());
+  DialogShell::new("Build image")
+    .width(580.)
+    .other("Lint", move |_, cx| BuildImageDialog::run_lint(&linted, cx))
+    .confirm("Build", move |window, cx| {
+      let options = built.read(cx).get_options(cx);
+      if options.context_dir.is_empty() || options.tag.is_empty() {
+        return;
+      }
+      let output = match LogStream::new(120, 40) {
+        Ok(output) => Arc::new(output),
+        Err(err) => {
+          services::report_failure(format!("Can't show the build's output: {err:#}"), cx);
+          return;
+        }
+      };
+      let tag = options.tag.clone();
+      services::build_image(
+        options.context_dir,
+        options.dockerfile,
+        options.tag,
+        options.build_args,
+        options.target,
+        options.platform.as_docker_arg().map(String::from),
+        options.no_cache,
+        options.pull,
+        &output,
+        cx,
+      );
+      window.close_dialog(cx);
+      open_build_output_dialog(&tag, output, window, cx);
+    })
+    .show(form, window, cx);
 }
 
-/// Opens a non-modal viewer dialog for an existing `LintReport`. Caller
-/// supplies the source path (used as the dialog subtitle).
 pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(|cx| LintReportDialog::new(dockerfile, report, cx));
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    dialog
-      .title("Hadolint Report")
-      .min_w(px(820.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        vec![
-          Button::new("close")
-            .label("Close")
-            .ghost()
-            .on_click(|_ev, window, cx| {
-              window.close_dialog(cx);
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let report = cx.new(|cx| LintReportDialog::new(dockerfile, report, cx));
+  DialogShell::new("Lint report").width(820.).show(report, window, cx);
 }
 
 /// Ask for a profile, then watch the project until the output is closed.
 pub fn open_compose_watch_dialog(project: ComposeProject, window: &mut Window, cx: &mut App) {
-  use gpui_kit::component::input::{Input, InputState};
-  let profile = cx.new(|cx| InputState::new(window, cx));
-
-  window.open_dialog(cx, move |dialog, _window, cx| {
-    let (project, input) = (project.clone(), profile.clone());
-    dialog
-      .title(format!("Watch {}", project.name))
-      .w(px(480.))
-      .child(form_field(
-        "Profile",
-        Input::new(&profile).w_full(),
-        Some("Optional. Services update as their files change, until you close the output."),
-        cx,
-      ))
-      .footer(
-        DialogFooter::new()
-          .child(
-            Button::new("cancel")
-              .label("Cancel")
-              .outline()
-              .on_click(|_, window, cx| window.close_dialog(cx)),
-          )
-          .child(
-            Button::new("watch")
-              .label("Watch")
-              .primary()
-              .on_click(move |_, window, cx| {
-                let profile = input.read(cx).value().trim().to_string();
-                let profile = (!profile.is_empty()).then_some(profile);
-                window.close_dialog(cx);
-                open_compose_watch_output(project.clone(), profile, window, cx);
-              }),
-          ),
-      )
-  });
+  let profile = Field::new("Profile", "", window, cx)
+    .hint("Optional. Services update as their files change, until you close the output.");
+  let title = format!("Watch {}", project.name);
+  let watch = move |mut values: Vec<String>, window: &mut Window, cx: &mut App| {
+    let profile = values.pop().filter(|profile| !profile.is_empty());
+    open_compose_watch_output(project.clone(), profile, window, cx);
+  };
+  ask_optional(title, "Watch", vec![profile], watch, window, cx);
 }
 
 /// The output and the command that writes it, which ends with this.
 struct WatchOutput {
-  output: Entity<crate::terminal::TerminalView>,
+  output: Entity<TerminalView>,
   _watch: Task<()>,
 }
 
@@ -270,400 +153,180 @@ impl Render for WatchOutput {
 }
 
 fn open_compose_watch_output(project: ComposeProject, profile: Option<String>, window: &mut Window, cx: &mut App) {
-  let Ok(stream) = crate::terminal::LogStream::new(120, 40).map(std::sync::Arc::new) else {
-    return;
+  let stream = match LogStream::new(120, 40) {
+    Ok(stream) => Arc::new(stream),
+    Err(err) => {
+      services::report_failure(format!("Can't show the output: {err:#}"), cx);
+      return;
+    }
   };
   let title = format!("Watching {}", project.name);
   let output = cx.new(|cx| WatchOutput {
-    _watch: services::compose_watch(project, profile, std::sync::Arc::clone(&stream), cx),
-    output: cx.new(|cx| crate::terminal::TerminalView::for_log_stream(stream, cx)),
+    _watch: services::compose_watch(project, profile, Arc::clone(&stream), cx),
+    output: cx.new(|cx| TerminalView::for_log_stream(stream, cx)),
   });
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    dialog.title(title.clone()).w(px(900.)).child(output.clone()).footer(
-      DialogFooter::new().child(
-        Button::new("stop-watching")
-          .label("Stop watching")
-          .outline()
-          .on_click(|_, window, cx| window.close_dialog(cx)),
-      ),
-    )
-  });
+  DialogShell::new(title).width(900.).show(output, window, cx);
 }
 
-/// Show streaming build output in a dialog. Holds a `TerminalView`
-/// driven by the supplied `LogStream`.
-pub fn open_build_output_dialog(
-  tag: String,
-  log_stream: std::sync::Arc<crate::terminal::LogStream>,
-  window: &mut Window,
-  cx: &mut App,
-) {
-  let view = cx.new(|cx| crate::terminal::TerminalView::for_log_stream(log_stream, cx));
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    dialog
-      .title(format!("Building {tag}"))
-      .min_w(px(900.))
-      .min_h(px(520.))
-      .child(
-        v_flex()
-          .w_full()
-          .h(px(480.))
-          .child(div().size_full().child(view.clone())),
-      )
-      .footer(DialogFooter::new().children({
-        vec![
-          Button::new("close")
-            .label("Close")
-            .ghost()
-            .on_click(|_ev, window, cx| {
-              window.close_dialog(cx);
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+/// What a build prints, while it does.
+struct BuildOutput(Entity<TerminalView>);
+
+impl Render for BuildOutput {
+  fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+    div().w_full().h(px(480.)).child(self.0.clone())
+  }
 }
 
-/// Opens the Tag Image dialog with a Tag button configured.
+fn open_build_output_dialog(tag: &str, stream: Arc<LogStream>, window: &mut Window, cx: &mut App) {
+  let output = cx.new(|cx| BuildOutput(cx.new(|cx| TerminalView::for_log_stream(stream, cx))));
+  DialogShell::new(format!("Building {tag}"))
+    .width(900.)
+    .show(output, window, cx);
+}
+
 pub fn open_tag_image_dialog(source: String, window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(TagImageDialog::new(source));
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Tag Image")
-      .min_w(px(500.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_tag = dialog_clone.clone();
-        vec![
-          Button::new("tag")
-            .label("Tag")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_tag.clone();
-              move |_ev, window, cx| {
-                let opts = dialog.read(cx).get_options(cx);
-                if !opts.repo.is_empty() {
-                  services::tag_image(opts.source, opts.repo, opts.tag, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(TagImageDialog::new(source));
+  let filled_in = form.clone();
+  DialogShell::new("Tag image")
+    .confirm("Tag", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.repo.is_empty() {
+        window.close_dialog(cx);
+        services::tag_image(options.source, options.repo, options.tag, cx);
+      }
+    })
+    .enter_confirms()
+    .show(form, window, cx);
 }
 
-/// Opens the Push Image dialog with a Push button configured.
 pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(PushImageDialog::new(image, tag));
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Push Image")
-      .min_w(px(520.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_push = dialog_clone.clone();
-        vec![
-          Button::new("push")
-            .label("Push")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_push.clone();
-              move |_ev, window, cx| {
-                let opts = dialog.read(cx).get_options(cx);
-                if !opts.image.is_empty() && !opts.tag.is_empty() {
-                  services::push_image(opts.image, opts.tag, opts.username, opts.password, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(PushImageDialog::new(image, tag));
+  let filled_in = form.clone();
+  DialogShell::new("Push image")
+    .confirm("Push", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.image.is_empty() && !options.tag.is_empty() {
+        window.close_dialog(cx);
+        services::push_image(options.image, options.tag, options.username, options.password, cx);
+      }
+    })
+    .enter_confirms()
+    .show(form, window, cx);
 }
 
-/// Opens the Create Container dialog with Create and Run buttons configured
 pub fn open_create_container_dialog(window: &mut Window, cx: &mut App) {
   open_create_container_dialog_for("", window, cx);
 }
 
 /// The same dialog with the image filled in.
 pub fn open_create_container_dialog_for(image: &str, window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(|cx| CreateContainerDialog::new(image.to_string(), cx));
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Create Container")
-      .min_w(px(600.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        let dialog_for_run = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .ghost()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx, false);
-                if !options.image.is_empty() {
-                  services::create_container(options, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-          Button::new("run")
-            .label("Run")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_run.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx, true);
-                if !options.image.is_empty() {
-                  services::create_container(options, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(|cx| CreateContainerDialog::new(image.to_string(), cx));
+  let create = |starts: bool| {
+    let form = form.clone();
+    move |window: &mut Window, cx: &mut App| {
+      let options = form.read(cx).get_options(cx, starts);
+      if !options.image.is_empty() {
+        window.close_dialog(cx);
+        services::create_container(options, cx);
+      }
+    }
+  };
+  DialogShell::new("New container")
+    .width(640.)
+    .other("Create only", create(false))
+    .confirm("Run", create(true))
+    .show(form.clone(), window, cx);
 }
 
-/// Opens the Create Volume dialog with Create button configured
 pub fn open_create_volume_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(CreateVolumeDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Create Volume")
-      .min_w(px(500.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx);
-                if !options.name.is_empty() {
-                  services::create_volume(
-                    options.name,
-                    options.driver.as_docker_arg().to_string(),
-                    options.labels,
-                    cx,
-                  );
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(CreateVolumeDialog::new);
+  let filled_in = form.clone();
+  DialogShell::new("New volume")
+    .confirm("Create", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.name.is_empty() {
+        window.close_dialog(cx);
+        services::create_volume(
+          options.name,
+          options.driver.as_docker_arg().to_string(),
+          options.labels,
+          cx,
+        );
+      }
+    })
+    .show(form, window, cx);
 }
 
-/// Opens the Create Network dialog with Create button configured
 pub fn open_create_network_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(CreateNetworkDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, cx| {
-    let colors = cx.theme().colors;
-
-    dialog
-      .title("Create Network")
-      .min_w(px(500.))
-      .child(
-        v_flex()
-          .gap(px(8.))
-          .child(div().text_sm().text_color(colors.muted_foreground).child(
-            "Networks are groups of containers in the same subnet (IP range) that can communicate with each other.",
-          ))
-          .child(dialog_entity.clone()),
-      )
-      .footer(DialogFooter::new().children({
-        let dialog_clone = dialog_entity.clone();
-
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx);
-                if !options.name.is_empty() {
-                  services::create_network(options.name, options.enable_ipv6, options.subnet, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(CreateNetworkDialog::new);
+  let filled_in = form.clone();
+  DialogShell::new("New network")
+    .confirm("Create", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.name.is_empty() {
+        window.close_dialog(cx);
+        services::create_network(options.name, options.enable_ipv6, options.subnet, cx);
+      }
+    })
+    .enter_confirms()
+    .show(form, window, cx);
 }
 
-/// Opens the Create Machine (Colima) dialog with Create button configured
-pub fn open_create_machine_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(MachineDialog::new_create);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Create Colima Machine")
-      .min_w(px(550.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let profile = dialog.read(cx).get_profile_name(cx);
-                let config = dialog.read(cx).get_config(cx);
-                services::create_machine(profile, config, cx);
-                window.close_dialog(cx);
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
-}
-
-/// Opens the Create Deployment (Kubernetes) dialog with Create button configured
 pub fn open_create_deployment_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(CreateDeploymentDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Create Deployment")
-      .min_w(px(550.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx);
-                if !options.name.is_empty() && !options.image.is_empty() {
-                  services::create_deployment(options, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(CreateDeploymentDialog::new);
+  let filled_in = form.clone();
+  DialogShell::new("New deployment")
+    .width(560.)
+    .confirm("Create", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.name.is_empty() && !options.image.is_empty() {
+        window.close_dialog(cx);
+        services::create_deployment(options, cx);
+      }
+    })
+    .show(form, window, cx);
 }
 
-/// Opens the Create Service (Kubernetes) dialog with Create button configured
 pub fn open_create_service_dialog(window: &mut Window, cx: &mut App) {
-  let dialog_entity = cx.new(CreateServiceDialog::new);
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-
-    dialog
-      .title("Create Service")
-      .min_w(px(550.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let options = dialog.read(cx).get_options(cx);
-                if !options.name.is_empty() && !options.ports.is_empty() {
-                  services::create_service(options, cx);
-                  window.close_dialog(cx);
-                }
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let form = cx.new(CreateServiceDialog::new);
+  let filled_in = form.clone();
+  DialogShell::new("New service")
+    .width(560.)
+    .confirm("Create", move |window, cx| {
+      let options = filled_in.read(cx).get_options(cx);
+      if !options.name.is_empty() && !options.ports.is_empty() {
+        window.close_dialog(cx);
+        services::create_service(options, cx);
+      }
+    })
+    .show(form, window, cx);
 }
 
-/// Opens the Create Secret (Kubernetes) dialog.
 pub fn open_create_secret_dialog(window: &mut Window, cx: &mut App) {
-  open_kv_create_dialog(KvResourceKind::Secret, "Create Secret", window, cx);
+  open_kv_create_dialog(KvResourceKind::Secret, "New secret", window, cx);
 }
 
-/// Opens the Create `ConfigMap` (Kubernetes) dialog.
 pub fn open_create_configmap_dialog(window: &mut Window, cx: &mut App) {
-  open_kv_create_dialog(KvResourceKind::ConfigMap, "Create ConfigMap", window, cx);
+  open_kv_create_dialog(KvResourceKind::ConfigMap, "New config map", window, cx);
 }
 
 fn open_kv_create_dialog(kind: KvResourceKind, title: &'static str, window: &mut Window, cx: &mut App) {
-  let ns = crate::state::docker_state(cx).read(cx).selected_namespace.clone();
-  let dialog_entity = cx.new(|cx| KvCreateDialog::new(kind, ns, cx));
-
-  window.open_dialog(cx, move |dialog, _window, _cx| {
-    let dialog_clone = dialog_entity.clone();
-    dialog
-      .title(title)
-      .min_w(px(560.))
-      .child(dialog_entity.clone())
-      .footer(DialogFooter::new().children({
-        let dialog_for_create = dialog_clone.clone();
-        vec![
-          Button::new("kv-create")
-            .label("Create")
-            .primary()
-            .on_click({
-              let dialog = dialog_for_create.clone();
-              move |_ev, window, cx| {
-                let Some((kind, name, namespace, entries)) = dialog.read(cx).values(cx) else {
-                  return;
-                };
-                match kind {
-                  KvResourceKind::Secret => services::create_secret(name, namespace, entries, cx),
-                  KvResourceKind::ConfigMap => services::create_configmap(name, namespace, entries, cx),
-                }
-                window.close_dialog(cx);
-              }
-            })
-            .into_any_element(),
-        ]
-      }))
-  });
+  let namespace = crate::state::docker_state(cx).read(cx).selected_namespace.clone();
+  let form = cx.new(|cx| KvCreateDialog::new(kind, namespace, cx));
+  let filled_in = form.clone();
+  DialogShell::new(title)
+    .width(580.)
+    .confirm("Create", move |window, cx| {
+      let Some((kind, name, namespace, entries)) = filled_in.read(cx).values(cx) else {
+        return;
+      };
+      window.close_dialog(cx);
+      match kind {
+        KvResourceKind::Secret => services::create_secret(name, namespace, entries, cx),
+        KvResourceKind::ConfigMap => services::create_configmap(name, namespace, entries, cx),
+      }
+    })
+    .show(form, window, cx);
 }
 
 /// Opens the About Dockside dialog

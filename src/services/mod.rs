@@ -41,7 +41,7 @@ pub use host::*;
 pub use init::*;
 pub use kubernetes::*;
 pub use navigation::*;
-pub use operation::{finish_operation, finish_operation_with, report_failure};
+pub use operation::{finish_operation, finish_operation_with, report_failure, report_success};
 pub use prune::*;
 pub use task_manager::*;
 pub use watchers::{stop_watchers, watch_cluster};

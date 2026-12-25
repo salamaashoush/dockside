@@ -416,15 +416,19 @@ impl<R: Resource> ResourceScreen<R> {
           .on_click(cx.listener(|this, _, _, cx| this.close_detail(cx))),
       );
 
-    let selected_ix = R::TABS.iter().position(|tab| *tab == self.tab).unwrap_or(0);
+    let available = row.tabs();
+    if !available.contains(&self.tab) {
+      self.tab = DetailTab::Info;
+    }
+    let selected_ix = available.iter().position(|tab| *tab == self.tab).unwrap_or(0);
     let tabs = TabBar::new("detail-tabs")
       .underline()
       .small()
       .px_4()
       .selected_index(selected_ix)
-      .children(R::TABS.iter().map(|tab| Tab::new().label(tab.label())))
-      .on_click(cx.listener(|this, ix: &usize, _, cx| {
-        this.tab = R::TABS.get(*ix).copied().unwrap_or_default();
+      .children(available.iter().map(|tab| Tab::new().label(tab.label())))
+      .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+        this.tab = available.get(*ix).copied().unwrap_or_default();
         cx.notify();
       }));
 

@@ -16,7 +16,6 @@ mod nodes;
 mod pods;
 mod related;
 mod scale_dialog;
-mod yaml;
 
 use std::rc::Rc;
 
@@ -26,13 +25,14 @@ use gpui_kit::{AnyElement, App, ClickEvent, IntoElement, SharedString, Window};
 pub use group::{ClusterGroup, GroupTab};
 
 use self::related::EventsPane;
-use self::yaml::{YamlPane, YamlSource};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, LoadState, ObjectRef, StateChanged, StoredObject, docker_state};
 use crate::ui::components::{Tone, render_k8s_error};
 use crate::ui::destructive::Destructive;
-use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section};
+use crate::ui::resource::{
+  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, YamlPane, YamlSource,
+};
 
 /// What sets one kind of object apart. Everything common to all kinds, such
 /// as namespace, age, labels, YAML, events, pinning and deletion, is added by
@@ -190,6 +190,8 @@ impl<T: ObjectScreen> Resource for T {
           save: Rc::new(move |yaml, on_finish, cx| {
             services::apply_object_yaml::<T>(&saved, yaml, cx, on_finish);
           }),
+          unchanged: "Matches the cluster",
+          apply: "Apply",
         };
         Some(YamlPane::open(source, window, cx))
       }

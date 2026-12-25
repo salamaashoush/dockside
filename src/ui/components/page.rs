@@ -3,7 +3,7 @@
 //! same everywhere. Views compose these instead of hand-rolling layout.
 
 use gpui_kit::component::{
-  Icon, IconName, Sizable,
+  Icon,
   button::{Button, ButtonVariants},
   h_flex,
   theme::ActiveTheme,
@@ -130,51 +130,9 @@ pub fn toolbar_button(id: impl Into<ElementId>, icon: impl Into<Icon>, tooltip: 
     .when(!active, ButtonVariants::ghost)
 }
 
-/// Full-width search strip shown under a page header.
-pub fn search_bar(input: impl IntoElement, clear: Option<Button>, cx: &App) -> gpui_kit::Div {
-  let colors = cx.theme().colors;
-  h_flex()
-    .w_full()
-    .h(px(40.))
-    .flex_shrink_0()
-    .px(px(PAGE_INSET))
-    .gap(px(8.))
-    .items_center()
-    .border_b_1()
-    .border_color(colors.border)
-    .child(
-      Icon::new(IconName::Search)
-        .size(px(14.))
-        .text_color(colors.muted_foreground),
-    )
-    .child(div().flex_1().child(input))
-    .children(clear)
-}
-
 /// Small coloured dot used for at-a-glance state.
 pub fn status_dot(tone: Tone, cx: &App) -> gpui_kit::Div {
   div().size(px(8.)).flex_shrink_0().rounded_full().bg(tone.color(cx))
-}
-
-/// Pill with a dot and label, e.g. `● Running`.
-pub fn status_badge(label: impl Into<SharedString>, tone: Tone, cx: &App) -> gpui_kit::Div {
-  let color = tone.color(cx);
-  h_flex()
-    .flex_shrink_0()
-    .gap(px(6.))
-    .items_center()
-    .px(px(8.))
-    .py(px(2.))
-    .rounded_full()
-    .bg(color.opacity(0.12))
-    .child(div().size(px(6.)).rounded_full().bg(color))
-    .child(
-      div()
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
-        .child(label.into()),
-    )
 }
 
 /// Neutral outlined chip for metadata such as ports, drivers or tags.
@@ -190,131 +148,6 @@ pub fn meta_chip(label: impl Into<SharedString>, cx: &App) -> gpui_kit::Div {
     .text_xs()
     .text_color(colors.muted_foreground)
     .child(label.into())
-}
-
-/// Tinted square holding a resource icon at the start of a row.
-pub fn icon_tile(icon: impl Into<Icon>, tone: Tone, cx: &App) -> gpui_kit::Div {
-  let color = tone.color(cx);
-  div()
-    .size(px(32.))
-    .flex_shrink_0()
-    .rounded(px(8.))
-    .bg(color.opacity(0.14))
-    .flex()
-    .items_center()
-    .justify_center()
-    .child(icon.into().size(px(16.)).text_color(color))
-}
-
-/// Muted `a · b · c` line; empty parts are dropped.
-pub fn meta_line<I, S>(parts: I, cx: &App) -> gpui_kit::Div
-where
-  I: IntoIterator<Item = S>,
-  S: Into<SharedString>,
-{
-  let colors = cx.theme().colors;
-  let text = parts
-    .into_iter()
-    .map(Into::into)
-    .filter(|s: &SharedString| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join("  ·  ");
-  div()
-    .text_xs()
-    .text_color(colors.muted_foreground)
-    .truncate()
-    .child(text)
-}
-
-/// The body of a resource row: icon tile, title, meta line, and a
-/// trailing cluster (status pill, quick actions, menu). Hosted inside a
-/// `ListItem` so selection and hover come from the list.
-#[derive(IntoElement)]
-pub struct ResourceRow {
-  leading: Vec<AnyElement>,
-  title: SharedString,
-  title_suffix: Vec<AnyElement>,
-  meta: Option<AnyElement>,
-  trailing: Vec<AnyElement>,
-}
-
-impl ResourceRow {
-  pub fn new(title: impl Into<SharedString>) -> Self {
-    Self {
-      leading: Vec::new(),
-      title: title.into(),
-      title_suffix: Vec::new(),
-      meta: None,
-      trailing: Vec::new(),
-    }
-  }
-
-  #[must_use]
-  pub fn leading(mut self, el: impl IntoElement) -> Self {
-    self.leading.push(el.into_any_element());
-    self
-  }
-
-  /// Element shown right after the title on the same line (chips).
-  #[must_use]
-  pub fn title_suffix(mut self, el: impl IntoElement) -> Self {
-    self.title_suffix.push(el.into_any_element());
-    self
-  }
-
-  #[must_use]
-  pub fn meta(mut self, el: impl IntoElement) -> Self {
-    self.meta = Some(el.into_any_element());
-    self
-  }
-
-  #[must_use]
-  pub fn trailing(mut self, el: impl IntoElement) -> Self {
-    self.trailing.push(el.into_any_element());
-    self
-  }
-}
-
-impl RenderOnce for ResourceRow {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let colors = cx.theme().colors;
-    h_flex()
-      .w_full()
-      .min_h(px(48.))
-      .gap(px(12.))
-      .items_center()
-      .children(self.leading)
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .gap(px(2.))
-          .child(
-            h_flex()
-              .min_w_0()
-              .gap(px(6.))
-              .items_center()
-              .child(
-                div()
-                  .min_w_0()
-                  .text_sm()
-                  .font_weight(FontWeight::MEDIUM)
-                  .text_color(colors.foreground)
-                  .truncate()
-                  .child(self.title),
-              )
-              .children(self.title_suffix),
-          )
-          .children(self.meta),
-      )
-      .child(
-        h_flex()
-          .flex_shrink_0()
-          .gap(px(8.))
-          .items_center()
-          .children(self.trailing),
-      )
-  }
 }
 
 /// One settings line: label and description on the left, control on the
@@ -455,9 +288,4 @@ pub fn link_chip(
       cx.open_url(&url);
     })
     .child(label.into())
-}
-
-/// Ghost icon button sized for row quick actions.
-pub fn row_action(id: impl Into<ElementId>, icon: impl Into<Icon>, tooltip: &'static str) -> Button {
-  Button::new(id).icon(icon).ghost().xsmall().tooltip(tooltip)
 }

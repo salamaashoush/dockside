@@ -1,11 +1,10 @@
 use dockside_core::kubernetes::{AuthMethod, NewCluster};
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{switch::Switch, v_flex};
-use gpui_kit::{App, Context, Entity, Render, SharedString, Window, div, prelude::*, rems};
+use gpui_kit::component::v_flex;
+use gpui_kit::{App, Context, Entity, Render, Window, div, prelude::*, rems};
 
-use crate::ui::components::{form_field, text_field};
+use crate::ui::components::{choice_field, form_field, switch_field, text_field};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Auth {
@@ -96,18 +95,7 @@ impl Render for ClusterForm {
       div().h(rems(5.)).child(Textarea::new(state).aria_label(label).w_full())
     };
     let selected = AUTHS.iter().position(|(auth, _)| *auth == self.auth).unwrap_or(0);
-    let tabs = TabBar::new("auth")
-      .segmented()
-      .selected_index(selected)
-      .children(
-        AUTHS
-          .iter()
-          .map(|(_, label)| Tab::new().label(SharedString::from(*label))),
-      )
-      .on_click(cx.listener(|this, ix: &usize, _, cx| {
-        this.auth = AUTHS[*ix].0;
-        cx.notify();
-      }));
+    let form = cx.entity();
     let auth = match self.auth {
       Auth::Token => v_flex().child(text_field(
         "Token",
@@ -141,7 +129,19 @@ impl Render for ClusterForm {
         Some("The one kubectl uses when a command names none."),
         cx,
       ))
-      .child(form_field("Sign in with", tabs, None, cx))
+      .child(choice_field(
+        "Sign in with",
+        &AUTHS.map(|(_, label)| label),
+        selected,
+        None,
+        cx,
+        move |ix, _, cx| {
+          form.update(cx, |form, cx| {
+            form.auth = AUTHS[ix].0;
+            cx.notify();
+          });
+        },
+      ))
       .child(auth)
       .child(form_field(
         "Certificate authority",
@@ -149,17 +149,20 @@ impl Render for ClusterForm {
         Some("Needed when the server's certificate isn't publicly trusted."),
         cx,
       ))
-      .child(form_field(
+      .child(switch_field(
         "Skip certificate check",
-        Switch::new("insecure")
-          .accessibility_label("Skip certificate check")
-          .checked(self.insecure)
-          .on_click(cx.listener(|this, checked: &bool, _, cx| {
-            this.insecure = *checked;
-            cx.notify();
-          })),
+        self.insecure,
         Some("Anyone on the network could then pose as the cluster and read your credentials."),
         cx,
+        {
+          let form = cx.entity();
+          move |checked, _, cx| {
+            form.update(cx, |form, cx| {
+              form.insecure = checked;
+              cx.notify();
+            });
+          }
+        },
       ));
     div().max_h(rems(32.)).overflow_y_scrollbar().child(form.p_1())
   }

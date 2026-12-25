@@ -8,25 +8,29 @@ use gpui_kit::component::{
 };
 use gpui_kit::{App, Context, Entity, Render, Subscription, Task, Window, div, prelude::*};
 
+use super::{Pane, message};
 use crate::ui::components::render_loading;
-use crate::ui::resource::{Pane, message};
 
 type Load = Rc<dyn Fn(&mut App) -> Task<anyhow::Result<String>>>;
 /// Told whether the change was accepted.
-pub(super) type OnFinish = Box<dyn FnOnce(bool, &mut App)>;
+pub type OnFinish = Box<dyn FnOnce(bool, &mut App)>;
 type Save = Rc<dyn Fn(String, OnFinish, &mut App)>;
 
 /// Where a [`YamlPane`] reads its text and sends it back.
-pub(super) struct YamlSource {
+pub struct YamlSource {
   pub load: Load,
   pub save: Save,
+  /// What it means that nothing was edited.
+  pub unchanged: &'static str,
+  /// The verb on the button.
+  pub apply: &'static str,
 }
 
 /// Edit something as YAML and apply it.
-pub(super) struct YamlPane {
+pub struct YamlPane {
   source: YamlSource,
   editor: Entity<EditorState>,
-  /// The text as last read from the cluster; `None` until it arrives.
+  /// The text as last read; `None` until it arrives.
   saved: Option<String>,
   error: Option<String>,
   applying: bool,
@@ -103,7 +107,7 @@ impl YamlPane {
           view.update(cx, |this, cx| {
             this.applying = false;
             if applied {
-              // Pick up what the server filled in and the new version.
+              // Pick up what saving filled in, and the new version.
               this.reload(window, cx);
             }
             cx.notify();
@@ -145,7 +149,7 @@ impl Render for YamlPane {
               .flex_1()
               .text_sm()
               .text_color(cx.theme().muted_foreground)
-              .child(if dirty { "Edited" } else { "Matches the cluster" }),
+              .child(if dirty { "Edited" } else { self.source.unchanged }),
           )
           .child(
             Button::new("yaml-revert")
@@ -157,7 +161,7 @@ impl Render for YamlPane {
           )
           .child(
             Button::new("yaml-apply")
-              .label("Apply")
+              .label(self.source.apply)
               .primary()
               .small()
               .loading(self.applying)

@@ -40,6 +40,11 @@ impl PtyTerminal {
     let mut command = CommandBuilder::new(executable);
     command.args(args);
     command.env("TERM", "xterm-256color");
+    if matches!(session, TerminalSessionType::ColimaSsh { .. }) {
+      // Colima enters the current folder inside the machine too, and gives up
+      // if that one isn't shared with it.
+      command.cwd("/");
+    }
     let mut child = pair
       .slave
       .spawn_command(command)

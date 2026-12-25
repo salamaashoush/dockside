@@ -1,8 +1,10 @@
+use std::collections::HashMap;
+
 use super::DetailTab;
 use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
-use dockside_core::colima::{ColimaVm, Machine, MachineId};
+use dockside_core::colima::{ColimaConfig, ColimaVm, Machine, MachineId, VmOsInfo};
 use dockside_core::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
@@ -11,58 +13,13 @@ use dockside_core::kubernetes::{
 
 use super::app_state::CurrentView;
 
-/// Tab indices for machine detail view
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum MachineDetailTab {
-  #[default]
-  Info = 0,
-  Config = 1,
-  Stats = 2,
-  Processes = 3,
-  Logs = 4,
-  Terminal = 5,
-  Files = 6,
-}
-
-impl MachineDetailTab {
-  /// All tabs for Colima VMs
-  pub const ALL: [MachineDetailTab; 7] = [
-    MachineDetailTab::Info,
-    MachineDetailTab::Config,
-    MachineDetailTab::Stats,
-    MachineDetailTab::Processes,
-    MachineDetailTab::Logs,
-    MachineDetailTab::Terminal,
-    MachineDetailTab::Files,
-  ];
-
-  /// Tabs available for Host Docker (no SSH/VM, native processes only)
-  pub const HOST_TABS: [MachineDetailTab; 3] = [
-    MachineDetailTab::Info,
-    MachineDetailTab::Stats,
-    MachineDetailTab::Processes,
-  ];
-
-  /// The host has no VM to open a shell in or browse.
-  pub fn available_for(machine: &Machine) -> &'static [Self] {
-    match machine {
-      Machine::Host(_) => &Self::HOST_TABS,
-      Machine::Colima(_) => &Self::ALL,
-    }
-  }
-
-  pub fn label(self) -> &'static str {
-    match self {
-      MachineDetailTab::Info => "Info",
-      MachineDetailTab::Config => "Config",
-      MachineDetailTab::Stats => "Stats",
-      MachineDetailTab::Processes => "Processes",
-      MachineDetailTab::Logs => "Logs",
-      MachineDetailTab::Terminal => "Terminal",
-      MachineDetailTab::Files => "Files",
-    }
-  }
+/// What is known about a machine beyond its place in the list.
+#[derive(Clone, Debug)]
+pub struct MachineDetails {
+  /// Its settings, or why they can't be read.
+  pub config: Result<ColimaConfig, String>,
+  /// Unknown while it is stopped.
+  pub os: Option<VmOsInfo>,
 }
 
 /// Represents the currently selected item across all views
@@ -183,15 +140,6 @@ pub enum StateChanged {
   Loading,
   /// The details or the scan of an image changed.
   ImageDetailsUpdated,
-  /// Request to open a machine with a specific tab
-  MachineTabRequest {
-    machine_id: MachineId,
-    tab: MachineDetailTab,
-  },
-  /// Request to open edit dialog for a machine
-  EditMachineRequest {
-    machine_id: MachineId,
-  },
   /// Runtime switched to a different machine
   RuntimeSwitched {
     #[allow(dead_code)]
@@ -199,12 +147,6 @@ pub enum StateChanged {
   },
   /// Resource usage or inspected details of containers changed.
   ContainerDetailsUpdated,
-  // Services
-  // Deployments
-  /// Request to open Host Docker configuration dialog
-  ConfigureHostRequest,
-
-  // Secrets
   NodesUpdated,
   NodeMetricsUpdated,
   PodMetricsUpdated,
@@ -238,14 +180,14 @@ pub struct DockerState {
   // Docker Data
   pub containers: Vec<ContainerInfo>,
   /// By container ID, as last measured and inspected.
-  pub container_usage: std::collections::HashMap<String, ContainerUsage>,
-  pub container_extras: std::collections::HashMap<String, dockside_core::docker::ContainerExtras>,
+  pub container_usage: HashMap<String, ContainerUsage>,
+  pub container_extras: HashMap<String, dockside_core::docker::ContainerExtras>,
   /// Remembers the last measurement, which usage is relative to.
   pub container_sampler: dockside_core::docker::StatsSampler,
   pub images: Vec<ImageInfo>,
   /// By image ID, which names the contents, so an entry stays true.
-  pub image_details: std::collections::HashMap<String, ImageDetails>,
-  pub image_scans: std::collections::HashMap<String, ImageScan>,
+  pub image_details: HashMap<String, ImageDetails>,
+  pub image_scans: HashMap<String, ImageScan>,
   pub volumes: Vec<VolumeInfo>,
   pub networks: Vec<NetworkInfo>,
 
@@ -266,9 +208,9 @@ pub struct DockerState {
   /// Gates the Node detail Metrics tab. Reset on context switch.
   pub api_metrics_server: bool,
   /// node name -> (cpu, memory) raw quantity strings from metrics-server.
-  pub node_metrics: std::collections::HashMap<String, (String, String)>,
+  pub node_metrics: HashMap<String, (String, String)>,
   /// `namespace/name` -> (cpu millicores, mem bytes) from metrics-server.
-  pub pod_metrics: std::collections::HashMap<String, (f64, u64)>,
+  pub pod_metrics: HashMap<String, (f64, u64)>,
   pub events: Vec<EventInfo>,
   /// Names to choose from, even where listing namespaces isn't allowed.
   pub namespaces: Vec<String>,
@@ -282,7 +224,7 @@ pub struct DockerState {
   /// All contexts parsed from the resolved kubeconfig.
   pub kube_contexts: Vec<KubeContextInfo>,
   /// By context name, since Dockside started.
-  pub cluster_checks: std::collections::HashMap<String, ClusterCheck>,
+  pub cluster_checks: HashMap<String, ClusterCheck>,
   /// Name of the active context (None = kubeconfig `current-context`).
   pub active_kube_context: Option<String>,
   /// Bumped on every context switch. In-flight refreshes capture this
@@ -321,6 +263,9 @@ pub struct DockerState {
   pub namespaces_state: LoadState,
   pub events_state: LoadState,
   pub machines_state: LoadState,
+  pub machine_details: HashMap<String, MachineDetails>,
+  /// Machines that something is being done to, and what.
+  pub busy_machines: HashMap<String, &'static str>,
 }
 
 impl DockerState {
@@ -331,12 +276,12 @@ impl DockerState {
       docker_info: None,
       docker_error: None,
       containers: Vec::new(),
-      container_usage: std::collections::HashMap::new(),
-      container_extras: std::collections::HashMap::new(),
+      container_usage: HashMap::new(),
+      container_extras: HashMap::new(),
       container_sampler: dockside_core::docker::StatsSampler::default(),
       images: Vec::new(),
-      image_details: std::collections::HashMap::new(),
-      image_scans: std::collections::HashMap::new(),
+      image_details: HashMap::new(),
+      image_scans: HashMap::new(),
       volumes: Vec::new(),
       networks: Vec::new(),
       pods: Vec::new(),
@@ -352,8 +297,8 @@ impl DockerState {
       pvcs: Vec::new(),
       nodes: Vec::new(),
       api_metrics_server: false,
-      node_metrics: std::collections::HashMap::new(),
-      pod_metrics: std::collections::HashMap::new(),
+      node_metrics: HashMap::new(),
+      pod_metrics: HashMap::new(),
       events: Vec::new(),
       namespaces: vec!["default".to_string()],
       namespace_list: Vec::new(),
@@ -361,7 +306,7 @@ impl DockerState {
       k8s_available: false,
       k8s_error: None,
       kube_contexts: Vec::new(),
-      cluster_checks: std::collections::HashMap::new(),
+      cluster_checks: HashMap::new(),
       active_kube_context: None,
       kube_context_generation: 0,
       current_view: CurrentView::default(),
@@ -389,6 +334,8 @@ impl DockerState {
       events_state: LoadState::NotLoaded,
       deployments_state: LoadState::NotLoaded,
       machines_state: LoadState::NotLoaded,
+      machine_details: HashMap::new(),
+      busy_machines: HashMap::new(),
     }
   }
 
@@ -398,12 +345,6 @@ impl DockerState {
   }
 
   // Machines
-
-  /// Set all machines (used during init with Host + Colima VMs)
-  pub fn set_machines(&mut self, machines: Vec<Machine>) {
-    self.machines = machines;
-    self.machines_state = LoadState::Loaded;
-  }
 
   /// Update only Colima VMs while preserving the Host machine
   /// This should be used when refreshing Colima VM list to avoid losing the Host
@@ -422,14 +363,14 @@ impl DockerState {
     self.machines_state = LoadState::Loaded;
   }
 
+  pub fn set_host(&mut self, host: Option<Machine>) {
+    self.machines.retain(|machine| !machine.is_host());
+    self.machines.splice(0..0, host);
+  }
+
   /// Get only Colima VMs (for Colima-specific operations)
   pub fn colima_vms(&self) -> impl Iterator<Item = &ColimaVm> {
     self.machines.iter().filter_map(|m| m.as_colima())
-  }
-
-  /// Get the host machine if present
-  pub fn host(&self) -> Option<&dockside_core::docker::DockerHostInfo> {
-    self.machines.iter().find_map(|m| m.as_host())
   }
 
   /// Find a machine by its ID
@@ -801,7 +742,7 @@ mod tests {
       name: name.to_string(),
       status: "Active".to_string(),
       age: dockside_core::kubernetes::Age::default(),
-      labels: std::collections::HashMap::new(),
+      labels: HashMap::new(),
     });
     state.set_namespaces(listed.to_vec());
     assert_eq!(state.namespaces, names);
@@ -838,17 +779,5 @@ mod tests {
     assert!(matches!(loading, LoadState::Loading));
     assert!(matches!(loaded, LoadState::Loaded));
     assert!(matches!(error, LoadState::Error(_)));
-  }
-
-  #[test]
-  fn test_machine_detail_tab() {
-    assert_eq!(MachineDetailTab::ALL.len(), 7);
-    assert_eq!(MachineDetailTab::Info.label(), "Info");
-    assert_eq!(MachineDetailTab::Config.label(), "Config");
-    assert_eq!(MachineDetailTab::Stats.label(), "Stats");
-    assert_eq!(MachineDetailTab::Processes.label(), "Processes");
-    assert_eq!(MachineDetailTab::Logs.label(), "Logs");
-    assert_eq!(MachineDetailTab::Terminal.label(), "Terminal");
-    assert_eq!(MachineDetailTab::Files.label(), "Files");
   }
 }

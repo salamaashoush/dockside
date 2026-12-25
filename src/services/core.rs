@@ -8,7 +8,7 @@ use tokio::task::JoinError;
 
 use crate::services::Tokio;
 use crate::state::{StateChanged, docker_state};
-use dockside_core::colima::MachineId;
+use dockside_core::colima::{Machine, MachineId};
 use dockside_core::docker::DockerClient;
 use dockside_core::platform::DockerRuntime;
 
@@ -46,6 +46,25 @@ pub fn docker_host() -> Option<String> {
     .try_read()
     .ok()
     .and_then(|docker| docker.as_ref().map(DockerClient::docker_host))
+}
+
+/// The machine whose engine is in use. One reached through an address from
+/// Settings is recognized by it.
+pub fn active_machine(cx: &App) -> Option<MachineId> {
+  let state = docker_state(cx).read(cx);
+  state.active_machine.clone().or_else(|| {
+    let host = docker_host()?;
+    let is_it = |machine: &&Machine| {
+      machine
+        .docker_socket()
+        .is_some_and(|socket| address(&socket) == address(&host))
+    };
+    state.machines.iter().find(is_it).map(Machine::id)
+  })
+}
+
+fn address(socket: &str) -> &str {
+  socket.strip_prefix("unix://").unwrap_or(socket)
 }
 
 /// Like [`with_docker`], for reads whose caller shows the failure itself.

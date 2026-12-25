@@ -70,14 +70,11 @@ impl TerminalSessionType {
   pub(super) fn command_line(&self) -> (&str, Vec<String>) {
     match self {
       Self::ColimaSsh { profile } => {
-        let mut args = vec!["ssh".to_string()];
-        if let Some(p) = profile
-          && p != "default"
-        {
-          args.push("--profile".to_string());
-          args.push(p.clone());
-        }
-        ("colima", args)
+        let profile = profile.as_deref().unwrap_or("default");
+        // Started from the root folder, so go home first.
+        let shell = r#"cd; exec "${SHELL:-sh}" -l"#;
+        let args = ["--profile", profile, "ssh", "--", "sh", "-c", shell];
+        ("colima", args.map(String::from).to_vec())
       }
       Self::DockerExec {
         host,

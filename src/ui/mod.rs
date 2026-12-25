@@ -14,6 +14,7 @@ pub mod prune;
 pub mod resource;
 pub mod settings;
 pub mod setup_dialog;
+pub mod shell;
 pub mod theme;
 
 pub use prune::{PruneOptions, PruneView};

@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::{Map, Value};
@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use super::{ColimaConfig, ColimaVm, ModelRunner, MountType, VmArch, VmOsInfo, VmRuntime, VmStatus, VmType};
 use crate::files::{FileEntry, parse_listing, replace_file, shell_quote};
 use crate::platform::colima_home;
-use crate::process::colima_cmd;
+use crate::process::{colima_cmd, stream_command, stream_until_dropped};
 
 pub struct ColimaClient;
 
@@ -18,67 +18,69 @@ impl ColimaClient {
 
   /// Get colima version
   pub fn version() -> Result<String> {
-    let output = colima_cmd()
-      .arg("version")
-      .stdout(Stdio::piped())
-      .stderr(Stdio::piped())
-      .output()?;
-
-    if output.status.success() {
-      let stdout = String::from_utf8_lossy(&output.stdout);
-      Ok(stdout.trim().to_string())
-    } else {
-      Err(anyhow!("Failed to get colima version"))
-    }
+    capture(colima_cmd().arg("version"))
   }
 
-  /// List all Colima VMs
+  /// Every machine, running or not, without what only its status tells. Asks
+  /// nothing of the machines themselves, so it can be repeated freely.
+  pub fn list_briefly() -> Result<Vec<ColimaVm>> {
+    let listing = capture(colima_cmd().args(["list", "--json"]))?;
+    listing
+      .lines()
+      .filter(|line| !line.trim().is_empty())
+      .map(Self::parse_list_json)
+      .collect()
+  }
+
+  /// Every machine, running or not.
   pub fn list() -> Result<Vec<ColimaVm>> {
-    let cmd = colima_cmd();
-    tracing::debug!("Running colima list with command: {:?}", cmd.get_program());
-
-    let output = colima_cmd()
-      .args(["list", "--json"])
-      .stdout(Stdio::piped())
-      .stderr(Stdio::piped())
-      .output()?;
-
-    let mut vms = Vec::new();
-
-    if output.status.success() {
-      let stdout = String::from_utf8_lossy(&output.stdout);
-      tracing::debug!("colima list output: {}", stdout);
-      for line in stdout.lines() {
-        if line.trim().is_empty() {
-          continue;
-        }
-        if let Ok(mut vm) = Self::parse_list_json(line) {
-          // If VM is running, get detailed status
-          if vm.status.is_running()
-            && let Ok(detailed) = Self::status(Some(&vm.name))
-          {
-            vm = detailed;
-            vm.status = VmStatus::Running;
+    let mut machines = Self::list_briefly()?;
+    for machine in &mut machines {
+      if machine.status.is_running() {
+        // Only this says which driver, mount type and sockets are in use, and
+        // only the list knows the address.
+        match Self::status(&machine.name) {
+          Ok(status) => {
+            let address = machine.address.take();
+            *machine = ColimaVm { address, ..status };
           }
-          vms.push(vm);
+          Err(err) => tracing::warn!("status of {}: {err:#}", machine.name),
         }
       }
-    } else {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      tracing::warn!("colima list failed with status {:?}: {}", output.status, stderr);
     }
+    Ok(machines)
+  }
 
-    tracing::info!("Found {} Colima VMs", vms.len());
+  /// Run a Colima command on a machine, passing on what it says it is doing.
+  pub async fn run(profile: &str, args: &[&str], mut on_progress: impl FnMut(String) + Send) -> Result<()> {
+    let mut command = tokio::process::Command::from(profile_cmd(profile));
+    let result = stream_command(command.args(args), |line| {
+      // The rest comes from what Colima runs, and makes no sense by itself.
+      if line.contains("msg=") {
+        on_progress(log_message(&line));
+      }
+    });
+    result.await.map_err(|err| match err.downcast_ref::<std::io::Error>() {
+      Some(_) => missing(err),
+      None => anyhow!(log_message(&err.to_string())),
+    })
+  }
 
-    // If no VMs found, check if default profile exists (might be stopped)
-    if vms.is_empty()
-      && let Ok(default_vm) = Self::status(None)
-    {
-      tracing::debug!("No VMs from list, found default profile via status");
-      vms.push(default_vm);
-    }
-
-    Ok(vms)
+  /// Run `script` as root inside a machine until it ends or this is dropped,
+  /// passing on each line it prints.
+  pub async fn follow(profile: &str, script: &str, on_line: impl FnMut(String) + Send) -> Result<()> {
+    // Killing `colima` leaves the connection it opened, and with it the script.
+    // So the script is stopped from the inside when its input ends.
+    let guarded = format!(
+      "exec 3<&0
+({script}) 3<&- &
+script=$!
+{{ cat <&3; kill $script; }} >/dev/null 2>&1 &
+wait $script"
+    );
+    let mut command = tokio::process::Command::from(profile_cmd(profile));
+    command.args(["ssh", "--", "sudo", "sh", "-c", &guarded]);
+    stream_until_dropped(&mut command, on_line).await
   }
 
   fn parse_list_json(json_str: &str) -> Result<ColimaVm> {
@@ -95,6 +97,7 @@ impl ColimaClient {
     let runtime = match value["runtime"].as_str() {
       Some("containerd") => VmRuntime::Containerd,
       Some("incus") => VmRuntime::Incus,
+      Some("none") => VmRuntime::None,
       _ => VmRuntime::Docker,
     };
 
@@ -125,34 +128,13 @@ impl ColimaClient {
     })
   }
 
-  fn parse_status_json(json_str: &str, profile_name: Option<&str>) -> Result<ColimaVm> {
+  fn parse_status_json(json_str: &str, profile: &str) -> Result<ColimaVm> {
     let value: Value = serde_json::from_str(json_str)?;
-
-    // Use the profile_name we were called with, falling back to parsing display_name
-    let name = if let Some(p) = profile_name {
-      p.to_string()
-    } else {
-      // Try to extract from display_name like "colima [profile=salama]" -> "salama"
-      // or just use "default"
-      value["display_name"]
-        .as_str()
-        .and_then(|s| {
-          if s.contains("[profile=") {
-            s.split("[profile=")
-              .nth(1)
-              .and_then(|p| p.strip_suffix(']'))
-              .map(ToString::to_string)
-          } else {
-            None
-          }
-        })
-        .or_else(|| value["name"].as_str().map(ToString::to_string))
-        .unwrap_or_else(|| "default".to_string())
-    };
 
     let runtime = match value["runtime"].as_str() {
       Some("containerd") => VmRuntime::Containerd,
       Some("incus") => VmRuntime::Incus,
+      Some("none") => VmRuntime::None,
       _ => VmRuntime::Docker,
     };
 
@@ -186,7 +168,7 @@ impl ColimaClient {
     let driver = value["driver"].as_str().map(ToString::to_string);
 
     Ok(ColimaVm {
-      name,
+      name: profile.to_string(),
       status: VmStatus::Running, // status command only works on running VMs
       runtime,
       arch,
@@ -207,157 +189,19 @@ impl ColimaClient {
   }
 
   /// Get detailed status of a VM (only works when running)
-  pub fn status(name: Option<&str>) -> Result<ColimaVm> {
-    let mut cmd = colima_cmd();
-    cmd.arg("status").arg("--json");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      if stderr.contains("not running") || stderr.contains("does not exist") {
-        return Ok(ColimaVm {
-          name: name.unwrap_or("default").to_string(),
-          status: VmStatus::Stopped,
-          ..Default::default()
-        });
-      }
-      return Err(anyhow!("colima status failed: {stderr}"));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Self::parse_status_json(&stdout, name)
+  fn status(profile: &str) -> Result<ColimaVm> {
+    let status = capture(profile_cmd(profile).args(["status", "--json"]))?;
+    Self::parse_status_json(&status, profile)
   }
 
-  /// Create a VM. Fails when the profile exists, whose settings and disk
-  /// would otherwise be taken over.
-  pub fn create(profile: &str, config: &ColimaConfig) -> Result<()> {
-    if Self::config_path(Some(profile)).exists() {
+  /// Write the settings of a machine that doesn't exist yet.
+  pub fn write_new_config(profile: &str, config: &ColimaConfig) -> Result<()> {
+    if Self::config_path(profile).exists() {
       return Err(anyhow!("there is already a machine named {profile}"));
     }
-    Self::start_with_config(profile, config)
+    Self::write_config(profile, config)
   }
 
-  /// Start a VM using config file approach
-  /// This writes the config to the YAML file then starts colima
-  pub fn start_with_config(profile: &str, config: &ColimaConfig) -> Result<()> {
-    // Write config to the profile's config file
-    let profile_opt = if profile == "default" { None } else { Some(profile) };
-    Self::write_config(profile_opt, config)?;
-
-    // Start with the profile (colima will read from config file)
-    let mut cmd = colima_cmd();
-    cmd.arg("start");
-
-    if profile != "default" {
-      cmd.arg("--profile").arg(profile);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima start failed: {stderr}"));
-    }
-
-    Ok(())
-  }
-
-  /// Start an existing VM (uses its existing config file)
-  pub fn start_existing(name: Option<&str>) -> Result<()> {
-    let mut cmd = colima_cmd();
-    cmd.arg("start");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima start failed: {stderr}"));
-    }
-
-    Ok(())
-  }
-
-  /// Stop a VM
-  pub fn stop(name: Option<&str>) -> Result<()> {
-    let mut cmd = colima_cmd();
-    cmd.arg("stop");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima stop failed: {stderr}"));
-    }
-
-    Ok(())
-  }
-
-  /// Restart a VM
-  pub fn restart(name: Option<&str>) -> Result<()> {
-    let mut cmd = colima_cmd();
-    cmd.arg("restart");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima restart failed: {stderr}"));
-    }
-
-    Ok(())
-  }
-
-  /// Delete a VM
-  pub fn delete(name: Option<&str>, force: bool) -> Result<()> {
-    let mut cmd = colima_cmd();
-    cmd.arg("delete");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    if force {
-      cmd.arg("--force");
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima delete failed: {stderr}"));
-    }
-
-    Ok(())
-  }
-
-  /// Run a command in the VM via SSH
   /// Run `colima model <subcommand>` with the given runner.
   /// Captures stdout+stderr; returns combined output for display.
   fn model_cmd(profile: Option<&str>, runner: ModelRunner, sub_args: &[&str]) -> Result<String> {
@@ -423,30 +267,13 @@ impl ColimaClient {
     args
   }
 
-  pub fn run_command(name: Option<&str>, command: &str) -> Result<String> {
-    let mut cmd = colima_cmd();
-    cmd.arg("ssh");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    cmd.arg("--").arg("sh").arg("-c").arg(command);
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if output.status.success() {
-      Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    } else {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      Err(anyhow!("Command failed: {stderr}"))
-    }
+  /// Run a shell command inside a machine and return what it prints.
+  pub fn run_command(profile: &str, command: &str) -> Result<String> {
+    capture(profile_cmd(profile).args(["ssh", "--", "sh", "-c", command]))
   }
 
   /// Get OS information from the VM
-  pub fn get_os_info(name: Option<&str>) -> Result<VmOsInfo> {
+  pub fn get_os_info(name: &str) -> Result<VmOsInfo> {
     // Get OS release info
     let os_release = Self::run_command(name, "cat /etc/os-release 2>/dev/null || echo ''")?;
 
@@ -480,34 +307,8 @@ impl ColimaClient {
     Ok(info)
   }
 
-  /// Get system logs from the VM
-  pub fn get_system_logs(name: Option<&str>, lines: u32) -> Result<String> {
-    Self::run_command(
-      name,
-      &format!("sudo journalctl --no-pager -n {lines} 2>/dev/null || echo 'Unable to fetch logs'"),
-    )
-  }
-
-  /// Get Docker service logs from the VM
-  pub fn get_docker_logs(name: Option<&str>, lines: u32) -> Result<String> {
-    Self::run_command(
-      name,
-      &format!("sudo journalctl -u docker --no-pager -n {lines} 2>/dev/null || echo 'Unable to fetch Docker logs'"),
-    )
-  }
-
-  /// Get containerd service logs from the VM
-  pub fn get_containerd_logs(name: Option<&str>, lines: u32) -> Result<String> {
-    Self::run_command(
-      name,
-      &format!(
-        "sudo journalctl -u containerd --no-pager -n {lines} 2>/dev/null || echo 'Unable to fetch containerd logs'"
-      ),
-    )
-  }
-
   /// List files in a directory in the VM
-  pub fn list_files(name: Option<&str>, path: &str) -> Result<Vec<FileEntry>> {
+  pub fn list_files(name: &str, path: &str) -> Result<Vec<FileEntry>> {
     // Without the slash, a link to a directory is listed as the link itself.
     let directory = shell_quote(&format!("{}/", path.trim_end_matches('/')));
     let output = Self::run_command(
@@ -518,56 +319,54 @@ impl ColimaClient {
   }
 
   /// Read a file from the VM
-  pub fn read_file(name: Option<&str>, path: &str, max_lines: u32) -> Result<String> {
+  pub fn read_file(name: &str, path: &str, max_lines: u32) -> Result<String> {
     Self::run_command(name, &format!("head -n {max_lines} {}", shell_quote(path)))
   }
 
   /// Resolve a symlink to its target path
-  pub fn resolve_symlink(name: Option<&str>, path: &str) -> Result<String> {
+  pub fn resolve_symlink(name: &str, path: &str) -> Result<String> {
     let output = Self::run_command(name, &format!("readlink -f {}", shell_quote(path)))?;
     Ok(output.trim().to_string())
   }
 
   /// Check if a path is a directory
-  pub fn is_directory(name: Option<&str>, path: &str) -> Result<bool> {
+  pub fn is_directory(name: &str, path: &str) -> Result<bool> {
     let output = Self::run_command(name, &format!("if test -d {}; then echo dir; fi", shell_quote(path)))?;
     Ok(output.contains("dir"))
   }
 
-  /// Get disk usage info from the VM
-  pub fn get_disk_usage(name: Option<&str>) -> Result<String> {
-    Self::run_command(name, "df -h / 2>/dev/null || echo 'Unable to get disk usage'")
-  }
-
-  /// Get memory info from the VM
-  pub fn get_memory_info(name: Option<&str>) -> Result<String> {
-    Self::run_command(name, "free -h 2>/dev/null || echo 'Unable to get memory info'")
-  }
-
   /// Get running processes from the VM
-  pub fn get_processes(name: Option<&str>) -> Result<String> {
-    Self::run_command(
-      name,
-      "ps aux --sort=-%mem 2>/dev/null | head -20 || echo 'Unable to get processes'",
-    )
+  pub fn get_processes(name: &str) -> Result<String> {
+    Self::run_command(name, "ps aux")
   }
 
   /// Get the config file path for a profile
-  pub fn config_path(name: Option<&str>) -> PathBuf {
-    colima_home().join(name.unwrap_or("default")).join("colima.yaml")
+  pub fn config_path(name: &str) -> PathBuf {
+    colima_home().join(name).join("colima.yaml")
   }
 
   /// Read a profile's settings. Fails rather than guess when there are none
   /// or they make no sense, since what is read may be written back.
-  pub fn read_config(name: Option<&str>) -> Result<ColimaConfig> {
+  pub fn read_config(name: &str) -> Result<ColimaConfig> {
+    parse_config(&Self::read_config_text(name)?)
+      .with_context(|| format!("reading {}", Self::config_path(name).display()))
+  }
+
+  /// A profile's settings as they are written.
+  pub fn read_config_text(name: &str) -> Result<String> {
     let path = Self::config_path(name);
-    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    parse_config(&text).with_context(|| format!("reading {}", path.display()))
+    std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
+  }
+
+  /// Replace a profile's settings, if they make sense.
+  pub fn write_config_text(name: &str, text: &str) -> Result<()> {
+    parse_config(text)?;
+    replace_file(&Self::config_path(name), text.as_bytes())
   }
 
   /// Change a profile's settings, keeping the ones [`ColimaConfig`] does not
   /// know.
-  pub fn write_config(name: Option<&str>, config: &ColimaConfig) -> Result<()> {
+  pub fn write_config(name: &str, config: &ColimaConfig) -> Result<()> {
     let path = Self::config_path(name);
     let existing = match std::fs::read_to_string(&path) {
       Ok(text) => Some(text),
@@ -581,71 +380,14 @@ impl ColimaClient {
     replace_file(&path, text.as_bytes())
   }
 
-  /// Update the container runtime in the VM
-  /// This updates Docker/containerd to the latest version
-  pub fn update(name: Option<&str>) -> Result<()> {
-    let mut cmd = colima_cmd();
-    cmd.arg("update");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima update failed: {stderr}"));
-    }
-
-    Ok(())
+  /// Delete downloads that no machine needs any more.
+  pub fn prune() -> Result<String> {
+    capture(colima_cmd().args(["prune", "--force"]))
   }
 
-  /// Prune cached downloaded assets (VM images, etc.)
-  pub fn prune(all: bool, force: bool) -> Result<String> {
-    let mut cmd = colima_cmd();
-    cmd.arg("prune");
-
-    if all {
-      cmd.arg("--all");
-    }
-
-    if force {
-      cmd.arg("--force");
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima prune failed: {stderr}"));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
-  }
-
-  /// Get the SSH configuration for a profile
-  /// Returns the SSH config that can be added to ~/.ssh/config
-  pub fn ssh_config(name: Option<&str>) -> Result<String> {
-    let mut cmd = colima_cmd();
-    cmd.arg("ssh-config");
-
-    if let Some(n) = name
-      && n != "default"
-    {
-      cmd.arg("--profile").arg(n);
-    }
-
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if !output.status.success() {
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      return Err(anyhow!("colima ssh-config failed: {stderr}"));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+  /// The entry for `~/.ssh/config` that reaches a machine.
+  pub fn ssh_config(profile: &str) -> Result<String> {
+    capture(profile_cmd(profile).arg("ssh-config"))
   }
 
   /// Get the cache directory size
@@ -657,7 +399,7 @@ impl ColimaClient {
     }
 
     // Use du to get directory size
-    let output = std::process::Command::new("du")
+    let output = Command::new("du")
       .args(["-sh", &cache_path.to_string_lossy()])
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
@@ -675,14 +417,9 @@ impl ColimaClient {
   }
 
   /// Run a provision script in the VM
-  pub fn run_provision_script(name: Option<&str>, script: &str, as_root: bool) -> Result<String> {
-    let command = if as_root {
-      format!("sudo sh -c '{}'", script.replace('\'', "'\"'\"'"))
-    } else {
-      format!("sh -c '{}'", script.replace('\'', "'\"'\"'"))
-    };
-
-    Self::run_command(name, &command)
+  pub fn run_provision_script(profile: &str, script: &str, as_root: bool) -> Result<String> {
+    let run = format!("sh -c {}", shell_quote(script));
+    Self::run_command(profile, &if as_root { format!("sudo {run}") } else { run })
   }
 
   /// Get the path to the default template file
@@ -690,44 +427,71 @@ impl ColimaClient {
     colima_home().join("_templates").join("default.yaml")
   }
 
-  /// Read the default template content
-  /// First tries to read from ~/.colima/_templates/default.yaml
-  /// Falls back to `colima template --print` if file doesn't exist
+  /// The settings new machines start from, as the user wrote them. Colima's
+  /// own defaults when they wrote none.
   pub fn read_template() -> Result<String> {
     let path = Self::template_path();
-
-    // Try reading from file first
-    if path.exists()
-      && let Ok(content) = std::fs::read_to_string(&path)
-    {
-      return Ok(content);
-    }
-
-    // Fall back to colima template --print
-    let mut cmd = colima_cmd();
-    cmd.args(["template", "--print"]);
-    let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output()?;
-
-    if output.status.success() {
-      Ok(String::from_utf8_lossy(&output.stdout).to_string())
-    } else {
-      Err(anyhow!("Failed to read template"))
+    match std::fs::read_to_string(&path) {
+      Ok(text) => Ok(text),
+      Err(err) if err.kind() == std::io::ErrorKind::NotFound => crate::yaml::to_string(&ColimaConfig::default()),
+      Err(err) => Err(err).with_context(|| format!("reading {}", path.display())),
     }
   }
 
-  /// Write the default template content
-  pub fn write_template(content: &str) -> Result<()> {
+  pub fn write_template(text: &str) -> Result<()> {
+    parse_config(text)?;
     let path = Self::template_path();
-    if let Some(parent) = path.parent() {
-      std::fs::create_dir_all(parent)?;
+    if let Some(folder) = path.parent() {
+      std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(&path, content).map_err(|e| anyhow!("Failed to write template: {e}"))
+    replace_file(&path, text.as_bytes())
   }
 }
 
 impl Default for ColimaClient {
   fn default() -> Self {
     Self::new()
+  }
+}
+
+fn profile_cmd(profile: &str) -> Command {
+  let mut command = colima_cmd();
+  // Colima enters the current folder inside the machine too, and gives up if
+  // that one isn't shared with it.
+  command.args(["--profile", profile]).current_dir("/");
+  command
+}
+
+fn capture(command: &mut Command) -> Result<String> {
+  let output = command.output().map_err(|err| missing(err.into()))?;
+  if output.status.success() {
+    return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+  }
+  let errors = String::from_utf8_lossy(&output.stderr);
+  match errors.lines().rev().find(|line| !line.trim().is_empty()) {
+    Some(reason) => Err(anyhow!(log_message(reason))),
+    None => Err(anyhow!("{}", output.status)),
+  }
+}
+
+fn missing(err: anyhow::Error) -> anyhow::Error {
+  match err.downcast_ref::<std::io::Error>() {
+    Some(io) if io.kind() == std::io::ErrorKind::NotFound => anyhow!("Colima isn't installed"),
+    _ => err,
+  }
+}
+
+/// What a line of Colima's log says, without its time and level.
+fn log_message(line: &str) -> String {
+  let line = line.trim();
+  let Some((_, message)) = line.split_once("msg=") else {
+    return line.to_string();
+  };
+  // Go quotes messages with spaces the way JSON does, save for rare escapes.
+  let quoted = serde_json::Deserializer::from_str(message).into_iter::<String>().next();
+  match quoted {
+    Some(Ok(message)) => message,
+    _ => message.trim_matches('"').to_string(),
   }
 }
 
@@ -824,6 +588,16 @@ env:
     assert_eq!(config.mounts, [MountConfig::new("/srv", true)]);
     assert_eq!(config.docker["data-root"], "/data");
     assert_eq!(config.env["EMPTY"], "");
+  }
+
+  #[test]
+  fn log_lines_are_reduced_to_what_they_say() {
+    let line = r#"time="2026-01-01T10:00:00Z" level=info msg="starting ..." context=vm"#;
+    assert_eq!(log_message(line), "starting ...");
+    let line = r#"time="2026-01-01T10:00:00Z" level=fatal msg="no \"disk\" left""#;
+    assert_eq!(log_message(line), r#"no "disk" left"#);
+    assert_eq!(log_message("level=info msg=done"), "done");
+    assert_eq!(log_message(" plain text\n"), "plain text");
   }
 
   #[test]

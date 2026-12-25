@@ -591,7 +591,7 @@ impl SetupDialog {
               .primary()
               .small()
               .on_click(|_ev, _window, cx| {
-                crate::services::start_machine("default".to_string(), cx);
+                crate::services::start_machine("default", cx);
               }),
           )
           .child(
@@ -600,7 +600,7 @@ impl SetupDialog {
               .ghost()
               .small()
               .on_click(|_ev, _window, cx| {
-                crate::services::enable_kubernetes("default".to_string(), cx);
+                crate::services::enable_kubernetes("default", cx);
               }),
           ),
       )
@@ -705,7 +705,7 @@ impl SetupDialog {
                                 .on_click({
                                     let ctx = expected.clone();
                                     move |_ev, _window, cx| {
-                                        crate::services::switch_kubectl_context(ctx.clone(), cx);
+                                        crate::services::set_current_kube_context(ctx.clone(), cx);
                                     }
                                 }),
                         ),
@@ -732,7 +732,7 @@ impl SetupDialog {
                                                 .primary()
                                                 .small()
                                                 .on_click(move |_ev, window, cx| {
- crate::ui::destructive::Destructive::ResetKubernetes.request(window, cx);
+ crate::ui::destructive::Destructive::ResetKubernetes { machine: "default".to_string() }.request(window, cx);
                                                 }),
                                         )
                                         .child(
@@ -741,7 +741,7 @@ impl SetupDialog {
                                                 .ghost()
                                                 .small()
                                                 .on_click(move |_ev, _window, cx| {
-                                                    crate::services::restart_machine("default".to_string(), cx);
+                                                    crate::services::restart_machine("default", cx);
                                                 }),
                                         ),
                                 )

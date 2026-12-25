@@ -4,8 +4,11 @@
 //! inputs.
 
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::ActiveTheme;
-use gpui_kit::{App, Div, Entity, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder, px};
+use gpui_kit::component::{Sizable, h_flex, v_flex};
+use gpui_kit::{App, Div, Entity, IntoElement, ParentElement, Styled, Window, div, prelude::FluentBuilder, px};
 
 /// A labelled form field: `label` (xs, muted) stacked above `control`,
 /// full width. Optional `hint` renders muted under the control.
@@ -34,6 +37,50 @@ pub fn form_field(label: impl Into<String>, control: impl IntoElement, hint: Opt
 /// too.
 pub fn text_field(label: &'static str, input: &Entity<InputState>, hint: Option<&str>, cx: &App) -> Div {
   form_field(label, Input::new(input).aria_label(label).w_full(), hint, cx)
+}
+
+/// A [`form_field`] offering a few alternatives, all in view.
+pub fn choice_field(
+  label: &'static str,
+  options: &[&'static str],
+  selected: usize,
+  hint: Option<&str>,
+  cx: &App,
+  on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
+  let tabs = TabBar::new(label)
+    .segmented()
+    .small()
+    .selected_index(selected)
+    .children(options.iter().map(|option| Tab::new().label(*option)))
+    .on_click(move |ix: &usize, window, cx| on_pick(*ix, window, cx));
+  // The bar would otherwise stretch, with its options huddled at one end.
+  form_field(label, h_flex().child(tabs), hint, cx)
+}
+
+/// Something that is on or off, with its label beside it.
+pub fn switch_field(
+  label: &'static str,
+  checked: bool,
+  hint: Option<&str>,
+  cx: &App,
+  on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Div {
+  h_flex()
+    .items_start()
+    .gap_3()
+    .child(
+      Switch::new(label)
+        .accessibility_label(label)
+        .checked(checked)
+        .on_click(move |checked, window, cx| on_change(*checked, window, cx)),
+    )
+    .child(v_flex().text_sm().child(label).children(hint.map(|hint| {
+      div()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(hint.to_string())
+    })))
 }
 
 /// A section heading used to group related fields within a dialog.

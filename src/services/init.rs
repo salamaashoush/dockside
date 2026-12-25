@@ -5,7 +5,6 @@ use gpui_kit::App;
 use crate::services::Tokio;
 use crate::state::{StateChanged, docker_state, settings_state};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use dockside_core::colima::ColimaClient;
 use dockside_core::colima::Machine;
 use dockside_core::docker::DockerClient;
 use dockside_core::platform::{DockerRuntime, Platform, get_default_docker_socket};
@@ -25,19 +24,9 @@ pub fn load_initial_data(cx: &mut App) {
 
   // First, get colima VMs (if supported and enabled) and determine the Docker runtime
   let colima_task = cx.background_executor().spawn(async move {
-    // Get Colima VMs only on platforms that support it AND if enabled in settings
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let vms = if colima_enabled && platform.supports_colima() {
-      ColimaClient::list().unwrap_or_default()
-    } else {
-      Vec::new()
-    };
-
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let vms = Vec::new();
-
     // Determine the Docker runtime to use
-    let runtime = if custom_socket.is_empty() {
+
+    if custom_socket.is_empty() {
       // Auto-detect runtime based on platform
       match platform {
         Platform::MacOS => {
@@ -71,15 +60,13 @@ pub fn load_initial_data(cx: &mut App) {
     } else {
       // User specified a custom socket/connection string
       DockerRuntime::custom(&custom_socket)
-    };
-
-    (vms, runtime)
+    }
   });
 
   // Then spawn tokio task for Docker operations
   let tokio_task = Tokio::spawn(cx, async move {
     // Wait for colima info and runtime detection
-    let (vms, runtime) = colima_task.await;
+    let runtime = colima_task.await;
 
     tracing::info!("Selected Docker runtime: {}", runtime.display_name());
 
@@ -109,25 +96,16 @@ pub fn load_initial_data(cx: &mut App) {
         docker_info.clone().map(Machine::Host)
       };
 
-      // Build machines list: Host first (if present), then Colima VMs
-      let mut machines: Vec<Machine> = Vec::new();
-      if let Some(host) = host_machine {
-        machines.push(host);
-      }
-      machines.extend(vms.into_iter().map(Machine::Colima));
-
-      (machines, docker_info, None)
+      (host_machine, docker_info, None)
     } else {
-      // No Docker connection - just return Colima VMs without host
-      let machines: Vec<Machine> = vms.into_iter().map(Machine::Colima).collect();
       let error = connected.err().map(|e| e.to_string());
-      (machines, None, error)
+      (None, None, error)
     }
   });
 
   cx.spawn(async move |cx| {
     let result = tokio_task.await;
-    let (machines, docker_info, docker_error) = result.unwrap_or_default();
+    let (host, docker_info, docker_error) = result.unwrap_or_default();
     if let Some(error) = &docker_error {
       tracing::warn!("Docker is not available: {error}");
     }
@@ -135,8 +113,7 @@ pub fn load_initial_data(cx: &mut App) {
     cx.update(|cx| {
       let is_connected = docker_error.is_none();
       state.update(cx, |state, cx| {
-        // Set machines directly (includes Host + Colima VMs)
-        state.set_machines(machines);
+        state.set_host(host);
         if let Some(error) = &docker_error {
           state.docker_unavailable(error);
           cx.emit(StateChanged::ContainersUpdated);
@@ -150,6 +127,7 @@ pub fn load_initial_data(cx: &mut App) {
         cx.emit(StateChanged::MachinesUpdated);
         cx.emit(StateChanged::Loading);
       });
+      super::refresh_machines(cx);
       if is_connected {
         super::refresh_containers(cx);
         super::refresh_images(cx);

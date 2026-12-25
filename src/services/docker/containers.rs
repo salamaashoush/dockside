@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Task};
 
-use crate::services::{ask_docker, complete_task, fail_task, finish_operation, start_task, with_docker};
+use crate::services::{ask_docker, end_task, finish_operation, start_task, with_docker};
 use crate::state::{ContainerUsage, StateChanged, docker_state, settings_state};
 use crate::terminal::LogStream;
 use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
@@ -157,7 +157,7 @@ pub fn commit_container(
     let result = tokio_task.await;
     cx.update(|cx| match result {
       Ok(Ok(image_id)) => {
-        complete_task(cx, task_id);
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskCompleted {
             message: format!("Container committed as image: {}", &image_id[..12.min(image_id.len())]),
@@ -166,7 +166,7 @@ pub fn commit_container(
         super::images::refresh_images(cx);
       }
       Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
             error: format!("Failed to commit container: {e}"),
@@ -174,7 +174,7 @@ pub fn commit_container(
         });
       }
       Err(join_err) => {
-        fail_task(cx, task_id, join_err.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
             error: format!("Task failed: {join_err}"),

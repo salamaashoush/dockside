@@ -1,12 +1,11 @@
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::form::{Field, Form};
 use gpui_kit::component::input::{InputState, NumberInput, NumberInputEvent, StepAction};
-use gpui_kit::{App, Context, Entity, Render, Subscription, Window, prelude::*, rems};
+use gpui_kit::{App, Context, Entity, Render, Subscription, Window, prelude::*};
 
 use crate::services;
 use crate::state::ObjectRef;
+use crate::ui::shell::DialogShell;
 
 /// Asks how many copies of a workload to run.
 struct ScaleForm {
@@ -60,36 +59,15 @@ impl Render for ScaleForm {
 
 pub fn open_scale_dialog(object: ObjectRef, current: i32, window: &mut Window, cx: &mut App) {
   let form = cx.new(|cx| ScaleForm::new(current, window, cx));
-  window.open_dialog(cx, move |dialog, window, _| {
-    let (form_ref, target) = (form.clone(), object.clone());
-    let scale = move |window: &mut Window, cx: &mut App| {
-      if let Some(replicas) = form_ref.read(cx).value(cx) {
-        services::scale_workload(&target, replicas, cx);
+  let (filled_in, title) = (form.clone(), format!("Scale {}", object.name));
+  DialogShell::new(title)
+    .width(400.)
+    .confirm("Scale", move |window, cx| {
+      if let Some(replicas) = filled_in.read(cx).value(cx) {
         window.close_dialog(cx);
+        services::scale_workload(&object, replicas, cx);
       }
-    };
-    let on_enter = scale.clone();
-    dialog
-      .title(format!("Scale {}", object.name))
-      .width(rems(24.).to_pixels(window.rem_size()))
-      .child(form.clone())
-      .on_ok(move |_, window, cx| {
-        on_enter(window, cx);
-        false
-      })
-      .footer(
-        DialogFooter::new()
-          .child(
-            Button::new("cancel")
-              .label("Cancel")
-              .on_click(|_, window, cx| window.close_dialog(cx)),
-          )
-          .child(
-            Button::new("scale")
-              .label("Scale")
-              .primary()
-              .on_click(move |_, window, cx| scale(window, cx)),
-          ),
-      )
-  });
+    })
+    .enter_confirms()
+    .show(form, window, cx);
 }

@@ -633,10 +633,7 @@ impl SettingsView {
     self.is_pruning = true;
     cx.notify();
     cx.spawn(async move |this, cx| {
-      let result = cx
-        .background_executor()
-        .spawn(async { ColimaClient::prune(false, true) })
-        .await;
+      let result = cx.background_executor().spawn(async { ColimaClient::prune() }).await;
       cx.update(|cx| {
         this.update(cx, |this, cx| {
           this.is_pruning = false;
@@ -1476,7 +1473,13 @@ impl SettingsView {
 
   #[allow(clippy::unused_self)]
   fn open_template_editor(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    let template_content = ColimaClient::read_template().unwrap_or_default();
+    let template_content = match ColimaClient::read_template() {
+      Ok(text) => text,
+      Err(err) => {
+        crate::services::report_failure(format!("Can't edit the template: {err:#}"), cx);
+        return;
+      }
+    };
     let template_input = cx.new(|cx| {
       EditorState::new(window, cx)
         .language("yaml")
@@ -1515,10 +1518,10 @@ impl SettingsView {
               .primary()
               .on_click(move |_, window, cx| {
                 let content = template_for_save.read(cx).text().to_string();
-                if let Err(e) = ColimaClient::write_template(&content) {
-                  tracing::error!("Failed to save template: {e}");
+                match ColimaClient::write_template(&content) {
+                  Ok(()) => window.close_dialog(cx),
+                  Err(err) => crate::services::report_failure(format!("Failed to save the template: {err:#}"), cx),
                 }
-                window.close_dialog(cx);
               }),
           ]
         }))

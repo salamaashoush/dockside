@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::services::finish_operation;
 use gpui_kit::App;
 
-use crate::services::{complete_task, fail_task, start_task, with_docker};
+use crate::services::{end_task, start_task, with_docker};
 use crate::state::{StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
@@ -37,7 +37,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
     let result = tokio_task.await;
     cx.update(|cx| match result {
       Ok(Ok(path)) => {
-        complete_task(cx, task_id);
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskCompleted {
             message: format!("Volume '{label}' backed up to {}", path.display()),
@@ -45,7 +45,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
         });
       }
       Ok(Err(e)) => {
-        fail_task(cx, task_id, e.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
             error: format!("Backup '{label}' failed: {e}"),
@@ -53,7 +53,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
         });
       }
       Err(e) => {
-        fail_task(cx, task_id, e.to_string());
+        end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed { error: e.to_string() });
         });

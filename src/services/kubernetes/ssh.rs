@@ -12,8 +12,8 @@ use std::io::Write as _;
 use anyhow::{Result, anyhow};
 use gpui_kit::App;
 
-use crate::services::{Tokio, complete_task, fail_task, start_task};
-use crate::state::{HostEntry, SettingsChanged, StateChanged, docker_state, settings_state};
+use crate::services::{Tokio, finish_operation, start_task};
+use crate::state::{HostEntry, SettingsChanged, docker_state, settings_state};
 use dockside_core::kubernetes::{Distro, join_guide};
 use dockside_core::platform::get_config_dir;
 
@@ -175,14 +175,14 @@ pub fn provision_node(target: HostEntry, control_plane: HostEntry, role: String,
   };
 
   let label = target.name.clone();
-  let task_id = start_task(cx, format!("Provisioning '{label}' as {role}…"));
+  let task_id = start_task(cx, format!("Joining {label} to the cluster..."));
 
   // Whole orchestration runs on one Tokio task (two sequential ssh
   // round-trips); the GPUI side just finalizes the task.
   let work = Tokio::spawn(cx, async move {
     let cred = ssh_capture(&control_plane, &fetch)
       .await
-      .map_err(|e| format!("could not get credential from {}: {e}", control_plane.name))?
+      .map_err(|e| anyhow::anyhow!("no credentials from {}: {e}", control_plane.name))?
       .trim()
       .to_string();
 
@@ -200,25 +200,16 @@ pub fn provision_node(target: HostEntry, control_plane: HostEntry, role: String,
 
     ssh_capture(&target, &install)
       .await
-      .map(|_| ())
-      .map_err(|e| format!("provision failed on {}: {e}", target.name))
+      .map(drop)
+      .map_err(|e| anyhow::anyhow!("{e}"))
   });
 
-  cx.spawn(async move |cx| {
-    let result = work.await.unwrap_or_else(|e| Err(format!("{e}")));
-    cx.update(|cx| match result {
-      Ok(()) => {
-        complete_task(cx, task_id);
-        dispatcher(cx).update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("'{label}' provisioned — it should join shortly"),
-          });
-        });
-        super::cluster::refresh_nodes(cx);
-        docker_state(cx).update(cx, |_s, cx| cx.emit(StateChanged::NodesUpdated));
-      }
-      Err(e) => fail_task(cx, task_id, e),
-    });
-  })
-  .detach();
+  finish_operation(
+    cx,
+    task_id,
+    work,
+    format!("{label} is set up and joins shortly"),
+    format!("Failed to join {label} to the cluster"),
+    |(), cx| super::cluster::refresh_nodes(cx),
+  );
 }

@@ -5,7 +5,7 @@ use gpui_kit::{App, Task};
 use tokio::task::JoinError;
 
 use super::core::{DispatcherEvent, dispatcher};
-use super::task_manager::{complete_task, fail_task};
+use super::task_manager::end_task;
 
 /// Like [`finish_operation`], for callers that also act on failure:
 /// `on_finish` receives `None` when the work failed.
@@ -22,13 +22,13 @@ pub fn finish_operation_with<T: 'static>(
     let result = work.await.unwrap_or_else(|e| Err(e.into()));
     cx.update(|cx| match result {
       Ok(value) => {
-        complete_task(cx, task_id);
+        end_task(cx, task_id);
         notify(cx, DispatcherEvent::TaskCompleted { message: success });
         on_finish(Some(value), cx);
       }
       Err(err) => {
         // `{:#}` includes the underlying causes, which say what to fix.
-        fail_task(cx, task_id, format!("{err:#}"));
+        end_task(cx, task_id);
         notify(
           cx,
           DispatcherEvent::TaskFailed {
@@ -63,6 +63,10 @@ pub fn finish_operation<T: 'static>(
 /// Tell the user about something that failed before there was a task for it.
 pub fn report_failure(error: String, cx: &mut App) {
   notify(cx, DispatcherEvent::TaskFailed { error });
+}
+
+pub fn report_success(message: String, cx: &mut App) {
+  notify(cx, DispatcherEvent::TaskCompleted { message });
 }
 
 fn notify(cx: &mut App, event: DispatcherEvent) {

@@ -38,6 +38,8 @@ pub enum VmRuntime {
   Docker,
   Containerd,
   Incus,
+  /// Only a machine, without anything that runs containers.
+  None,
 }
 
 impl std::fmt::Display for VmRuntime {
@@ -46,6 +48,7 @@ impl std::fmt::Display for VmRuntime {
       VmRuntime::Docker => write!(f, "docker"),
       VmRuntime::Containerd => write!(f, "containerd"),
       VmRuntime::Incus => write!(f, "incus"),
+      VmRuntime::None => write!(f, "none"),
     }
   }
 }
@@ -183,6 +186,7 @@ pub enum PortForwarder {
   #[default]
   Ssh,
   Grpc,
+  None,
 }
 
 impl std::fmt::Display for PortForwarder {
@@ -190,6 +194,7 @@ impl std::fmt::Display for PortForwarder {
     match self {
       PortForwarder::Ssh => write!(f, "ssh"),
       PortForwarder::Grpc => write!(f, "grpc"),
+      PortForwarder::None => write!(f, "none"),
     }
   }
 }
@@ -210,13 +215,17 @@ impl MountConfig {
   }
 }
 
-/// Provision script mode
+/// When a provision script runs, and as whom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum ProvisionMode {
   #[default]
   System,
   User,
+  /// Before anything that runs containers starts.
+  AfterBoot,
+  /// Once containers can run.
+  Ready,
 }
 
 impl std::fmt::Display for ProvisionMode {
@@ -224,6 +233,8 @@ impl std::fmt::Display for ProvisionMode {
     match self {
       ProvisionMode::System => write!(f, "system"),
       ProvisionMode::User => write!(f, "user"),
+      ProvisionMode::AfterBoot => write!(f, "after-boot"),
+      ProvisionMode::Ready => write!(f, "ready"),
     }
   }
 }
@@ -328,14 +339,15 @@ pub struct KubernetesConfig {
   pub enabled: bool,
   #[serde(default)]
   pub version: String,
-  #[serde(default, rename = "k3sArgs")]
+  #[serde(default = "default_k3s_args", rename = "k3sArgs")]
   pub k3s_args: Vec<String>,
-  #[serde(default = "default_k8s_port")]
+  /// `0` picks one that is free.
+  #[serde(default)]
   pub port: u32,
 }
 
-fn default_k8s_port() -> u32 {
-  6443
+fn default_k3s_args() -> Vec<String> {
+  vec!["--disable=traefik".to_string()]
 }
 
 /// Network configuration
@@ -440,6 +452,20 @@ pub struct ColimaConfig {
   pub root_disk: u32,
   #[serde(default)]
   pub env: HashMap<String, String>,
+}
+
+impl ColimaConfig {
+  /// What a new machine should start from.
+  pub fn for_new_machine() -> Self {
+    let mut config = Self::default();
+    config.kubernetes.k3s_args = default_k3s_args();
+    if cfg!(target_os = "macos") {
+      // Much faster than Colima's own choice, which older systems need.
+      config.vm_type = VmType::Vz;
+      config.mount_type = MountType::Virtiofs;
+    }
+    config
+  }
 }
 
 fn default_cpu() -> u32 {
@@ -936,7 +962,6 @@ mod tests {
     assert!(!k8s.enabled);
     assert_eq!(k8s.version, "");
     assert_eq!(k8s.k3s_args, Vec::<String>::new());
-    // Port defaults to 0 in struct, serde uses default_k8s_port (6443) during deserialization
     assert_eq!(k8s.port, 0);
   }
 

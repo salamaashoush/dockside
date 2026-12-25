@@ -159,7 +159,7 @@ fn watch_machines(changes: UnboundedSender<Change>, cx: &mut App) -> Watch {
     let mut known = None;
     loop {
       // `colima list` is a blocking child process.
-      if let Ok(Ok(machines)) = tokio::task::spawn_blocking(ColimaClient::list).await {
+      if let Ok(Ok(machines)) = tokio::task::spawn_blocking(ColimaClient::list_briefly).await {
         let mut current: Vec<_> = machines.into_iter().map(|m| (m.name, m.status)).collect();
         current.sort_by(|a, b| a.0.cmp(&b.0));
         if known.as_ref().is_some_and(|known| *known != current) {

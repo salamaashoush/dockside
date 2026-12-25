@@ -7,8 +7,8 @@ use tokio::task::JoinError;
 
 use super::core::{DispatcherEvent, dispatcher};
 use super::{
-  complete_task, fail_task, refresh_containers, refresh_images, refresh_networks, refresh_volumes, start_task,
-  with_cluster, with_docker,
+  end_task, refresh_containers, refresh_images, refresh_networks, refresh_volumes, start_task, with_cluster,
+  with_docker,
 };
 use crate::state::docker_state;
 use crate::ui::{PruneOptions, PruneView};
@@ -56,13 +56,13 @@ pub fn prune(view: Entity<PruneView>, options: &PruneOptions, cx: &mut App) {
 
     cx.update(|cx| {
       let event = if result.failures.is_empty() {
-        complete_task(cx, task_id);
+        end_task(cx, task_id);
         DispatcherEvent::TaskCompleted {
           message: result.summary(),
         }
       } else {
         let error = result.failures.join("\n");
-        fail_task(cx, task_id, error.clone());
+        end_task(cx, task_id);
         DispatcherEvent::TaskFailed {
           error: format!("Some resources couldn't be pruned:\n{error}"),
         }

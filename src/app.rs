@@ -33,13 +33,12 @@ use crate::ui::dialogs;
 use crate::ui::docker::DockerPage;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
 use crate::ui::k8s::{ClusterGroup, GroupTab};
-use crate::ui::machines::MachinesView;
 use crate::ui::models::ModelsView;
 use crate::ui::prune::PruneView;
 use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::SetupDialog;
-use dockside_core::colima::MachineId;
+use dockside_core::colima::{Machine, MachineId};
 use dockside_core::docker::{ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, K8sKind, KubeContextInfo,
@@ -52,7 +51,7 @@ const SIDEBAR_WIDTH: f32 = 14.;
 /// Main application - only handles layout and view switching
 pub struct DocksideApp {
   docker_state: Entity<DockerState>,
-  machines_view: Entity<MachinesView>,
+  machines_view: Entity<DockerPage<Machine>>,
   prune_view: Entity<PruneView>,
   containers_view: Entity<DockerPage<ContainerInfo>>,
   compose_view: Entity<DockerPage<ComposeProject>>,
@@ -142,7 +141,7 @@ impl DocksideApp {
     .detach();
 
     // Create self-contained views
-    let machines_view = cx.new(|cx| MachinesView::new(window, cx));
+    let machines_view = cx.new(|cx| DockerPage::new("Machines", window, cx));
     let prune_view = cx.new(PruneView::new);
     let containers_view = cx.new(|cx| DockerPage::new("Containers", window, cx));
     let compose_view = cx.new(|cx| DockerPage::new("Compose", window, cx));
@@ -557,7 +556,7 @@ impl DocksideApp {
     let current_view = state.current_view;
 
     // Get active machine name for the Docker section header
-    let docker_header = if let Some(active) = &state.active_machine {
+    let docker_header = if let Some(active) = crate::services::active_machine(cx) {
       format!("Docker ({})", active.name())
     } else {
       "Docker".to_string()
@@ -813,85 +812,71 @@ impl DocksideApp {
   }
 
   fn render_task_bar(cx: &App) -> Option<impl IntoElement + use<>> {
+    /// More would push the page away.
+    const SHOWN: usize = 3;
     let tasks = task_manager(cx);
-    let running_tasks: Vec<_> = tasks.read(cx).running_tasks().into_iter().cloned().collect();
-
-    if running_tasks.is_empty() {
+    let tasks = tasks.read(cx).running();
+    if tasks.len() == 0 {
       return None;
     }
-
-    let colors = &cx.theme().colors;
-
-    Some(
+    let theme = cx.theme();
+    let hidden = tasks.len().saturating_sub(SHOWN);
+    let rows = tasks.take(SHOWN).map(|task| {
       h_flex()
-        .w_full()
-        .py(px(8.))
-        .px(px(16.))
-        .bg(colors.sidebar)
-        .border_t_1()
-        .border_color(colors.border)
-        .gap(px(16.))
-        .items_center()
-        .children(running_tasks.iter().map(|task| {
-          let progress = task.stage_progress();
-          let status_text = task.display_status();
-          let has_stages = !task.stages.is_empty();
-
-          h_flex()
+        .gap_3()
+        .text_sm()
+        .child(spinning_loader(px(14.), theme.primary))
+        .child(
+          div()
+            .flex_shrink_0()
+            .child(task.description.trim_end_matches("...").to_string()),
+        )
+        .child(
+          div()
             .flex_1()
-            .gap(px(10.))
-            .items_center()
-            // Activity indicator (spinning)
-            .child(spinning_loader(px(16.), colors.primary))
-            // Task name and stage
-            .child(
-              v_flex()
-                .gap(px(2.))
-                .child(
-                  div()
-                    .text_sm()
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(colors.foreground)
-                    .child(task.description.clone()),
-                )
-                .child(
-                  div()
-                    .text_xs()
-                    .text_color(colors.muted_foreground)
-                    .child(status_text),
-                ),
-            )
-            // Progress bar (if staged)
-            .when(has_stages, |el| {
-              el.child(
-                div()
-                  .flex_1()
-                  .h(px(4.))
-                  .rounded(px(2.))
-                  .bg(colors.border)
-                  .child(
-                    div()
-                      .h_full()
-                      .rounded(px(2.))
-                      .bg(colors.primary)
-                      .w(gpui_kit::relative(progress)),
-                  ),
-              )
-            })
-            // Stage counter (if staged)
-            .when(has_stages, |el| {
-              el.child(
-                div()
-                  .text_xs()
-                  .text_color(colors.muted_foreground)
-                  .child(format!(
-                    "{}/{}",
-                    task.current_stage + 1,
-                    task.stages.len()
-                  )),
-              )
-            })
-        })),
+            .min_w_0()
+            .truncate()
+            .text_color(theme.muted_foreground)
+            .children(task.status.clone()),
+        )
+        .when_some(task.progress, |el, progress| {
+          el.child(
+            div().w(rems(10.)).h_1().rounded_full().bg(theme.border).child(
+              div()
+                .h_full()
+                .rounded_full()
+                .bg(theme.primary)
+                .w(gpui_kit::relative(progress)),
+            ),
+          )
+          .child(
+            div()
+              .w(rems(2.5))
+              .text_right()
+              .text_color(theme.muted_foreground)
+              .child(format!("{:.0}%", progress * 100.)),
+          )
+        })
+    });
+    Some(
+      v_flex()
+        .w_full()
+        .flex_shrink_0()
+        .gap_1()
+        .py_2()
+        .px_4()
+        .bg(theme.sidebar)
+        .border_t_1()
+        .border_color(theme.border)
+        .children(rows)
+        .when(hidden > 0, |el| {
+          el.child(
+            div()
+              .text_sm()
+              .text_color(theme.muted_foreground)
+              .child(format!("and {hidden} more")),
+          )
+        }),
     )
   }
 
@@ -942,7 +927,7 @@ impl DocksideApp {
         dialogs::open_create_network_dialog(window, cx);
       }
       PaletteAction::ShowCreateMachineDialog => {
-        dialogs::open_create_machine_dialog(window, cx);
+        crate::ui::machines::open_create_dialog(window, cx);
       }
       PaletteAction::ShowCreateDeploymentDialog => {
         dialogs::open_create_deployment_dialog(window, cx);
@@ -953,30 +938,33 @@ impl DocksideApp {
 
       // Machine actions (default profile)
       PaletteAction::StartDefaultMachine => {
-        crate::services::start_colima(None, cx);
+        crate::services::start_machine("default", cx);
       }
       PaletteAction::StopDefaultMachine => {
-        crate::services::stop_colima(None, cx);
+        crate::services::stop_machine("default", cx);
       }
       PaletteAction::RestartDefaultMachine => {
-        crate::services::restart_colima(None, cx);
+        crate::services::restart_machine("default", cx);
       }
       PaletteAction::UpdateDefaultMachineRuntime => {
-        crate::services::update_machine_runtime("default".to_string(), cx);
+        crate::services::update_machine_runtime("default", cx);
       }
       PaletteAction::UpdateAllMachines => {
         crate::services::update_all_machines(cx);
       }
       PaletteAction::PruneMachineCache => {
-        crate::services::prune_cache(false, cx);
+        crate::services::prune_cache(cx);
       }
 
       // Kubernetes actions
       PaletteAction::ResetKubernetes => {
-        Destructive::ResetKubernetes.request(window, cx);
+        Destructive::ResetKubernetes {
+          machine: "default".to_string(),
+        }
+        .request(window, cx);
       }
       PaletteAction::EnableKubernetes => {
-        crate::services::enable_kubernetes("default".to_string(), cx);
+        crate::services::enable_kubernetes("default", cx);
       }
 
       // UI actions
@@ -1100,7 +1088,7 @@ impl Render for DocksideApp {
             dialogs::open_create_network_dialog(window, cx);
           }
           CurrentView::Machines => {
-            dialogs::open_create_machine_dialog(window, cx);
+            crate::ui::machines::open_create_dialog(window, cx);
           }
           CurrentView::Deployments => {
             dialogs::open_create_deployment_dialog(window, cx);
@@ -1127,7 +1115,7 @@ impl Render for DocksideApp {
             crate::services::start_container(container.id, cx);
           }
           Selection::Machine(MachineId::Colima(name)) => {
-            crate::services::start_machine(name, cx);
+            crate::services::start_machine(&name, cx);
           }
           Selection::Machine(MachineId::Host) => {
             window.push_notification(
@@ -1156,7 +1144,7 @@ impl Render for DocksideApp {
             crate::services::stop_container(container.id, cx);
           }
           Selection::Machine(MachineId::Colima(name)) => {
-            crate::services::stop_machine(name, cx);
+            crate::services::stop_machine(&name, cx);
           }
           Selection::Machine(MachineId::Host) => {
             window.push_notification(
@@ -1185,7 +1173,7 @@ impl Render for DocksideApp {
             crate::services::restart_container(container.id, cx);
           }
           Selection::Machine(MachineId::Colima(name)) => {
-            crate::services::restart_machine(name, cx);
+            crate::services::restart_machine(&name, cx);
           }
           Selection::Machine(MachineId::Host) => {
             window.push_notification(

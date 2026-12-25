@@ -6,22 +6,20 @@ use dockside_core::docker::{
   format_rate,
 };
 use dockside_core::files::FileEntry;
-use gpui_kit::component::{ActiveTheme, Icon, IconName, h_flex, v_flex};
-use gpui_kit::{
-  App, Context, FontWeight, Hsla, Render, SharedString, Subscription, Task, Window, div, prelude::*, rems,
-};
+use gpui_kit::component::{ActiveTheme, Icon, IconName};
+use gpui_kit::{App, Context, Render, SharedString, Subscription, Task, Window, div, prelude::*};
 
 use super::{container_dialogs, copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::TerminalSessionType;
-use crate::ui::components::{ProcessView, Sparkline, Tone, render_loading};
+use crate::ui::components::{ProcessView, Tone, render_loading};
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, LogRequest, LogsPane, Noun, Pane,
-  Resource, Section, ShellPane, StartShell, TextPane, message, pane_scroll,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, LogRequest, LogsPane, Noun, Pane,
+  Resource, Section, ShellPane, StartShell, TextPane, message, pane_scroll, stat_card, stat_cards,
 };
 
 fn container_tone(state: ContainerState) -> Tone {
@@ -507,17 +505,14 @@ impl FileSource for ContainerFiles {
   }
 }
 
-/// Samples kept for the charts.
-const HISTORY: usize = 60;
-
 struct StatsPane {
   container_id: String,
   sampler: StatsSampler,
   latest: Option<(ContainerStats, Option<StatsRate>)>,
-  cpu: Vec<f64>,
-  memory: Vec<f64>,
-  network: Vec<f64>,
-  disk: Vec<f64>,
+  cpu: History,
+  memory: History,
+  network: History,
+  disk: History,
   _poll: Task<()>,
   _state: Subscription,
 }
@@ -529,10 +524,10 @@ impl StatsPane {
       container_id,
       sampler: StatsSampler::default(),
       latest: None,
-      cpu: Vec::new(),
-      memory: Vec::new(),
-      network: Vec::new(),
-      disk: Vec::new(),
+      cpu: History::default(),
+      memory: History::out_of(100.),
+      network: History::default(),
+      disk: History::default(),
       _poll: cx.spawn(async move |this, cx| {
         loop {
           let Ok(sample) = this.update(cx, |this, cx| {
@@ -567,41 +562,9 @@ impl StatsPane {
       self.network.push(rate.network_bytes_per_sec);
       self.disk.push(rate.disk_bytes_per_sec);
     }
-    for history in [&mut self.cpu, &mut self.memory, &mut self.network, &mut self.disk] {
-      let excess = history.len().saturating_sub(HISTORY);
-      history.drain(..excess);
-    }
     self.latest = Some((stats, rate));
     cx.notify();
   }
-}
-
-fn stat_card(
-  title: &'static str,
-  value: String,
-  detail: String,
-  history: &[f64],
-  color: Hsla,
-  cx: &App,
-) -> impl IntoElement + use<> {
-  let theme = cx.theme();
-  v_flex()
-    .flex_1()
-    .min_w(rems(14.))
-    .p_3()
-    .gap_1()
-    .border_1()
-    .border_color(theme.border)
-    .rounded(theme.radius)
-    .child(div().text_sm().text_color(theme.muted_foreground).child(title))
-    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(value))
-    .child(div().text_xs().text_color(theme.muted_foreground).child(detail))
-    .child(
-      div()
-        .h(rems(3.))
-        .w_full()
-        .child(Sparkline::new(history.to_vec(), color)),
-    )
 }
 
 impl Render for StatsPane {
@@ -627,10 +590,7 @@ impl Render for StatsPane {
     let rate_or_wait = |value: Option<String>| value.unwrap_or_else(|| "Measuring…".to_string());
     div().size_full().child(pane_scroll(
       "stats",
-      h_flex()
-        .flex_wrap()
-        .items_stretch()
-        .gap_3()
+      stat_cards()
         .child(stat_card(
           "CPU",
           rate_or_wait(rate.map(|rate| format!("{:.1}%", rate.cpu_percent))),

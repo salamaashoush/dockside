@@ -239,7 +239,7 @@ impl DashboardView {
     let state = self.docker_state.read(cx);
     let host = state.docker_info.clone();
     let machines_total = state.machines.len();
-    let active_machine = state.active_machine.clone();
+    let active_machine = services::active_machine(cx);
     let k8s_available = state.k8s_available;
     let nodes_count = state.nodes.len();
 

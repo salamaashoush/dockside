@@ -341,13 +341,13 @@ fn handle_tray_menu_event(id: &str, cx: &mut App) {
       services::set_view(CurrentView::Machines, cx);
     }
     menu_ids::START_COLIMA => {
-      services::start_colima(None, cx);
+      services::start_machine("default", cx);
     }
     menu_ids::STOP_COLIMA => {
-      services::stop_colima(None, cx);
+      services::stop_machine("default", cx);
     }
     menu_ids::RESTART_COLIMA => {
-      services::restart_colima(None, cx);
+      services::restart_machine("default", cx);
     }
     menu_ids::QUIT => {
       services::stop_watchers(cx);
