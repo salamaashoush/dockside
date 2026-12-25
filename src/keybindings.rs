@@ -42,41 +42,63 @@ actions!(
   ]
 );
 
+/// A key with the platform's main modifier: Command on macOS, else Control.
+macro_rules! shortcut {
+  ($key:literal) => {
+    if cfg!(target_os = "macos") {
+      concat!("cmd-", $key)
+    } else {
+      concat!("ctrl-", $key)
+    }
+  };
+}
+
+/// Bare keys would otherwise be taken from every text field and shell.
+const NOT_TYPING: Option<&str> = Some("!Input && !Terminal");
+
+/// On macOS shortcuts use Command, which shells never see. Elsewhere they use
+/// Control, which belongs to the program running in the terminal.
+const OUTSIDE_TERMINAL: Option<&str> = if cfg!(target_os = "macos") {
+  None
+} else {
+  Some("!Terminal")
+};
+
 /// Register all keybindings for the application
 pub fn register_keybindings(cx: &mut App) {
   // Navigation shortcuts (Cmd+1 through Cmd+0)
   cx.bind_keys([
     // Primary views (Cmd+1-5)
-    KeyBinding::new("cmd-1", GoToContainers, None),
-    KeyBinding::new("cmd-2", GoToCompose, None),
-    KeyBinding::new("cmd-3", GoToImages, None),
-    KeyBinding::new("cmd-4", GoToVolumes, None),
-    KeyBinding::new("cmd-5", GoToNetworks, None),
+    KeyBinding::new(shortcut!("1"), GoToContainers, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("2"), GoToCompose, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("3"), GoToImages, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("4"), GoToVolumes, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("5"), GoToNetworks, OUTSIDE_TERMINAL),
     // Kubernetes views (Cmd+6-8)
-    KeyBinding::new("cmd-6", GoToPods, None),
-    KeyBinding::new("cmd-7", GoToDeployments, None),
-    KeyBinding::new("cmd-8", GoToServices, None),
+    KeyBinding::new(shortcut!("6"), GoToPods, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("7"), GoToDeployments, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("8"), GoToServices, OUTSIDE_TERMINAL),
     // Other views (Cmd+9, Cmd+0)
-    KeyBinding::new("cmd-9", GoToMachines, None),
-    KeyBinding::new("cmd-0", GoToActivityMonitor, None),
+    KeyBinding::new(shortcut!("9"), GoToMachines, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("0"), GoToActivityMonitor, OUTSIDE_TERMINAL),
     // Settings (Cmd+,)
-    KeyBinding::new("cmd-,", GoToSettings, None),
+    KeyBinding::new(shortcut!(","), GoToSettings, OUTSIDE_TERMINAL),
     // Common actions
-    KeyBinding::new("cmd-r", Refresh, None),
-    KeyBinding::new("cmd-n", NewResource, None),
-    KeyBinding::new("cmd-k", OpenCommandPalette, None),
-    KeyBinding::new("shift-/", ShowKeyboardShortcuts, None), // ? key
+    KeyBinding::new(shortcut!("r"), Refresh, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("n"), NewResource, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("k"), OpenCommandPalette, OUTSIDE_TERMINAL),
+    KeyBinding::new("shift-/", ShowKeyboardShortcuts, NOT_TYPING), // ? key
     // Resource actions (work on selected resource)
-    KeyBinding::new("cmd-enter", StartSelected, None),
-    KeyBinding::new("cmd-.", StopSelected, None),
-    KeyBinding::new("cmd-shift-r", RestartSelected, None),
-    KeyBinding::new("cmd-backspace", DeleteSelected, None),
-    KeyBinding::new("cmd-l", ViewLogs, None),
-    KeyBinding::new("cmd-t", OpenTerminal, None),
-    KeyBinding::new("cmd-i", InspectSelected, None),
+    KeyBinding::new(shortcut!("enter"), StartSelected, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("."), StopSelected, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("shift-r"), RestartSelected, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("backspace"), DeleteSelected, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("l"), ViewLogs, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("t"), OpenTerminal, OUTSIDE_TERMINAL),
+    KeyBinding::new(shortcut!("i"), InspectSelected, OUTSIDE_TERMINAL),
     // Search
-    KeyBinding::new("cmd-f", FocusSearch, None),
-    KeyBinding::new("/", FocusSearch, None),
+    KeyBinding::new(shortcut!("f"), FocusSearch, OUTSIDE_TERMINAL),
+    KeyBinding::new("/", FocusSearch, NOT_TYPING),
   ]);
 }
 
@@ -209,4 +231,33 @@ pub fn get_all_shortcuts() -> Vec<KeyboardShortcut> {
       category: "Actions",
     },
   ]
+}
+
+#[cfg(test)]
+mod tests {
+  use gpui_kit::{KeyContext, Keystroke, TestAppContext};
+
+  use super::*;
+
+  #[gpui_kit::test]
+  fn single_keys_are_left_to_text_fields_and_shells(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+      register_keybindings(cx);
+      let keymap = cx.key_bindings();
+      let keymap = keymap.borrow();
+      let bound = |key: &'static str, context: &'static str| {
+        let contexts = [
+          KeyContext::parse("DocksideApp").unwrap(),
+          KeyContext::parse(context).unwrap(),
+        ];
+        let (bindings, _) = keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &contexts);
+        !bindings.is_empty()
+      };
+      for key in ["/", "shift-/"] {
+        assert!(bound(key, "DataTable"), "{key} should work in lists");
+        assert!(!bound(key, "Input"), "{key} must reach text fields");
+        assert!(!bound(key, "Terminal"), "{key} must reach the shell");
+      }
+    });
+  }
 }
