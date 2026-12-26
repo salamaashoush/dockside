@@ -1,215 +1,145 @@
-//! Phase 4b — SSH-based remote node provisioning.
-//!
-//! Auth is delegated to the system `ssh` binary (agent / `~/.ssh/config`
-//! / explicit identity file) so we never handle private keys or
-//! passwords. Every remote command is appended to
-//! `<config dir>/audit.log`. Provisioning is distro-aware (k3s / kubeadm)
-//! and only runs after an explicit confirmation in the UI.
+//! Adds nodes to the current cluster over SSH.
 
-use std::fmt::Write as _;
 use std::io::Write as _;
+use std::path::Path;
 
-use anyhow::{Result, anyhow};
+use dockside_core::files::replace_file;
+use dockside_core::kubernetes::{Distro, NewNode, SshHost, join_node};
+use dockside_core::platform::get_config_dir;
 use gpui_kit::App;
 
-use crate::services::{Tokio, finish_operation, start_task};
+use crate::services::{Tokio, finish_operation, report_failure, start_task};
 use crate::state::{HostEntry, SettingsChanged, docker_state, settings_state};
-use dockside_core::kubernetes::{Distro, join_guide};
-use dockside_core::platform::get_config_dir;
 
-use super::super::core::{DispatcherEvent, dispatcher};
-
-// ---- host inventory (persisted per kubeconfig context) ----------------------
-
-/// Hosts registered for `context`.
-#[must_use]
-pub fn hosts_for(context: &str, cx: &App) -> Vec<HostEntry> {
-  settings_state(cx)
-    .read(cx)
-    .settings
-    .cluster_hosts
-    .get(context)
-    .cloned()
-    .unwrap_or_default()
+/// The server nodes were last added with to the cluster of `context`.
+pub fn last_server(context: &str, cx: &App) -> Option<HostEntry> {
+  let settings = &settings_state(cx).read(cx).settings;
+  settings.cluster_hosts.get(context)?.last().cloned()
 }
 
-pub fn add_host(context: String, host: HostEntry, cx: &mut App) {
-  settings_state(cx).update(cx, |s, cx| {
-    let list = s.settings.cluster_hosts.entry(context).or_default();
-    if let Some(slot) = list.iter_mut().find(|h| h.name == host.name) {
-      *slot = host;
-    } else {
-      list.push(host);
-    }
-    if let Err(e) = s.settings.save() {
-      tracing::warn!("Failed to persist cluster_hosts: {e}");
+fn remember_server(context: String, server: &SshHost, cx: &mut App) {
+  let entry = HostEntry {
+    name: server.address.clone(),
+    address: server.address.clone(),
+    user: server.user.clone(),
+    port: server.port,
+    identity_file: server.key_file.clone().unwrap_or_default(),
+  };
+  settings_state(cx).update(cx, |state, cx| {
+    let hosts = state.settings.cluster_hosts.entry(context).or_default();
+    hosts.retain(|host| host.address != entry.address);
+    hosts.push(entry);
+    if let Err(err) = state.settings.save() {
+      tracing::warn!("Couldn't remember the server: {err}");
     }
     cx.emit(SettingsChanged::SettingsUpdated);
   });
 }
 
-pub fn remove_host(context: &str, name: &str, cx: &mut App) {
-  settings_state(cx).update(cx, |s, cx| {
-    if let Some(list) = s.settings.cluster_hosts.get_mut(context) {
-      list.retain(|h| h.name != name);
+/// The log of earlier versions has the tokens they joined nodes with.
+fn without_secrets(log: &str) -> String {
+  let mut clean = String::with_capacity(log.len());
+  for line in log.lines() {
+    let secret = ["K3S_TOKEN=", "--token ", "--certificate-key "]
+      .iter()
+      .filter_map(|name| line.find(name).map(|at| at + name.len()))
+      .min();
+    match secret {
+      Some(at) if !line[at..].starts_with("<removed>") => {
+        clean.push_str(&line[..at]);
+        clean.push_str("<removed>");
+      }
+      _ => clean.push_str(line),
     }
-    if let Err(e) = s.settings.save() {
-      tracing::warn!("Failed to persist cluster_hosts: {e}");
+    clean.push('\n');
+  }
+  clean
+}
+
+/// Note what is done on other computers.
+fn record(log: &Path, host: &SshHost, what: &str) -> anyhow::Result<()> {
+  if let Some(folder) = log.parent() {
+    std::fs::create_dir_all(folder)?;
+  }
+  if let Ok(earlier) = std::fs::read_to_string(log) {
+    let clean = without_secrets(&earlier);
+    if clean != earlier {
+      replace_file(log, clean.as_bytes())?;
     }
-    cx.emit(SettingsChanged::SettingsUpdated);
-  });
+  }
+  let mut log = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
+  let now = jiff::Timestamp::now();
+  writeln!(log, "{now}  {}@{}:{}  {what}", host.user, host.address, host.port)?;
+  Ok(())
 }
 
-// ---- ssh execution + audit --------------------------------------------------
-
-fn audit(host: &HostEntry, command: &str) {
-  let line = format!(
-    "{}  {}@{}:{}  ::  {command}\n",
-    jiff::Timestamp::now(),
-    host.user,
-    host.address,
-    host.port
-  );
-  let path = get_config_dir().join("audit.log");
-  if let Some(dir) = path.parent() {
-    let _ = std::fs::create_dir_all(dir);
-  }
-  if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-    let _ = f.write_all(line.as_bytes());
-  }
-}
-
-fn ssh_argv(host: &HostEntry) -> Vec<String> {
-  let mut a = vec![
-    "-o".into(),
-    "BatchMode=yes".into(),
-    "-o".into(),
-    "StrictHostKeyChecking=accept-new".into(),
-    "-o".into(),
-    "ConnectTimeout=10".into(),
-    "-p".into(),
-    host.port.to_string(),
-  ];
-  if !host.identity_file.trim().is_empty() {
-    a.push("-i".into());
-    a.push(host.identity_file.clone());
-  }
-  a.push(format!("{}@{}", host.user, host.address));
-  a
-}
-
-/// Run `remote` on `host`, returning combined stdout. Audited.
-async fn ssh_capture(host: &HostEntry, remote: &str) -> Result<String> {
-  audit(host, remote);
-  let out = tokio::process::Command::new("ssh")
-    .args(ssh_argv(host))
-    .arg(remote)
-    .output()
-    .await
-    .map_err(|e| anyhow!("failed to launch ssh (is it on PATH?): {e}"))?;
-  if out.status.success() {
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-  } else {
-    let mut msg = String::new();
-    let _ = write!(msg, "{}", String::from_utf8_lossy(&out.stderr).trim());
-    if msg.is_empty() {
-      msg = format!("ssh exited with status {}", out.status);
-    }
-    Err(anyhow!(msg))
-  }
-}
-
-// ---- provisioning -----------------------------------------------------------
-
-fn server_url(cx: &App) -> String {
-  let st = docker_state(cx);
-  let s = st.read(cx);
-  let current = s.current_kube_context_name();
-  s.kube_contexts
+pub fn add_node(distro: Distro, node: NewNode, cx: &mut App) {
+  let state = docker_state(cx).read(cx);
+  let is_there = state
+    .nodes
     .iter()
-    .find(|c| Some(c.name.as_str()) == current.as_deref() || c.is_current)
-    .map(|c| c.server.clone())
-    .unwrap_or_default()
-}
-
-/// SSH into `control_plane` to obtain a join credential, then into
-/// `target` to install + join it as `role` ("worker" | "control-plane").
-/// k3s and kubeadm only; other distros are rejected with guidance.
-pub fn provision_node(target: HostEntry, control_plane: HostEntry, role: String, cx: &mut App) {
-  let state = docker_state(cx);
-  let nodes = state.read(cx).nodes.clone();
-  let server = server_url(cx);
-
-  // Idempotency: refuse if a Ready node already matches the target.
-  let already = nodes.iter().any(|n| {
-    (n.name == target.name || n.internal_ip.as_deref() == Some(target.address.as_str())) && n.status == "Ready"
-  });
-  if already {
-    dispatcher(cx).update(cx, |_, cx| {
-      cx.emit(DispatcherEvent::TaskFailed {
-        error: format!("'{}' already looks joined and Ready — skipping.", target.name),
-      });
-    });
+    .any(|known| known.name == node.machine.address || known.internal_ip.as_ref() == Some(&node.machine.address));
+  let context = state.current_kube_context_name();
+  if is_there {
+    report_failure(
+      format!("{} is a node of this cluster already", node.machine.address),
+      cx,
+    );
     return;
   }
-
-  let distro = join_guide(&nodes, &server).distro;
-
-  // Decide the credential-fetch command up front so an unsupported
-  // distro fails immediately, while we still hold `&mut App`.
-  let is_k3s = matches!(distro, Distro::K3s | Distro::K3d);
-  let fetch = match distro {
-    Distro::K3s | Distro::K3d => "sudo cat /var/lib/rancher/k3s/server/node-token".to_string(),
-    Distro::Kubeadm | Distro::Unknown => "sudo kubeadm token create --print-join-command".to_string(),
-    other => {
-      dispatcher(cx).update(cx, |_, cx| {
-        cx.emit(DispatcherEvent::TaskFailed {
-          error: format!(
-            "SSH provisioning supports k3s/kubeadm only; detected {}. Use the copy-paste guide instead.",
-            other.label()
-          ),
-        });
-      });
-      return;
-    }
-  };
-
-  let label = target.name.clone();
-  let task_id = start_task(cx, format!("Joining {label} to the cluster..."));
-
-  // Whole orchestration runs on one Tokio task (two sequential ssh
-  // round-trips); the GPUI side just finalizes the task.
+  if let Some(context) = context {
+    remember_server(context, &node.server, cx);
+  }
+  let address = node.machine.address.clone();
+  let task = start_task(cx, format!("Adding {address} to the cluster"));
   let work = Tokio::spawn(cx, async move {
-    let cred = ssh_capture(&control_plane, &fetch)
-      .await
-      .map_err(|e| anyhow::anyhow!("no credentials from {}: {e}", control_plane.name))?
-      .trim()
-      .to_string();
-
-    let install = if is_k3s {
-      if role == "control-plane" {
-        format!("curl -sfL https://get.k3s.io | K3S_TOKEN='{cred}' sh -s - server --server {server}")
-      } else {
-        format!("curl -sfL https://get.k3s.io | K3S_URL={server} K3S_TOKEN='{cred}' sh -")
+    let log = |host: &SshHost, what: &str| {
+      if let Err(err) = record(&get_config_dir().join("audit.log"), host, what) {
+        tracing::warn!("Couldn't write the audit log: {err:#}");
       }
-    } else if role == "control-plane" {
-      format!("sudo {cred} --control-plane")
-    } else {
-      format!("sudo {cred}")
     };
-
-    ssh_capture(&target, &install)
-      .await
-      .map(drop)
-      .map_err(|e| anyhow::anyhow!("{e}"))
+    join_node(distro, &node, log).await
   });
-
   finish_operation(
     cx,
-    task_id,
+    task,
     work,
-    format!("{label} is set up and joins shortly"),
-    format!("Failed to join {label} to the cluster"),
+    format!("{address} is set up and joins shortly"),
+    format!("Couldn't add {address}"),
     |(), cx| super::cluster::refresh_nodes(cx),
   );
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn tokens_leave_the_log() {
+    let log = "t  root@a:22  ::  curl x | K3S_URL=u K3S_TOKEN='s3cret' sh -\n\
+               t  root@b:22  ::  sudo kubeadm join a --token s3.cret --discovery x\n\
+               t  root@a:22  ::  sudo cat /var/lib/rancher/k3s/server/node-token\n";
+    let clean = without_secrets(log);
+    assert!(!clean.contains("s3"), "{clean}");
+    assert_eq!(clean.lines().count(), 3);
+    assert!(clean.ends_with("node-token\n"));
+    assert_eq!(without_secrets(&clean), clean);
+  }
+
+  #[test]
+  fn earlier_logs_are_cleaned_when_written_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = folder.path().join("audit.log");
+    std::fs::write(&log, "K3S_TOKEN='s3cret' sh -\n").unwrap();
+    let host = SshHost {
+      address: "10.0.0.5".into(),
+      user: "root".into(),
+      port: 22,
+      key_file: None,
+    };
+    record(&log, &host, "install k3s").unwrap();
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(!text.contains("s3cret"));
+    assert!(text.trim_end().ends_with("root@10.0.0.5:22  install k3s"));
+  }
 }

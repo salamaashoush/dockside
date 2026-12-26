@@ -3,6 +3,7 @@ mod diagnostics;
 mod distro;
 mod drain;
 mod forward;
+mod join;
 mod kubeconfig;
 mod object;
 mod object_data;
@@ -16,9 +17,10 @@ pub use client::{
   list_kube_contexts, parse_cpu_millicores, parse_mem_bytes,
 };
 pub use diagnostics::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
-pub use distro::{Distro, JoinGuide, join_guide};
+pub use distro::{Distro, JoinGuide, JoinStep, join_guide};
 pub use drain::DrainOutcome;
 pub use forward::{ForwardTarget, NamedPort, PortForward};
+pub use join::{NewNode, NodeRole, SshHost, join_node};
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
 pub use object::{Age, ClusterObject, PodSelector};
 pub use object_data::{DataChanges, DataValue, ObjectData, check_key, describe_certificate};

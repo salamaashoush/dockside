@@ -1,169 +1,147 @@
+//! Describes a cluster by hand. Files from a provider are better imported.
+
 use dockside_core::kubernetes::{AuthMethod, NewCluster};
-use gpui_kit::component::input::{InputState, Textarea, TextareaState};
-use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::v_flex;
-use gpui_kit::{App, Context, Entity, Render, Window, div, prelude::*, rems};
+use gpui_kit::{App, Window};
 
-use crate::ui::components::{choice_field, form_field, switch_field, text_field};
+use crate::services;
+use crate::ui::form::{Column, Field, FormDialog, Page, Reader};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Auth {
-  Token,
-  Certificate,
-  Command,
+const SIGN_IN: &str = "sign-in";
+const TOKEN: &str = "Token";
+const CERTIFICATE: &str = "Certificate";
+const COMMAND: &str = "Command";
+
+fn pem(text: &str) -> Result<String, String> {
+  if text.contains("-----BEGIN ") && text.contains("-----END ") {
+    Ok(format!("{text}\n"))
+  } else {
+    Err("Paste all of it, with its BEGIN and END lines".into())
+  }
 }
 
-const AUTHS: [(Auth, &str); 3] = [
-  (Auth::Token, "Token"),
-  (Auth::Certificate, "Certificate"),
-  (Auth::Command, "Command"),
-];
-
-/// Describes a cluster by hand. Files from a provider are better imported.
-pub(super) struct ClusterForm {
-  name: Entity<InputState>,
-  server: Entity<InputState>,
-  namespace: Entity<InputState>,
-  auth: Auth,
-  token: Entity<InputState>,
-  certificate: Entity<TextareaState>,
-  key: Entity<TextareaState>,
-  command: Entity<InputState>,
-  authority: Entity<TextareaState>,
-  insecure: bool,
-}
-
-impl ClusterForm {
-  pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-    let area = |hint: &'static str, window: &mut Window, cx: &mut Context<'_, Self>| {
-      cx.new(|cx| TextareaState::new(window, cx).placeholder(hint))
-    };
-    Self {
-      name: cx.new(|cx| InputState::new(window, cx)),
-      server: cx.new(|cx| InputState::new(window, cx).placeholder("https://cluster.example.com:6443")),
-      namespace: cx.new(|cx| InputState::new(window, cx).placeholder("default")),
-      auth: Auth::Token,
-      token: cx.new(|cx| InputState::new(window, cx).masked(true)),
-      certificate: area("-----BEGIN CERTIFICATE-----", window, cx),
-      key: area("-----BEGIN PRIVATE KEY-----", window, cx),
-      command: cx.new(|cx| InputState::new(window, cx).placeholder("aws eks get-token --cluster-name my-cluster")),
-      authority: area("-----BEGIN CERTIFICATE-----", window, cx),
-      insecure: false,
+fn read_auth(read: &mut Reader<'_>) -> AuthMethod {
+  match read.text(SIGN_IN).as_str() {
+    CERTIFICATE => {
+      let [cert_pem, key_pem] = ["certificate", "key"].map(|key| {
+        read.required(key);
+        read.parse(key, pem).unwrap_or_default()
+      });
+      AuthMethod::ClientCert { cert_pem, key_pem }
     }
-  }
-
-  /// `None` until the name and server are filled in.
-  pub fn cluster(&self, cx: &App) -> Option<NewCluster> {
-    let line = |input: &Entity<InputState>| {
-      let value = input.read(cx).value().trim().to_string();
-      (!value.is_empty()).then_some(value)
-    };
-    let block = |input: &Entity<TextareaState>| {
-      let value = input.read(cx).text().to_string().trim().to_string();
-      (!value.is_empty()).then_some(value)
-    };
-    let auth = match self.auth {
-      Auth::Token => AuthMethod::Token(line(&self.token).unwrap_or_default()),
-      Auth::Certificate => AuthMethod::ClientCert {
-        cert_pem: block(&self.certificate).unwrap_or_default(),
-        key_pem: block(&self.key).unwrap_or_default(),
-      },
-      Auth::Command => {
-        let command = line(&self.command).unwrap_or_default();
-        let mut words = command.split_whitespace().map(ToString::to_string);
-        AuthMethod::Exec {
-          command: words.next().unwrap_or_default(),
-          args: words.collect(),
-          env: Vec::new(),
-        }
+    COMMAND => {
+      read.required("command");
+      let mut words = read.words("command").unwrap_or_default().into_iter();
+      AuthMethod::Exec {
+        command: words.next().unwrap_or_default(),
+        args: words.collect(),
+        env: read.pairs("environment"),
       }
-    };
-    Some(NewCluster {
-      context_name: line(&self.name)?,
-      server: line(&self.server)?,
-      ca_pem: block(&self.authority),
-      insecure: self.insecure,
-      namespace: line(&self.namespace),
-      auth,
-    })
+    }
+    _ => AuthMethod::Token(read.required("token")),
   }
 }
 
-impl Render for ClusterForm {
-  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let area = |label: &'static str, state: &Entity<TextareaState>| {
-      div().h(rems(5.)).child(Textarea::new(state).aria_label(label).w_full())
-    };
-    let selected = AUTHS.iter().position(|(auth, _)| *auth == self.auth).unwrap_or(0);
-    let form = cx.entity();
-    let auth = match self.auth {
-      Auth::Token => v_flex().child(text_field(
-        "Token",
-        &self.token,
-        Some("A bearer token, as service accounts have."),
-        cx,
-      )),
-      Auth::Certificate => v_flex()
-        .gap_4()
-        .child(form_field(
-          "Client certificate",
-          area("Client certificate", &self.certificate),
-          None,
-          cx,
-        ))
-        .child(form_field("Client key", area("Client key", &self.key), None, cx)),
-      Auth::Command => v_flex().child(text_field(
-        "Command",
-        &self.command,
-        Some("Runs whenever a token is needed. It has to be installed."),
-        cx,
-      )),
-    };
-    let form = v_flex()
-      .gap_4()
-      .child(text_field("Name", &self.name, None, cx))
-      .child(text_field("Server", &self.server, None, cx))
-      .child(text_field(
-        "Namespace",
-        &self.namespace,
-        Some("The one kubectl uses when a command names none."),
-        cx,
-      ))
-      .child(choice_field(
-        "Sign in with",
-        &AUTHS.map(|(_, label)| label),
-        selected,
-        None,
-        cx,
-        move |ix, _, cx| {
-          form.update(cx, |form, cx| {
-            form.auth = AUTHS[ix].0;
-            cx.notify();
-          });
-        },
-      ))
-      .child(auth)
-      .child(form_field(
-        "Certificate authority",
-        area("Certificate authority", &self.authority),
-        Some("Needed when the server's certificate isn't publicly trusted."),
-        cx,
-      ))
-      .child(switch_field(
-        "Skip certificate check",
-        self.insecure,
-        Some("Anyone on the network could then pose as the cluster and read your credentials."),
-        cx,
-        {
-          let form = cx.entity();
-          move |checked, _, cx| {
-            form.update(cx, |form, cx| {
-              form.insecure = checked;
-              cx.notify();
-            });
-          }
-        },
-      ));
-    div().max_h(rems(32.)).overflow_y_scrollbar().child(form.p_1())
+fn read_cluster(read: &mut Reader<'_>) -> NewCluster {
+  read.required("server");
+  let server = read.parse("server", |text| match url::Url::parse(text) {
+    Ok(url) if matches!(url.scheme(), "https" | "http") && url.has_host() => Ok(text.to_string()),
+    _ => Err("Such as https://cluster.example.com:6443".into()),
+  });
+  let insecure = read.is_on("insecure");
+  if insecure && read.optional("authority").is_some() {
+    read.reject("insecure", "The certificate authority would go unused");
+  }
+  NewCluster {
+    context_name: read.required("name"),
+    server: server.unwrap_or_default(),
+    ca_pem: read.parse("authority", pem),
+    insecure,
+    namespace: read.optional("namespace"),
+    auth: read_auth(read),
+  }
+}
+
+pub(super) fn open(window: &mut Window, cx: &mut App) {
+  let cluster = vec![
+    Field::text("name", "Name").like("staging"),
+    Field::text("server", "Server").like("https://cluster.example.com:6443"),
+    Field::text("namespace", "Namespace")
+      .hint("For commands that name none.")
+      .like("default"),
+  ];
+  let sign_in = vec![
+    Field::choice(SIGN_IN, "With", &[TOKEN, CERTIFICATE, COMMAND]),
+    Field::secret("token", "Token")
+      .hint("Such as a service account's.")
+      .only_with(SIGN_IN, TOKEN),
+    Field::long("certificate", "Client certificate")
+      .like("-----BEGIN CERTIFICATE-----")
+      .only_with(SIGN_IN, CERTIFICATE),
+    Field::long("key", "Client key")
+      .like("-----BEGIN PRIVATE KEY-----")
+      .only_with(SIGN_IN, CERTIFICATE),
+    Field::text("command", "Command")
+      .hint("Runs whenever a token is needed.")
+      .like("aws eks get-token --cluster-name web")
+      .only_with(SIGN_IN, COMMAND),
+    Field::rows(
+      "environment",
+      "Environment",
+      vec![Column::text("NAME"), Column::text("value").share(2.)],
+    )
+    .hint("For the command.")
+    .only_with(SIGN_IN, COMMAND),
+  ];
+  let trust = vec![
+    Field::long("authority", "Certificate authority")
+      .hint("Needed when the server's certificate isn't publicly trusted.")
+      .like("-----BEGIN CERTIFICATE-----"),
+    Field::switch("insecure", "Skip the certificate check")
+      .hint("Anyone on the network could then pose as the cluster."),
+  ];
+  let groups = vec![("Cluster", cluster), ("Sign in", sign_in), ("Trust", trust)];
+  FormDialog::new("Add a cluster", "Add", vec![Page::new("Cluster", groups)]).open(
+    read_cluster,
+    |cluster, _, _, cx| services::add_cluster(cluster, cx),
+    window,
+    cx,
+  );
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::ui::form::{Value, Values};
+
+  fn wrong(values: &Values) -> Vec<&'static str> {
+    let mut read = Reader::new(values);
+    read_cluster(&mut read);
+    let errors = read.finish(()).err().unwrap_or_default();
+    errors.into_iter().map(|(key, _)| key).collect()
+  }
+
+  #[test]
+  fn each_way_to_sign_in_needs_its_own() {
+    let text = |text: &str| Value::Text(text.to_string());
+    let mut values = Values::from([
+      ("name", text("staging")),
+      ("server", text("https://cluster.example.com:6443")),
+      (SIGN_IN, text(TOKEN)),
+    ]);
+    assert_eq!(wrong(&values), ["token"]);
+    values.insert("token", text("abc"));
+    assert_eq!(wrong(&values), Vec::<&str>::new());
+    values.insert(SIGN_IN, text(CERTIFICATE));
+    values.insert("certificate", text("half of it"));
+    assert_eq!(wrong(&values), ["certificate", "key"]);
+    values.insert(SIGN_IN, text(COMMAND));
+    values.insert("command", text("aws 'eks get-token'"));
+    let mut read = Reader::new(&values);
+    match read_cluster(&mut read).auth {
+      AuthMethod::Exec { command, args, .. } => {
+        assert_eq!((command.as_str(), args), ("aws", vec!["eks get-token".to_string()]));
+      }
+      other => panic!("{other:?}"),
+    }
   }
 }

@@ -1,8 +1,4 @@
-//! Kubernetes distribution detection + per-distro "add a node" guidance.
-//!
-//! Read-only (roadmap phase 4a): we never run anything remotely — we
-//! detect the distro from node signals and hand back copy-pasteable
-//! commands / console deep links so the user joins a node themselves.
+//! Tells which distribution a cluster is, and how it gets another node.
 
 use crate::kubernetes::NodeInfo;
 
@@ -34,24 +30,35 @@ impl Distro {
       Distro::Unknown => "Kubernetes",
     }
   }
+}
 
-  /// True for cloud-managed control planes — node count is changed via the
-  /// provider, not a join token.
-  pub fn is_managed(self) -> bool {
-    matches!(self, Distro::Eks | Distro::Gke | Distro::Aks)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinStep {
+  pub text: String,
+  pub command: Option<String>,
+}
+
+fn step(text: &str) -> JoinStep {
+  JoinStep {
+    text: text.into(),
+    command: None,
   }
 }
 
-/// Guidance shown in the Add Node dialog.
+fn run(text: &str, command: impl Into<String>) -> JoinStep {
+  JoinStep {
+    text: text.into(),
+    command: Some(command.into()),
+  }
+}
+
+/// How a cluster gets another node.
 #[derive(Debug, Clone)]
 pub struct JoinGuide {
   pub distro: Distro,
   pub title: String,
-  /// Ordered human steps.
-  pub steps: Vec<String>,
-  /// A single copy-pasteable command, when one applies.
-  pub command: Option<String>,
-  /// Cloud console deep link for managed clusters.
+  pub steps: Vec<JoinStep>,
+  /// Where a provider's console does it.
   pub console_url: Option<String>,
 }
 
@@ -133,96 +140,114 @@ pub fn join_guide(nodes: &[NodeInfo], server: &str) -> JoinGuide {
     })
     .unwrap_or_default();
 
-  match distro {
-    Distro::K3s => JoinGuide {
-      distro,
-      title: "Add a worker to this k3s cluster".into(),
-      steps: vec![
-        "On a k3s server node, get the join token:\n  sudo cat /var/lib/rancher/k3s/server/node-token".to_string(),
-        "On the new machine, run the command below (substitute <TOKEN>).".into(),
-        "The node registers automatically and appears here within ~30s.".into(),
+  // A tunnel's end on this computer means nothing to another.
+  let is_local = host == "localhost" || host.starts_with("127.") || host == "[::1]";
+  let seen_as = if is_local { "<server>" } else { &host };
+  let (title, steps, console_url) = match distro {
+    Distro::K3s => (
+      "Add a node to this k3s cluster",
+      vec![
+        run(
+          "On a server of the cluster, show the token:",
+          "sudo cat /var/lib/rancher/k3s/server/node-token",
+        ),
+        run(
+          "On the new machine, install k3s with it:",
+          format!("curl -sfL https://get.k3s.io | K3S_URL=https://{seen_as}:6443 K3S_TOKEN=<token> sh -"),
+        ),
+        step("The node shows up here within half a minute."),
       ],
-      command: Some(format!(
-        "curl -sfL https://get.k3s.io | K3S_URL=https://{host}:6443 K3S_TOKEN=<TOKEN> sh -"
-      )),
-      console_url: None,
-    },
-    Distro::K3d => JoinGuide {
-      distro,
-      title: "Add a node to this k3d cluster".into(),
-      steps: vec!["k3d manages nodes as Docker containers on this host.".into()],
-      command: Some("k3d node create extra --cluster <CLUSTER> --role agent".into()),
-      console_url: None,
-    },
-    Distro::Kubeadm => JoinGuide {
-      distro,
-      title: "Add a node with kubeadm".into(),
-      steps: vec![
-        "On a control-plane node, mint a fresh join command:\n  sudo kubeadm token create --print-join-command".into(),
-        "Run the printed `kubeadm join …` on the new machine (as root).".into(),
-        "For a control-plane node, add `--control-plane --certificate-key <key>` (see `kubeadm init phase upload-certs --upload-certs`).".into(),
+      None,
+    ),
+    Distro::K3d => (
+      "Add a node to this k3d cluster",
+      vec![run(
+        "The nodes of k3d are containers on this computer:",
+        "k3d node create extra --cluster <cluster> --role agent",
+      )],
+      None,
+    ),
+    Distro::Kubeadm => (
+      "Add a node to this cluster",
+      vec![
+        run(
+          "On a control plane node, make a command to join with:",
+          "sudo kubeadm token create --print-join-command",
+        ),
+        step("On the new machine, run what it prints as root. It needs kubeadm and a container runtime."),
       ],
-      command: Some("sudo kubeadm token create --print-join-command".into()),
-      console_url: None,
-    },
-    Distro::Minikube => JoinGuide {
-      distro,
-      title: "Add a node to minikube".into(),
-      steps: vec!["minikube manages its own nodes locally.".into()],
-      command: Some("minikube node add".into()),
-      console_url: None,
-    },
-    Distro::Kind => JoinGuide {
-      distro,
-      title: "Add a node to a kind cluster".into(),
-      steps: vec![
-        "kind can't grow a running cluster — recreate it with extra nodes.".into(),
-        "Write a kind config with the desired control-plane/worker roles, then:".into(),
+      None,
+    ),
+    Distro::Minikube => (
+      "Add a node to minikube",
+      vec![run("The nodes of minikube are on this computer:", "minikube node add")],
+      None,
+    ),
+    Distro::Kind => (
+      "Add a node to a kind cluster",
+      vec![
+        step("A kind cluster can't grow. Make another one, with the nodes it needs in its configuration."),
+        run("Then create it:", "kind create cluster --config kind.yaml"),
       ],
-      command: Some("kind create cluster --config kind-cluster.yaml".into()),
-      console_url: None,
-    },
-    Distro::Eks => JoinGuide {
-      distro,
-      title: "Scale this EKS cluster".into(),
-      steps: vec![
-        "Nodes are managed by AWS. Scale the managed node group:".into(),
-        "Or edit the node group's desired size in the EKS console.".into(),
+      None,
+    ),
+    Distro::Eks => (
+      "Scale this EKS cluster",
+      vec![run(
+        "AWS manages the nodes. Give their group another size:",
+        format!(
+          "eksctl scale nodegroup --cluster <cluster> --name {} --nodes <count>",
+          if cluster_hint.is_empty() {
+            "<group>"
+          } else {
+            &cluster_hint
+          }
+        ),
+      )],
+      Some("https://console.aws.amazon.com/eks/home#/clusters"),
+    ),
+    Distro::Gke => (
+      "Scale this GKE cluster",
+      vec![run(
+        "Google Cloud manages the nodes. Give their pool another size:",
+        format!(
+          "gcloud container clusters resize <cluster> --node-pool {} --num-nodes <count>",
+          if cluster_hint.is_empty() {
+            "<pool>"
+          } else {
+            &cluster_hint
+          }
+        ),
+      )],
+      Some("https://console.cloud.google.com/kubernetes/list"),
+    ),
+    Distro::Aks => (
+      "Scale this AKS cluster",
+      vec![run(
+        "Azure manages the nodes. Give their pool another size:",
+        "az aks nodepool scale --resource-group <group> --cluster-name <cluster> --name <pool> --node-count <count>",
+      )],
+      Some(
+        "https://portal.azure.com/#blade/HubsExtension/BrowseResource/resourceType/Microsoft.ContainerService%2FmanagedClusters",
+      ),
+    ),
+    Distro::Unknown => (
+      "Add a node",
+      vec![
+        step("Nothing tells how this cluster was made. If a provider manages it, add nodes in its console."),
+        run(
+          "If it was made with kubeadm, make a command on a control plane node and run it on the new machine:",
+          "sudo kubeadm token create --print-join-command",
+        ),
       ],
-      command: Some(format!(
-        "eksctl scale nodegroup --cluster <CLUSTER> --name {} --nodes <N>",
-        if cluster_hint.is_empty() { "<NODEGROUP>" } else { &cluster_hint }
-      )),
-      console_url: Some("https://console.aws.amazon.com/eks/home#/clusters".into()),
-    },
-    Distro::Gke => JoinGuide {
-      distro,
-      title: "Scale this GKE cluster".into(),
-      steps: vec!["Nodes are managed by Google Cloud. Resize the node pool:".into()],
-      command: Some(format!(
-        "gcloud container clusters resize <CLUSTER> --node-pool {} --num-nodes <N>",
-        if cluster_hint.is_empty() { "<NODEPOOL>" } else { &cluster_hint }
-      )),
-      console_url: Some("https://console.cloud.google.com/kubernetes/list".into()),
-    },
-    Distro::Aks => JoinGuide {
-      distro,
-      title: "Scale this AKS cluster".into(),
-      steps: vec!["Nodes are managed by Azure. Scale the node pool:".into()],
-      command: Some("az aks nodepool scale --resource-group <RG> --cluster-name <CLUSTER> --name <POOL> --node-count <N>".into()),
-      console_url: Some("https://portal.azure.com/#blade/HubsExtension/BrowseResource/resourceType/Microsoft.ContainerService%2FmanagedClusters".into()),
-    },
-    Distro::Unknown => JoinGuide {
-      distro,
-      title: "Add a node".into(),
-      steps: vec![
-        "Distro not recognised. If self-managed, kubeadm is the usual path:".into(),
-        "On a control-plane node: `sudo kubeadm token create --print-join-command`, then run it on the new machine.".into(),
-        "If this is a managed cluster, scale nodes from your provider's console/CLI.".into(),
-      ],
-      command: None,
-      console_url: None,
-    },
+      None,
+    ),
+  };
+  JoinGuide {
+    distro,
+    title: title.into(),
+    steps,
+    console_url: console_url.map(String::from),
   }
 }
 
@@ -284,10 +309,21 @@ mod tests {
   }
 
   #[test]
+  fn guides_name_no_address_only_this_computer_knows() {
+    let command = |server: &str| {
+      let guide = join_guide(&[node("srv", "v1.30.2+k3s1", &[])], server);
+      guide.steps[1].command.clone().unwrap()
+    };
+    assert!(command("https://127.0.0.1:6443").contains("https://<server>:6443"));
+    assert!(command("https://10.0.0.1:6443").contains("https://10.0.0.1:6443"));
+  }
+
+  #[test]
   fn guide_has_command_for_known_distros() {
     let n = node("srv", "v1.30.2+k3s1", &[]);
     let g = join_guide(&[n], "https://10.0.0.1:6443");
     assert_eq!(g.distro, Distro::K3s);
-    assert!(g.command.unwrap().contains("get.k3s.io"));
+    let commands = g.steps.iter().filter_map(|step| step.command.as_ref());
+    assert!(commands.into_iter().any(|command| command.contains("get.k3s.io")));
   }
 }

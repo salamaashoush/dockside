@@ -250,6 +250,15 @@ pub fn code_block(id: SharedString, text: &str, cx: &App) -> impl IntoElement + 
     .and_then(|json| serde_json::to_string_pretty(&json).ok());
   let language = if json.is_some() { "json" } else { "text" };
   let text = json.unwrap_or_else(|| text.to_string());
+  fenced(id, language, &text, cx)
+}
+
+/// A command to copy into a terminal.
+pub fn command_block(id: SharedString, command: &str, cx: &App) -> impl IntoElement + use<> {
+  fenced(id, "bash", command, cx)
+}
+
+fn fenced(id: SharedString, language: &str, text: &str, cx: &App) -> impl IntoElement + use<> {
   // A fence longer than any in the text.
   let ticks = text.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1;
   let fence = "`".repeat(ticks);

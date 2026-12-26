@@ -25,7 +25,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 
 pub use detail::{message, pane_scroll, section_title};
-pub use info::{Fact, Item, Section};
+pub use info::{Fact, Item, Section, command_block};
 pub use logs::{LogRequest, LogsPane};
 pub use panes::TextPane;
 pub(super) use panes::pane_toolbar;

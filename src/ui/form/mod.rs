@@ -82,6 +82,8 @@ impl Column {
 #[derive(Clone)]
 enum Kind {
   Text,
+  /// Takes several lines.
+  Long,
   /// Not shown as it is typed.
   Secret,
   /// A folder on this computer.
@@ -99,6 +101,8 @@ pub struct Field {
   /// What it starts with. A switch that is on has any text at all.
   value: String,
   suggestions: Vec<SharedString>,
+  /// Only there while the choice with this key is this.
+  only_with: Option<(&'static str, &'static str)>,
   kind: Kind,
 }
 
@@ -111,12 +115,17 @@ impl Field {
       placeholder: "",
       value: String::new(),
       suggestions: Vec::new(),
+      only_with: None,
       kind,
     }
   }
 
   pub fn text(key: &'static str, label: &'static str) -> Self {
     Self::new(key, label, Kind::Text)
+  }
+
+  pub fn long(key: &'static str, label: &'static str) -> Self {
+    Self::new(key, label, Kind::Long)
   }
 
   pub fn secret(key: &'static str, label: &'static str) -> Self {
@@ -160,6 +169,13 @@ impl Field {
     self
   }
 
+  /// Leave the field out unless `option` of the choice `key` is chosen.
+  #[must_use]
+  pub fn only_with(mut self, key: &'static str, option: &'static str) -> Self {
+    self.only_with = Some((key, option));
+    self
+  }
+
   /// Offered beside the field, which takes anything else too.
   #[must_use]
   pub fn suggest(mut self, suggestions: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
@@ -191,6 +207,7 @@ enum CellState {
 
 enum State {
   Text(Entity<InputState>),
+  Long(Entity<TextareaState>),
   Switch(bool),
   Choice(usize),
   Rows(Vec<Vec<CellState>>),
@@ -253,6 +270,21 @@ impl Form {
           }));
           State::Text(input)
         }
+        Kind::Long => {
+          let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+              .auto_grow(3, 6)
+              .placeholder(placeholder)
+              .default_value(value)
+          });
+          form.typed.push(cx.subscribe(&input, move |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+              this.errors.remove(key);
+              this.changed(cx);
+            }
+          }));
+          State::Long(input)
+        }
         Kind::Switch => State::Switch(!value.is_empty()),
         Kind::Choice(options) => State::Choice(options.iter().position(|option| *option == value).unwrap_or(0)),
         Kind::Rows(columns) => State::Rows(vec![form.new_row(key, &columns, window, cx)]),
@@ -265,6 +297,18 @@ impl Form {
   fn fields(&self) -> impl Iterator<Item = &Field> {
     let groups = self.pages.iter().flat_map(|page| &page.groups);
     groups.flat_map(|(_, fields)| fields)
+  }
+
+  /// Whether the choices made so far leave room for a field.
+  fn is_there(&self, field: &Field) -> bool {
+    let Some((key, wanted)) = field.only_with else {
+      return true;
+    };
+    let choice = self.fields().find(|field| field.key == key);
+    match (self.states.get(key), choice.map(|field| &field.kind)) {
+      (Some(State::Choice(chosen)), Some(Kind::Choice(options))) => options.get(*chosen) == Some(&wanted),
+      _ => false,
+    }
   }
 
   fn new_row(
@@ -335,9 +379,10 @@ impl Form {
   }
 
   fn values(&self, cx: &App) -> Values {
-    let fields = self.fields().filter_map(|field| {
+    let fields = self.fields().filter(|field| self.is_there(field)).filter_map(|field| {
       let value = match (self.states.get(field.key)?, &field.kind) {
         (State::Text(input), _) => Value::Text(input.read(cx).value().to_string()),
+        (State::Long(input), _) => Value::Text(input.read(cx).value().to_string()),
         (State::Switch(is_on), _) => Value::Switch(*is_on),
         (State::Choice(ix), Kind::Choice(options)) => Value::Text((*options.get(*ix)?).to_string()),
         (State::Rows(rows), Kind::Rows(columns)) => {
@@ -426,7 +471,6 @@ impl Form {
         }))
         .into_any_element(),
       (Some(State::Rows(rows)), Kind::Rows(columns)) => {
-        let muted = cx.theme().muted_foreground;
         let count = rows.len();
         let rows = rows
           .iter()
@@ -436,14 +480,18 @@ impl Form {
           .px_3()
           .py_2p5()
           .gap_2()
-          .child(
-            v_flex()
-              .child(div().text_sm().child(field.label))
-              .when(!field.hint.is_empty(), |el| {
-                el.child(div().text_xs().text_color(muted).child(field.hint))
-              }),
-          )
+          .child(heading(field, cx))
           .children(rows)
+          .children(error);
+      }
+      (Some(State::Long(input)), _) => {
+        let control = Textarea::new(input).aria_label(field.label).small();
+        return v_flex()
+          .px_3()
+          .py_2p5()
+          .gap_2()
+          .child(heading(field, cx))
+          .child(control)
           .children(error);
       }
       _ => div().into_any_element(),
@@ -524,6 +572,16 @@ impl Form {
   }
 }
 
+/// Above a field that takes the whole width.
+fn heading(field: &Field, cx: &App) -> Div {
+  let muted = cx.theme().muted_foreground;
+  v_flex()
+    .child(div().text_sm().child(field.label))
+    .when(!field.hint.is_empty(), |el| {
+      el.child(div().text_xs().text_color(muted).child(field.hint))
+    })
+}
+
 /// A button in the field that lists what is known already.
 fn suggest(
   key: &'static str,
@@ -580,7 +638,8 @@ impl Render for Form {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let page = &self.pages[self.page];
     let groups = page.groups.iter().map(|(title, fields)| {
-      let rows = fields.iter().map(|field| self.render_field(field, cx));
+      let shown = fields.iter().filter(|field| self.is_there(field));
+      let rows = shown.map(|field| self.render_field(field, cx));
       form_rows(title, rows.collect(), cx)
     });
     let note = self.note.as_ref().map(|note| note.view.clone());

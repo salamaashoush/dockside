@@ -1,8 +1,8 @@
 use dockside_core::kubernetes::KubeContextInfo;
-use gpui_kit::component::{IconName, WindowExt};
-use gpui_kit::{App, PathPromptOptions, SharedString, Window, prelude::*};
+use gpui_kit::component::IconName;
+use gpui_kit::{App, PathPromptOptions, SharedString, Window};
 
-use super::cluster_form::ClusterForm;
+use super::cluster_form;
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{ClusterCheck, DetailTab, LoadState, Selection, StateChanged, docker_state};
@@ -10,7 +10,6 @@ use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
 use crate::ui::prompt::{Field, ask};
 use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section};
-use crate::ui::shell::DialogShell;
 
 fn is_in_use(context: &KubeContextInfo, cx: &App) -> bool {
   docker_state(cx).read(cx).current_kube_context_name().as_ref() == Some(&context.name)
@@ -26,20 +25,6 @@ fn connection(context: &KubeContextInfo, cx: &App) -> (SharedString, Tone) {
     None if is_in_use(context, cx) && state.k8s_error.is_some() => ("Unreachable".into(), Tone::Danger),
     None => ("Not checked".into(), Tone::Neutral),
   }
-}
-
-fn add(window: &mut Window, cx: &mut App) {
-  let form = cx.new(|cx| ClusterForm::new(window, cx));
-  let filled_in = form.clone();
-  DialogShell::new("Add cluster")
-    .width(560.)
-    .confirm("Add cluster", move |window, cx| {
-      if let Some(cluster) = filled_in.read(cx).cluster(cx) {
-        window.close_dialog(cx);
-        services::add_cluster(cluster, cx);
-      }
-    })
-    .show(form, window, cx);
 }
 
 fn import(_: &mut Window, cx: &mut App) {
@@ -88,7 +73,7 @@ impl Resource for KubeContextInfo {
   const TABS: &'static [DetailTab] = &[DetailTab::Info];
   const CREATE: Option<Create> = Some(Create {
     label: "Add cluster…",
-    open: add,
+    open: cluster_form::open,
   });
 
   fn id(&self) -> SharedString {
