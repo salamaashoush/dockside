@@ -41,9 +41,7 @@ fn tag(text: &str) -> Result<String, String> {
   }
 }
 
-/// Any platform, starting with the one from the settings.
-fn platform_field(cx: &App) -> Field {
-  let chosen = settings_state(cx).read(cx).settings.default_pull_platform.clone();
+fn platform_field(chosen: String) -> Field {
   Field::text("platform", "Platform")
     .like("This computer's")
     .value(chosen)
@@ -136,26 +134,55 @@ fn read_build(read: &mut Reader<'_>) -> ImageBuild {
   }
 }
 
+/// What the form for a build starts with.
+pub struct BuildForm {
+  pub context: String,
+  pub dockerfile: String,
+  pub target: String,
+  pub tag: String,
+  pub platform: String,
+  pub arguments: Vec<(String, String)>,
+}
+
 pub fn open_build(window: &mut Window, cx: &mut App) {
+  let form = BuildForm {
+    context: String::new(),
+    dockerfile: "Dockerfile".into(),
+    target: String::new(),
+    tag: String::new(),
+    platform: settings_state(cx).read(cx).settings.default_pull_platform.clone(),
+    arguments: Vec::new(),
+  };
+  open_build_again(form, window, cx);
+}
+
+pub fn open_build_again(form: BuildForm, window: &mut Window, cx: &mut App) {
   let source = vec![
-    Field::folder("context", "Folder").hint("Its files can be copied into the image."),
+    Field::folder("context", "Folder")
+      .hint("Its files can be copied into the image.")
+      .value(form.context),
     Field::text("dockerfile", "Dockerfile")
       .hint("In that folder.")
-      .value("Dockerfile"),
+      .value(form.dockerfile),
     Field::text("target", "Stage")
       .hint("To stop at, if it has several.")
-      .like("The last"),
+      .like("The last")
+      .value(form.target),
   ];
   let image = vec![
-    Field::text("tag", "Name and tag").like("acme/web:latest"),
-    platform_field(cx),
+    Field::text("tag", "Name and tag")
+      .like("acme/web:latest")
+      .value(form.tag),
+    platform_field(form.platform),
   ];
+  let arguments = form.arguments.into_iter().map(|(name, value)| vec![name, value]);
   let options = vec![
     Field::rows(
       "arguments",
       "Build arguments",
       vec![Column::text("NAME"), Column::text("value").share(2.)],
-    ),
+    )
+    .starting_with(arguments.collect()),
     Field::switch("pull", "Look for newer base images"),
     Field::switch("no-cache", "Build everything again").hint("Instead of using what earlier builds left."),
   ];

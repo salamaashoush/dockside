@@ -1,11 +1,13 @@
 //! Docker resource operations
 
+pub mod builds;
 pub mod compose;
 pub mod containers;
 pub mod images;
 pub mod networks;
 pub mod volumes;
 
+pub use builds::*;
 pub use compose::*;
 pub use containers::*;
 pub use images::*;

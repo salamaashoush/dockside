@@ -59,9 +59,30 @@ pub fn format_span(from: Timestamp, to: Timestamp) -> String {
   if parts.is_empty() { "0s".into() } else { parts.join(" ") }
 }
 
+/// How long something took, such as `0.4s`, `12s` or `3m 5s`.
+#[allow(clippy::cast_possible_truncation, reason = "seconds of anything that ended fit")]
+pub fn format_seconds(seconds: f64) -> String {
+  if seconds < 9.95 {
+    return format!("{seconds:.1}s");
+  }
+  let start = Timestamp::UNIX_EPOCH;
+  match from_unix(seconds.round() as i64) {
+    Some(end) => format_span(start, end),
+    None => format!("{seconds:.0}s"),
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn short_times_have_a_fraction() {
+    assert_eq!(format_seconds(0.04), "0.0s");
+    assert_eq!(format_seconds(1.26), "1.3s");
+    assert_eq!(format_seconds(9.96), "10s");
+    assert_eq!(format_seconds(185.2), "3m 5s");
+  }
 
   #[test]
   fn parses_docker_timestamps() {

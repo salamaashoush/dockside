@@ -11,9 +11,9 @@ use dockside_core::models::RunnerKind;
 use gpui_kit::{App, Task};
 
 use super::{
-  Tokio, ask_docker, end_task, model_runner, refresh_containers, refresh_disk_usage, refresh_images, refresh_kind,
-  refresh_models, refresh_networks, refresh_volumes, report_failure, report_success, set_task_progress, start_task,
-  with_cluster,
+  Tokio, ask_docker, end_task, model_runner, refresh_builds, refresh_containers, refresh_disk_usage, refresh_images,
+  refresh_kind, refresh_models, refresh_networks, refresh_volumes, report_failure, report_success, set_task_progress,
+  start_task, with_cluster,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +24,7 @@ pub enum Removal {
     force: bool,
   },
   Image(String),
+  Build(String),
   Volume(String),
   Network(String),
   BuildCache,
@@ -69,6 +70,7 @@ impl Removal {
         )
       }
       Self::Image(id) => ask_docker(cx, move |docker| async move { docker.remove_image(&id, true).await }),
+      Self::Build(id) => ask_docker(cx, move |docker| async move { docker.remove_build(&id).await }),
       Self::Volume(name) => ask_docker(cx, move |docker| async move { docker.remove_volume(&name, true).await }),
       Self::Network(id) => ask_docker(cx, move |docker| async move { docker.remove_network(&id).await }),
       Self::BuildCache => ask_docker(cx, |docker| async move { docker.clear_build_cache().await }),
@@ -88,6 +90,7 @@ impl Removal {
     match self {
       Self::Container { .. } => refresh_containers(cx),
       Self::Image(_) => refresh_images(cx),
+      Self::Build(_) => refresh_builds(cx),
       Self::Volume(_) => refresh_volumes(cx),
       Self::Network(_) => refresh_networks(cx),
       Self::BuildCache => {}

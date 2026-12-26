@@ -81,6 +81,7 @@ pub fn all() -> Vec<Page> {
     Page::new(View::Containers, "Containers", AppIcon::Container, Sidebar(DOCKER)).action(GoToContainers),
     Page::new(View::Compose, "Compose", AppIcon::Compose, Sidebar(DOCKER)).action(GoToCompose),
     Page::new(View::Images, "Images", AppIcon::Image, Sidebar(DOCKER)).action(GoToImages),
+    Page::new(View::Builds, "Builds", AppIcon::Activity, Sidebar(DOCKER)),
     Page::new(View::Volumes, "Volumes", AppIcon::Volume, Sidebar(DOCKER)).action(GoToVolumes),
     Page::new(View::Networks, "Networks", AppIcon::Network, Sidebar(DOCKER)).action(GoToNetworks),
     Page::new(View::Clusters, "Clusters", AppIcon::Kubernetes, Sidebar(KUBERNETES)),

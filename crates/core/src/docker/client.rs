@@ -135,10 +135,23 @@ impl DockerClient {
     docker
   }
 
-  /// Docker Compose, aimed at this engine. It is a plugin that also runs by
-  /// itself, which works where `docker` hasn't been told where plugins are, as
-  /// after installing both with Homebrew.
+  /// Docker Compose, aimed at this engine.
   pub fn compose(&self) -> Result<std::process::Command> {
+    self
+      .plugin("docker-compose")
+      .ok_or_else(|| anyhow!("Docker Compose isn't installed"))
+  }
+
+  pub fn buildx(&self) -> Result<std::process::Command> {
+    self
+      .plugin("docker-buildx")
+      .ok_or_else(|| anyhow!("The buildx plugin of Docker isn't installed"))
+  }
+
+  /// A plugin of `docker` that also runs by itself, which works where
+  /// `docker` hasn't been told where plugins are, as after installing both
+  /// with Homebrew.
+  fn plugin(&self, name: &str) -> Option<std::process::Command> {
     let home = dirs::home_dir().unwrap_or_default().join(".docker/cli-plugins");
     let folders = [
       home.as_path(),
@@ -148,18 +161,17 @@ impl DockerClient {
       Path::new("/usr/lib/docker/cli-plugins"),
       Path::new("/usr/libexec/docker/cli-plugins"),
     ];
-    let name = format!("docker-compose{}", std::env::consts::EXE_SUFFIX);
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let program = folders
       .iter()
-      .map(|folder| folder.join(&name))
+      .map(|folder| folder.join(&file))
       .find(|path| path.exists())
-      .or_else(|| crate::process::find_binary("docker-compose"))
-      .ok_or_else(|| anyhow!("Docker Compose isn't installed"))?;
-    let mut compose = std::process::Command::new(program);
-    compose
+      .or_else(|| crate::process::find_binary(name))?;
+    let mut plugin = std::process::Command::new(program);
+    plugin
       .env("DOCKER_HOST", self.docker_host())
       .env_remove("DOCKER_CONTEXT");
-    Ok(compose)
+    Some(plugin)
   }
 
   /// Get the inner Docker client

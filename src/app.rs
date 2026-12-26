@@ -64,6 +64,7 @@ fn build_page(view: CurrentView, name: &'static str, window: &mut Window, cx: &m
     }
     View::Containers => docker_page::<dockside_core::docker::ContainerInfo>(name, window, cx),
     View::Compose => docker_page::<dockside_core::docker::ComposeProject>(name, window, cx),
+    View::Builds => docker_page::<dockside_core::docker::BuildRecord>(name, window, cx),
     View::Images => docker_page::<dockside_core::docker::ImageInfo>(name, window, cx),
     View::Volumes => docker_page::<dockside_core::docker::VolumeInfo>(name, window, cx),
     View::Networks => docker_page::<dockside_core::docker::NetworkInfo>(name, window, cx),

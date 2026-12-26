@@ -1,6 +1,7 @@
 //! Docker resources on the shared resource screen, under a header that names
 //! the engine they belong to.
 
+mod builds;
 mod container_dialogs;
 pub(crate) mod containers;
 mod create;

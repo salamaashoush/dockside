@@ -53,6 +53,11 @@ pub enum Destructive {
     id: String,
     name: String,
   },
+  /// The record of one.
+  DeleteBuild {
+    id: String,
+    name: String,
+  },
   DeleteVolume {
     name: String,
   },
@@ -144,6 +149,11 @@ impl Destructive {
       Self::DeleteImage { name, .. } => (
         format!("Delete image “{name}”?"),
         "Using it again means pulling or rebuilding it.".into(),
+        "Delete",
+      ),
+      Self::DeleteBuild { name, .. } => (
+        format!("Delete the record of “{name}”?"),
+        "The image it made stays.".into(),
         "Delete",
       ),
       Self::DeleteVolume { name } => (
@@ -270,6 +280,7 @@ impl Destructive {
       Self::DeleteContainer { id, name } => (name, Removal::Container { id, force: true }),
       Self::DeleteStoppedContainer { id, name } => (name, Removal::Container { id, force: false }),
       Self::DeleteImage { id, name } => (name, Removal::Image(id)),
+      Self::DeleteBuild { id, name } => (name, Removal::Build(id)),
       Self::DeleteVolume { name } => (name.clone(), Removal::Volume(name)),
       Self::DeleteNetwork { id, name } => (name, Removal::Network(id)),
       Self::DeleteModel { runner, name } => (name.clone(), Removal::Model(runner, name)),
@@ -304,6 +315,7 @@ impl Destructive {
       Self::DeleteContainer { .. }
       | Self::DeleteStoppedContainer { .. }
       | Self::DeleteImage { .. }
+      | Self::DeleteBuild { .. }
       | Self::DeleteVolume { .. }
       | Self::DeleteNetwork { .. }
       | Self::DeleteModel { .. }

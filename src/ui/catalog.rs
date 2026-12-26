@@ -2,7 +2,7 @@
 //! creating one, and acting on the selected one.
 
 use dockside_core::colima::Machine;
-use dockside_core::docker::{ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
+use dockside_core::docker::{BuildRecord, ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, HelmRelease, IngressInfo, JobInfo, KubeContextInfo,
   NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -99,6 +99,7 @@ pub fn kinds(cx: &App) -> Vec<Kind> {
     kind::<ContainerInfo>(View::Containers),
     kind::<ComposeProject>(View::Compose),
     kind::<ImageInfo>(View::Images),
+    kind::<BuildRecord>(View::Builds),
     kind::<VolumeInfo>(View::Volumes),
     kind::<NetworkInfo>(View::Networks),
     kind::<Machine>(View::Machines),

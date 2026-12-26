@@ -103,7 +103,10 @@ pub fn build_image(build: ImageBuild, log_stream: &std::sync::Arc<crate::termina
     tokio_task,
     format!("Image {tag_for_msg} built"),
     failure,
-    |(), cx| refresh_images(cx),
+    |(), cx| {
+      refresh_images(cx);
+      super::refresh_known_builds(cx);
+    },
   );
 }
 

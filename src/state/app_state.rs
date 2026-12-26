@@ -8,6 +8,7 @@ pub enum CurrentView {
   Compose,
   Volumes,
   Images,
+  Builds,
   Networks,
   Cluster,
   Nodes,
@@ -95,6 +96,7 @@ mod tests {
       CurrentView::Compose,
       CurrentView::Volumes,
       CurrentView::Images,
+      CurrentView::Builds,
       CurrentView::Networks,
       CurrentView::Cluster,
       CurrentView::Workloads,
@@ -120,6 +122,6 @@ mod tests {
       CurrentView::ActivityMonitor,
       CurrentView::Settings,
     ];
-    assert_eq!(views.len(), 29);
+    assert_eq!(views.len(), 30);
   }
 }

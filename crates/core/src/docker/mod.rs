@@ -1,3 +1,4 @@
+mod builds;
 mod client;
 mod compose;
 mod containers;
@@ -14,6 +15,7 @@ mod system;
 mod volumes;
 mod watch;
 
+pub use builds::{BuildDetails, BuildRecord, BuildStatus, BuildStep};
 pub use client::*;
 pub use compose::*;
 pub use containers::*;

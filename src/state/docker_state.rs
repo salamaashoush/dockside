@@ -7,7 +7,9 @@ use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
 use dockside_core::colima::{ColimaConfig, ColimaVm, Machine, MachineId, VmOsInfo};
-use dockside_core::docker::{ContainerInfo, DiskUsageSummary, ImageInfo, NetworkInfo, VolumeInfo};
+use dockside_core::docker::{
+  BuildDetails, BuildRecord, ContainerInfo, DiskUsageSummary, ImageInfo, NetworkInfo, VolumeInfo,
+};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, HelmRelease, IngressInfo, JobInfo,
   KubeContextInfo, NamespaceInfo, NodeInfo, PodInfo, PortForward, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -100,6 +102,8 @@ pub enum Selection {
   }, // Kubeconfig context name
   /// A port forward, by number.
   Forward(u64),
+  /// The record of a build.
+  Build(String),
   /// A Helm release, as `namespace/name`.
   Release(String),
   Event(String),      // Event ID
@@ -189,6 +193,8 @@ pub enum StateChanged {
   EventsUpdated,
   /// A port forward began, ended or is used differently.
   ForwardsUpdated,
+  /// Builds, or the details of one, are known better.
+  BuildsUpdated,
   /// Helm releases were listed again.
   ReleasesUpdated,
 }
@@ -243,6 +249,9 @@ pub struct DockerState {
   /// By image ID, which names the contents, so an entry stays true.
   pub image_details: HashMap<String, ImageDetails>,
   pub image_scans: HashMap<String, ImageScan>,
+  pub builds: Vec<BuildRecord>,
+  pub builds_state: LoadState,
+  pub build_details: HashMap<String, Result<BuildDetails, String>>,
   pub volumes: Vec<VolumeInfo>,
   pub networks: Vec<NetworkInfo>,
 
@@ -349,6 +358,9 @@ impl DockerState {
       images: Vec::new(),
       image_details: HashMap::new(),
       image_scans: HashMap::new(),
+      builds: Vec::new(),
+      builds_state: LoadState::NotLoaded,
+      build_details: HashMap::new(),
       volumes: Vec::new(),
       networks: Vec::new(),
       pods: Vec::new(),
@@ -480,11 +492,14 @@ impl DockerState {
   pub fn docker_unavailable(&mut self, reason: &str) {
     self.containers.clear();
     self.images.clear();
+    self.builds.clear();
+    self.build_details.clear();
     self.volumes.clear();
     self.networks.clear();
     let failed = LoadState::Error(reason.to_string());
     self.containers_state = failed.clone();
     self.images_state = failed.clone();
+    self.builds_state = failed.clone();
     self.volumes_state = failed.clone();
     self.networks_state = failed;
   }

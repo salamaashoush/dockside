@@ -101,6 +101,8 @@ pub struct Field {
   /// What it starts with. A switch that is on has any text at all.
   value: String,
   suggestions: Vec<SharedString>,
+  /// What rows of texts start with.
+  rows: Vec<Vec<String>>,
   /// Only there while the choice with this key is this.
   only_with: Option<(&'static str, &'static str)>,
   kind: Kind,
@@ -115,6 +117,7 @@ impl Field {
       placeholder: "",
       value: String::new(),
       suggestions: Vec::new(),
+      rows: Vec::new(),
       only_with: None,
       kind,
     }
@@ -166,6 +169,13 @@ impl Field {
   #[must_use]
   pub fn value(mut self, value: impl Into<String>) -> Self {
     self.value = value.into();
+    self
+  }
+
+  /// What the rows start with, where they take text.
+  #[must_use]
+  pub fn starting_with(mut self, rows: Vec<Vec<String>>) -> Self {
+    self.rows = rows;
     self
   }
 
@@ -250,9 +260,18 @@ impl Form {
     };
     let fields: Vec<_> = form
       .fields()
-      .map(|field| (field.key, field.kind.clone(), field.placeholder, field.value.clone()))
+      .map(|field| {
+        let rows = field.rows.clone();
+        (
+          field.key,
+          field.kind.clone(),
+          field.placeholder,
+          field.value.clone(),
+          rows,
+        )
+      })
       .collect();
-    for (key, kind, placeholder, value) in fields {
+    for (key, kind, placeholder, value, filled) in fields {
       let state = match kind {
         Kind::Text | Kind::Secret | Kind::Folder => {
           let is_secret = matches!(kind, Kind::Secret);
@@ -287,7 +306,20 @@ impl Form {
         }
         Kind::Switch => State::Switch(!value.is_empty()),
         Kind::Choice(options) => State::Choice(options.iter().position(|option| *option == value).unwrap_or(0)),
-        Kind::Rows(columns) => State::Rows(vec![form.new_row(key, &columns, window, cx)]),
+        Kind::Rows(columns) => {
+          let mut rows = Vec::new();
+          for texts in filled {
+            let row = form.new_row(key, &columns, window, cx);
+            for (cell, text) in row.iter().zip(texts) {
+              if let CellState::Text(input) = cell {
+                input.update(cx, |input, cx| input.set_value(text, window, cx));
+              }
+            }
+            rows.push(row);
+          }
+          rows.push(form.new_row(key, &columns, window, cx));
+          State::Rows(rows)
+        }
       };
       form.states.insert(key, state);
     }
