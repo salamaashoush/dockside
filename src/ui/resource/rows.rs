@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::rc::Rc;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
@@ -10,7 +11,7 @@ use gpui_kit::component::{
 use gpui_kit::{App, Context, Entity, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*, px};
 
 use super::table::{action_menu, render_cell};
-use super::{Action, Cell, ColumnSpec};
+use super::{Action, Cell, ColumnSpec, SortKey};
 
 const ACTIONS_WIDTH: f32 = 44.;
 
@@ -115,10 +116,13 @@ struct Rows {
 impl Rows {
   fn apply_sort(&mut self) {
     if let Some((column, ascending)) = self.sort {
-      self.keyed.sort_by(|(_, a), (_, b)| {
-        let order = a[column].cmp(&b[column]);
-        if ascending { order } else { order.reverse() }
-      });
+      if ascending {
+        self.keyed.sort_by_cached_key(|(_, cells)| SortKey::of(&cells[column]));
+      } else {
+        self
+          .keyed
+          .sort_by_cached_key(|(_, cells)| Reverse(SortKey::of(&cells[column])));
+      }
     }
   }
 }

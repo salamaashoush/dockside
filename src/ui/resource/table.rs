@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashSet;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
@@ -12,7 +13,7 @@ use gpui_kit::{
   AnyElement, App, Context, FontWeight, IntoElement, Pixels, SharedString, Styled, Window, div, prelude::*, px,
 };
 
-use super::{Action, Cell, ColumnSpec, Resource};
+use super::{Action, Cell, ColumnSpec, Resource, SortKey};
 use crate::ui::components::{Tone, link_chip, meta_chip, status_dot};
 
 const ACTIONS_WIDTH: f32 = 44.;
@@ -143,11 +144,13 @@ impl<R: Resource> ResourceTable<R> {
       rows.retain(|row| matches(row, &self.filter, cx));
     }
     if let Some((key, ascending)) = self.sort {
-      // Sorting is stable, so equal cells keep the source's order.
-      rows.sort_by(|a, b| {
-        let order = a.cell(key, cx).cmp(&b.cell(key, cx));
-        if ascending { order } else { order.reverse() }
-      });
+      // Sorting is stable, so equal cells keep the source's order. Each cell
+      // is made once, not for every comparison.
+      if ascending {
+        rows.sort_by_cached_key(|row| SortKey::of(&row.cell(key, cx)));
+      } else {
+        rows.sort_by_cached_key(|row| Reverse(SortKey::of(&row.cell(key, cx))));
+      }
     }
     self.rows = rows;
   }

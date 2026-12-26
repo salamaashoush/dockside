@@ -129,18 +129,38 @@ impl Cell {
       }
     }
   }
+}
 
-  const fn rank(&self) -> Option<i64> {
-    match self {
-      Self::Ranked(_, rank) | Self::RankedStatus(.., rank) | Self::RankedText(.., rank) => Some(*rank),
-      _ => None,
+/// Where a cell goes among others of its column.
+#[derive(Debug, PartialEq, Eq)]
+enum SortKey {
+  Rank(i64),
+  Label(SharedString),
+}
+
+impl SortKey {
+  fn of(cell: &Cell) -> Self {
+    match cell {
+      Cell::Ranked(_, rank) | Cell::RankedStatus(.., rank) | Cell::RankedText(.., rank) => Self::Rank(*rank),
+      other => Self::Label(other.label()),
     }
   }
+}
 
+impl PartialOrd for SortKey {
+  fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+    Some(self.cmp(other))
+  }
+}
+
+impl Ord for SortKey {
   fn cmp(&self, other: &Self) -> Ordering {
-    match (self.rank(), other.rank()) {
-      (Some(a), Some(b)) => a.cmp(&b),
-      _ => natural_cmp(&self.label(), &other.label()),
+    match (self, other) {
+      (Self::Rank(a), Self::Rank(b)) => a.cmp(b),
+      (Self::Rank(_), Self::Label(_)) => Ordering::Less,
+      (Self::Label(_), Self::Rank(_)) => Ordering::Greater,
+      // Labels that only differ in case or zeros are different all the same.
+      (Self::Label(a), Self::Label(b)) => natural_cmp(a, b).then_with(|| a.cmp(b)),
     }
   }
 }
@@ -385,7 +405,7 @@ mod tests {
   fn ranked_cells_ignore_their_text() {
     let day = Cell::Ranked("1d".into(), 86_400);
     let minutes = Cell::Ranked("50m".into(), 3_000);
-    assert_eq!(day.cmp(&minutes), Ordering::Greater);
+    assert!(SortKey::of(&day) > SortKey::of(&minutes));
   }
 
   #[test]
@@ -396,5 +416,18 @@ mod tests {
     };
     assert_eq!(noun.count(1), "1 ingress");
     assert_eq!(noun.count(0), "0 ingresses");
+  }
+
+  #[test]
+  fn cells_of_different_kinds_have_one_order() {
+    // Sorting may panic when two cells are in a circle.
+    let cells = [
+      Cell::Ranked("9".into(), 1),
+      Cell::text("5"),
+      Cell::Ranked("1".into(), 2),
+    ];
+    let mut keys: Vec<SortKey> = cells.iter().map(SortKey::of).collect();
+    keys.sort();
+    assert_eq!(keys, [SortKey::Rank(1), SortKey::Rank(2), SortKey::Label("5".into())]);
   }
 }

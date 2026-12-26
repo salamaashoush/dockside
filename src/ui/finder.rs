@@ -120,13 +120,13 @@ fn rank(query: &str, entry: &Entry) -> Option<usize> {
   })
 }
 
-fn search(query: &str, entries: impl Iterator<Item = Entry>) -> Vec<Entry> {
+fn search<'a>(query: &str, entries: impl Iterator<Item = &'a Entry>) -> Vec<Entry> {
   let query = query.to_lowercase();
-  let mut found: Vec<(usize, Entry)> = entries
-    .filter_map(|entry| rank(&query, &entry).map(|rank| (rank, entry)))
+  let mut found: Vec<(usize, &Entry)> = entries
+    .filter_map(|entry| rank(&query, entry).map(|rank| (rank, entry)))
     .collect();
   found.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.label.len().cmp(&y.label.len())));
-  found.into_iter().take(SHOWN).map(|(_, entry)| entry).collect()
+  found.into_iter().take(SHOWN).map(|(_, entry)| entry.clone()).collect()
 }
 
 struct Section {
@@ -253,7 +253,7 @@ impl Finder {
       let suggested = self.suggested.iter().flat_map(|section| &section.entries);
       vec![Section {
         title: None,
-        entries: search(query, suggested.chain(&self.others).cloned()),
+        entries: search(query, suggested.chain(&self.others)),
       }]
     };
   }
@@ -338,7 +338,7 @@ mod tests {
   }
 
   fn found(query: &str, entries: &[Entry]) -> Vec<String> {
-    let found = search(query, entries.iter().cloned());
+    let found = search(query, entries.iter());
     found.into_iter().map(|entry| entry.label.to_string()).collect()
   }
 
@@ -357,7 +357,7 @@ mod tests {
   #[test]
   fn every_word_has_to_match_but_the_kind_counts() {
     let entries = [entry("web", "container"), entry("web", "pod"), entry("db", "pod")];
-    let pods = search("web pod", entries.iter().cloned());
+    let pods = search("web pod", entries.iter());
     assert_eq!(pods.len(), 1);
     assert_eq!(pods[0].kind, "pod");
     assert_eq!(found("nothing", &entries), Vec::<String>::new());
