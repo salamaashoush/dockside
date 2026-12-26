@@ -7,30 +7,19 @@ mod menus;
 mod services;
 mod state;
 mod terminal;
-// Tray icon is implemented for macOS only. gpui 0.2 has no Linux
-// `Window::hide()` and shuts the run loop down on the last window
-// close, so a tray-resident app is not viable without a fork.
 #[cfg(not(target_os = "linux"))]
 mod tray;
 mod ui;
 
 use std::path::PathBuf;
 use std::rc::Rc;
-#[cfg(not(target_os = "linux"))]
-use std::time::Duration;
 
 use gpui_kit::component::theme::{ThemeConfig, ThemeRegistry, ThemeSet};
 use gpui_kit::{App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-#[cfg(not(target_os = "linux"))]
-use smol::Timer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 use dockside_core::platform::Platform;
 use state::AppSettings;
-#[cfg(not(target_os = "linux"))]
-use state::CurrentView;
-#[cfg(not(target_os = "linux"))]
-use tray::{AppTray, menu_ids};
 
 pub use assets::Assets;
 
@@ -271,105 +260,18 @@ fn main() {
     // Open the main window
     open_main_window(cx);
 
-    // Tray icon is disabled on Linux for now: gpui 0.2 stops the
-    // calloop event loop the moment `state.windows.is_empty()`
-    // (`gpui-0.2.2/src/platform/linux/wayland/client.rs:387-389`),
-    // and there is no `Window::hide()` on Linux, so a tray-resident
-    // app is impossible without forking gpui. Revisit once gpui
-    // exposes hide/show or a "keep-alive" run-loop knob.
     #[cfg(not(target_os = "linux"))]
-    cx.spawn(async move |cx| {
-      Timer::after(Duration::from_millis(500)).await;
-      cx.update(|_cx| {
-        let tray = Box::new(AppTray::new());
-        Box::leak(tray);
-      });
-
-      // Pump muda menu events back into the gpui main thread.
-      let menu_receiver = muda::MenuEvent::receiver();
-      loop {
-        if let Ok(event) = menu_receiver.try_recv() {
-          let id = event.id.0.as_str();
-          cx.update(|cx| {
-            handle_tray_menu_event(id, cx);
-          });
-        }
-        Timer::after(Duration::from_millis(100)).await;
-      }
-    })
-    .detach();
+    tray::show(cx);
   });
 }
 
-/// Ensure window exists and activate it
+/// Bring the window forward, or open it again.
 #[cfg(not(target_os = "linux"))]
-fn ensure_window_and_activate(cx: &mut App) {
+fn show_window(cx: &mut App) {
   if cx.windows().is_empty() {
     open_main_window(cx);
   }
   cx.activate(true);
-}
-
-/// The machine the tray's commands are about.
-#[cfg(not(target_os = "linux"))]
-fn chosen_machine(cx: &App) -> String {
-  state::settings_state(cx)
-    .read(cx)
-    .settings
-    .default_colima_profile
-    .clone()
-}
-
-/// Handle tray menu events
-#[cfg(not(target_os = "linux"))]
-fn handle_tray_menu_event(id: &str, cx: &mut App) {
-  match id {
-    menu_ids::SHOW_APP => {
-      ensure_window_and_activate(cx);
-    }
-    menu_ids::CONTAINERS => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Containers, cx);
-    }
-    menu_ids::COMPOSE => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Compose, cx);
-    }
-    menu_ids::VOLUMES => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Volumes, cx);
-    }
-    menu_ids::IMAGES => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Images, cx);
-    }
-    menu_ids::NETWORKS => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Networks, cx);
-    }
-    menu_ids::ACTIVITY => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::ActivityMonitor, cx);
-    }
-    menu_ids::MACHINES => {
-      ensure_window_and_activate(cx);
-      services::set_view(CurrentView::Machines, cx);
-    }
-    menu_ids::START_COLIMA => {
-      services::start_machine(&chosen_machine(cx), cx);
-    }
-    menu_ids::STOP_COLIMA => {
-      services::stop_machine(&chosen_machine(cx), cx);
-    }
-    menu_ids::RESTART_COLIMA => {
-      services::restart_machine(&chosen_machine(cx), cx);
-    }
-    menu_ids::QUIT => {
-      services::stop_watchers(cx);
-      cx.quit();
-    }
-    _ => {}
-  }
 }
 
 /// Register handlers for native menu actions
