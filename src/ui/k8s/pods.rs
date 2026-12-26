@@ -187,15 +187,15 @@ impl ObjectScreen for PodInfo {
     let sources: Vec<SharedString> = self.log_sources.iter().map(|name| name.clone().into()).collect();
     match tab {
       DetailTab::Logs => {
-        let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
+        let start = Rc::new(move |request: LogRequest, chunks, cx: &mut App| {
           let source = LogSource::Pod {
             name: object.name.clone(),
             container: request.source.map(|source| source.to_string()),
             previous: request.previous,
           };
-          services::follow_logs(source, object.namespace.clone(), request.timestamps, stream, cx)
+          services::follow_logs(source, object.namespace.clone(), chunks, cx)
         });
-        Some(LogsPane::open(sources, self.restarts > 0, start, cx))
+        Some(LogsPane::open(sources, self.restarts > 0, start, window, cx))
       }
       DetailTab::Terminal => {
         let running = self.phase == PodPhase::Running;

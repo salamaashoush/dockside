@@ -17,6 +17,13 @@ pub fn format_local(at: Timestamp) -> String {
     .to_string()
 }
 
+/// Time of the day in the user's time zone.
+pub fn format_clock(at: Timestamp) -> String {
+  at.to_zoned_datetime(TimeZone::system())
+    .strftime("%H:%M:%S")
+    .to_string()
+}
+
 /// Rough age such as `3 days ago`.
 pub fn format_age(at: Timestamp, now: Timestamp) -> String {
   const MINUTE: i64 = 60;

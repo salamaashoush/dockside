@@ -1,6 +1,7 @@
 //! What all pods of a workload write, as one log.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -10,11 +11,11 @@ use kube::api::ListParams;
 use tokio::sync::mpsc::{Sender, channel};
 use tokio::task::JoinSet;
 
+use crate::logs::LogChunk;
+
 use super::{KubeClient, PodLogOptions, PodSelector};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(3);
-/// Colors of a terminal that are readable on dark and light.
-const COLORS: [u8; 6] = [36, 33, 35, 32, 34, 31];
 
 /// One run of one container.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -51,13 +52,13 @@ fn short_name(pod: &str) -> &str {
 
 impl KubeClient {
   /// Follow every container of the pods `selector` selects, including those
-  /// that start later. Each line begins with where it comes from.
+  /// that start later.
   pub async fn stream_workload_logs(
     &self,
     namespace: &str,
     selector: &PodSelector,
     options: &PodLogOptions,
-    lines: Sender<Vec<u8>>,
+    lines: Sender<LogChunk>,
   ) -> Result<()> {
     let Some(selector) = selector.as_selector() else {
       return Ok(());
@@ -74,12 +75,11 @@ impl KubeClient {
         .iter()
         .any(|a| known.iter().any(|b| a.pod == b.pod && a.container != b.container));
       for source in found {
-        let color = COLORS[known.iter().filter(|other| other.pod < source.pod).count() % COLORS.len()];
         let name = short_name(&source.pod);
-        let prefix = if has_sidecars {
-          format!("\x1b[{color}m{name} {}\x1b[0m ", source.container)
+        let label: Arc<str> = if has_sidecars {
+          format!("{name} {}", source.container).into()
         } else {
-          format!("\x1b[{color}m{name}\x1b[0m ")
+          name.into()
         };
         let options = PodLogOptions {
           container: Some(source.container),
@@ -89,10 +89,10 @@ impl KubeClient {
         };
         let (client, namespace, lines) = (self.clone(), namespace.to_string(), lines.clone());
         following.spawn(async move {
-          let (sender, mut written) = channel::<Vec<u8>>(64);
+          let (sender, mut written) = channel::<LogChunk>(64);
           let pass_on = async {
             while let Some(line) = written.recv().await {
-              if lines.send([prefix.as_bytes(), &line].concat()).await.is_err() {
+              if lines.send(line.from_source(&label)).await.is_err() {
                 break;
               }
             }

@@ -520,16 +520,22 @@ fn load_docker(cx: &mut App) {
   });
 }
 
-/// Log lines with the colours and levels real services print.
-pub fn write_logs(stream: &crate::terminal::LogStream) {
+/// Log lines of the kinds real services print. They end at once.
+pub fn write_logs(
+  chunks: &tokio::sync::mpsc::Sender<dockside_core::logs::LogChunk>,
+) -> gpui_kit::Task<anyhow::Result<()>> {
   for n in 0..60 {
-    let level = match n % 12 {
+    let line = match n % 12 {
+      5 => r#"{"level":"info","msg":"order placed","order":1042,"total":59.9,"customer":"acme"}"#,
       7 => "\x1b[33mWARN \x1b[0m slow query took 412ms",
-      11 => "\x1b[31mERROR\x1b[0m connection to checkout refused, retrying",
-      _ => "\x1b[32mINFO \x1b[0m GET /products 200 in 12ms",
+      9 => r#"level=debug msg="cache refreshed" entries=128 took=3ms"#,
+      11 => "ERROR connection to checkout refused, retrying",
+      _ => r#"INFO "GET /products HTTP/1.1" 200 in 12ms"#,
     };
-    stream.feed_bytes(format!("12:{:02}:{:02} {level}\r\n", n / 6, n * 7 % 60).into_bytes());
+    let line = format!("2026-12-26T12:{:02}:{:02}.120Z {line}\n", n / 6, n * 7 % 60);
+    chunks.try_send(dockside_core::logs::LogChunk::new(line)).ok();
   }
+  gpui_kit::Task::ready(Ok(()))
 }
 
 pub fn load(cx: &mut App) {

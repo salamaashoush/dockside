@@ -8,13 +8,13 @@ use dockside_core::colima::{
 };
 use dockside_core::process::{docker_cmd, kubectl_cmd, stream_command};
 use gpui_kit::{App, Task};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::kubernetes::reload_clusters;
 use super::task_manager::set_task_progress;
 use super::{Tokio, finish_operation, finish_operation_with, is_demo, report_failure, report_success, start_task};
 use crate::state::{LoadState, MachineDetails, StateChanged, docker_state, settings_state};
-use crate::terminal::LogStream;
+use dockside_core::logs::LogChunk;
 
 /// Run something that takes a machine a while. The machine counts as busy
 /// until it ends, and nothing else can be started on it.
@@ -368,34 +368,48 @@ pub fn run_provision_script(name: &str, script: ProvisionScript, cx: &mut App) {
   );
 }
 
-/// Follow a machine's journal, or only what one service writes to it.
+/// `time host unit[1]: text` as the time and the text, and the unit.
+fn split_journal(line: &str) -> Option<(String, Arc<str>)> {
+  let (at, rest) = line.split_once(' ')?;
+  let (_, rest) = rest.split_once(' ')?;
+  let (writer, text) = rest.split_once(": ")?;
+  let unit = writer.split('[').next().unwrap_or(writer);
+  Some((format!("{at} {text}"), unit.into()))
+}
+
+/// Write a machine's journal, or only what one service writes to it, into
+/// `chunks` until the returned task is dropped.
 pub fn follow_machine_logs(
   name: &str,
   unit: Option<&str>,
-  timestamps: bool,
-  stream: Arc<LogStream>,
+  chunks: Sender<LogChunk>,
   cx: &mut App,
-) -> Task<()> {
+) -> Task<anyhow::Result<()>> {
   let lines = settings_state(cx).read(cx).settings.max_log_lines;
-  let format = if timestamps { "short-iso" } else { "cat" };
-  let unit = unit.map(|unit| format!("--unit {unit}")).unwrap_or_default();
-  let script = format!("exec journalctl --follow --no-pager --lines {lines} --output {format} {unit}");
-  let name = name.to_string();
-  let feedback = Arc::clone(&stream);
+  let of_unit = unit.map(|unit| format!("--unit {unit}")).unwrap_or_default();
+  let script = format!("exec journalctl --follow --no-pager --lines {lines} --output short-iso-precise {of_unit}");
+  let (name, has_unit) = (name.to_string(), unit.is_some());
+  let (sender, mut written) = unbounded_channel();
   let work = Tokio::spawn(cx, async move {
-    ColimaClient::follow(&name, &script, |line| {
-      stream.feed_bytes(line.replace('\n', "\r\n").into_bytes());
-    })
-    .await
-  });
-  cx.spawn(async move |_| {
-    let ending = match work.await {
-      Ok(Ok(())) => "End of logs".to_string(),
-      Ok(Err(err)) => format!("{err:#}"),
-      Err(err) => err.to_string(),
+    let follow = ColimaClient::follow(&name, &script, |line| drop(sender.send(line)));
+    let pass_on = async {
+      while let Some(line) = written.recv().await {
+        let chunk = match split_journal(&line) {
+          Some((line, _)) if has_unit => LogChunk::new(line),
+          Some((line, unit)) => LogChunk::new(line).from_source(&unit),
+          None => LogChunk::new(line),
+        };
+        if chunks.send(chunk).await.is_err() {
+          break;
+        }
+      }
     };
-    feedback.feed_bytes(format!("\r\n\x1b[2m{ending}\x1b[0m\r\n").into_bytes());
-  })
+    tokio::select! {
+      result = follow => result,
+      () = pass_on => Ok(()),
+    }
+  });
+  cx.spawn(async move |_| work.await.unwrap_or_else(|err| Err(err.into())))
 }
 
 /// Open a folder or file of a machine in the user's editor, over SSH.

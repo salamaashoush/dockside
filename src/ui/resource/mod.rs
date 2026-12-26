@@ -8,6 +8,7 @@
 mod detail;
 mod files;
 mod info;
+mod logs;
 mod panes;
 mod rows;
 mod screen;
@@ -25,8 +26,9 @@ use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 pub use detail::{message, pane_scroll, section_title};
 pub use files::{FileSource, FilesPane};
 pub use info::{Fact, Item, Section};
+pub use logs::{LogRequest, LogsPane};
 pub(super) use panes::pane_toolbar;
-pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
+pub use panes::{ShellPane, StartShell, TextPane};
 pub use rows::RowTable;
 pub use screen::ResourceScreen;
 pub use stats::{History, stat_card, stat_cards};

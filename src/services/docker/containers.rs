@@ -1,13 +1,12 @@
 //! Container operations
 
-use std::sync::Arc;
-
 use gpui_kit::{App, Task};
 
 use crate::services::{ask_docker, end_task, finish_operation, finish_operation_with, start_task, with_docker};
 use crate::state::{ContainerUsage, StateChanged, UsageTotal, docker_state, settings_state};
-use crate::terminal::LogStream;
 use dockside_core::docker::ContainerCreateConfig;
+use dockside_core::logs::LogChunk;
+use tokio::sync::mpsc::Sender;
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
@@ -327,31 +326,16 @@ pub fn inspect_container_extras(id: String, cx: &mut App) {
   .detach();
 }
 
-/// Follow a container's logs into `stream` until the returned task is dropped.
-pub fn follow_container_logs(id: &str, timestamps: bool, stream: Arc<LogStream>, cx: &mut App) -> Task<()> {
+/// Write a container's logs into `chunks` until the returned task is dropped.
+pub fn follow_container_logs(id: &str, chunks: Sender<LogChunk>, cx: &mut App) -> Task<anyhow::Result<()>> {
   #[cfg(feature = "driver")]
   if crate::services::is_demo() {
-    crate::demo::write_logs(&stream);
+    return crate::demo::write_logs(&chunks);
   }
   let id = id.to_string();
   let tail = settings_state(cx).read(cx).settings.max_log_lines;
-  let feedback = Arc::clone(&stream);
-  let follow = ask_docker(cx, move |docker| async move {
-    let (sender, mut chunks) = tokio::sync::mpsc::channel(256);
-    let write = async {
-      while let Some(chunk) = chunks.recv().await {
-        stream.feed_bytes(chunk);
-      }
-    };
-    let (result, ()) = tokio::join!(docker.stream_container_logs(&id, Some(tail), timestamps, sender), write);
-    result
-  });
-  cx.spawn(async move |_| {
-    let ending = match follow.await {
-      Ok(()) => "End of logs".to_string(),
-      Err(err) => format!("{err:#}"),
-    };
-    feedback.feed_bytes(format!("\r\n\x1b[2m{ending}\x1b[0m\r\n").into_bytes());
+  ask_docker(cx, move |docker| async move {
+    docker.stream_container_logs(&id, tail, chunks).await
   })
 }
 

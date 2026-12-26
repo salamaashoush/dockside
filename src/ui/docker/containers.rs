@@ -585,10 +585,9 @@ impl Resource for ContainerInfo {
     };
     match tab {
       DetailTab::Logs => {
-        let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
-          services::follow_container_logs(&id, request.timestamps, stream, cx)
-        });
-        Some(LogsPane::open(Vec::new(), false, start, cx))
+        let start =
+          Rc::new(move |_: LogRequest, chunks, cx: &mut App| services::follow_container_logs(&id, chunks, cx));
+        Some(LogsPane::open(Vec::new(), false, start, window, cx))
       }
       DetailTab::Terminal => {
         let is_running = is_current(id.clone());

@@ -516,19 +516,20 @@ impl Resource for Machine {
           services.push("Kubernetes");
         }
         services.push("System");
-        let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
+        let start = Rc::new(move |request: LogRequest, chunks, cx: &mut App| {
           let unit = match request.source.as_deref() {
             Some("Docker") => Some("docker"),
             Some("containerd") => Some("containerd"),
             Some("Kubernetes") => Some("k3s"),
             _ => None,
           };
-          services::follow_machine_logs(&name, unit, request.timestamps, stream, cx)
+          services::follow_machine_logs(&name, unit, chunks, cx)
         });
         Some(LogsPane::open(
           services.into_iter().map(SharedString::from).collect(),
           false,
           start,
+          window,
           cx,
         ))
       }

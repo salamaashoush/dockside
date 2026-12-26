@@ -7,6 +7,7 @@ mod health;
 mod images;
 mod model_runner;
 mod networks;
+mod project_logs;
 mod scan;
 mod stats;
 mod system;

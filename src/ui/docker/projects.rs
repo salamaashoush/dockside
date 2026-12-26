@@ -209,14 +209,14 @@ impl Resource for ComposeProject {
         let project = self.clone();
         let mut sources = vec![SharedString::from(ALL_SERVICES)];
         sources.extend(service_names(self));
-        let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
+        let start = Rc::new(move |request: LogRequest, chunks, cx: &mut App| {
           let service = request
             .source
             .filter(|source| source != ALL_SERVICES)
             .map(|source| source.to_string());
-          services::follow_compose_logs(project.clone(), service, request.timestamps, stream, cx)
+          services::follow_compose_logs(&project, service, chunks, cx)
         });
-        Some(LogsPane::open(sources, false, start, cx))
+        Some(LogsPane::open(sources, false, start, window, cx))
       }
       DetailTab::Yaml => {
         let files = self.config_files.clone();

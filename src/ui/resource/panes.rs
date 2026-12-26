@@ -1,13 +1,12 @@
-//! Detail panes that work for any resource: logs, a shell, and read-only text.
+//! Detail panes that work for any resource: a shell, and read-only text.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{
-  ActiveTheme, Icon, Selectable, Sizable,
+  ActiveTheme, Icon, Sizable,
   button::{Button, ButtonVariants},
   h_flex, v_flex,
 };
@@ -15,8 +14,7 @@ use gpui_kit::{AnyElement, App, Context, Div, Entity, Focusable, Render, SharedS
 
 use super::{Pane, message};
 use crate::assets::AppIcon;
-use crate::state::settings_state;
-use crate::terminal::{LogStream, TerminalSessionType, TerminalView};
+use crate::terminal::{TerminalSessionType, TerminalView};
 use crate::ui::components::render_loading;
 
 /// The strip of controls above a pane's content.
@@ -32,7 +30,7 @@ pub fn pane_toolbar(cx: &App) -> Div {
 
 /// Chooses between the containers of a pod. Shows nothing when there is no
 /// choice to make.
-fn source_picker(
+pub(super) fn source_picker(
   sources: &[SharedString],
   selected: usize,
   pick: impl Fn(usize, &mut Window, &mut App) + 'static,
@@ -61,181 +59,6 @@ fn source_picker(
       })
       .into_any_element(),
   )
-}
-
-/// What a [`LogsPane`] asks its source for.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LogRequest {
-  /// Container name, when the resource has several.
-  pub source: Option<SharedString>,
-  pub timestamps: bool,
-  /// The run before the last restart.
-  pub previous: bool,
-}
-
-/// Starts writing logs into the stream. Dropping the task stops it.
-pub type StartLogs = Rc<dyn Fn(LogRequest, Arc<LogStream>, &mut App) -> Task<()>>;
-
-pub struct LogsPane {
-  sources: Vec<SharedString>,
-  selected: usize,
-  request: LogRequest,
-  has_previous: bool,
-  start: StartLogs,
-  output: anyhow::Result<Entity<TerminalView>>,
-  stream: Option<Arc<LogStream>>,
-  /// `None` while paused.
-  writer: Option<Task<()>>,
-}
-
-impl LogsPane {
-  /// `sources` are the containers to choose from; `has_previous` offers the
-  /// logs of the run before the last restart.
-  pub fn open(sources: Vec<SharedString>, has_previous: bool, start: StartLogs, cx: &mut App) -> Pane {
-    let pane = cx.new(|cx| {
-      let request = LogRequest {
-        source: sources.first().cloned(),
-        timestamps: settings_state(cx).read(cx).settings.log_timestamps,
-        ..LogRequest::default()
-      };
-      let mut pane = Self {
-        sources,
-        selected: 0,
-        request,
-        has_previous,
-        start,
-        output: Err(anyhow::anyhow!("not started")),
-        stream: None,
-        writer: None,
-      };
-      pane.restart(cx);
-      pane
-    });
-    let reopened = pane.clone();
-    Pane::new(pane).on_started(move |cx| {
-      reopened.update(cx, |this, cx| {
-        let has_ended = this.writer.as_ref().is_some_and(Task::is_ready);
-        if has_ended && !this.request.previous {
-          this.restart(cx);
-        }
-      });
-    })
-  }
-
-  fn restart(&mut self, cx: &mut Context<'_, Self>) {
-    self.output = LogStream::new(120, 40).map(|stream| {
-      let stream = Arc::new(stream);
-      self.writer = Some((self.start)(self.request.clone(), Arc::clone(&stream), cx));
-      self.stream = Some(Arc::clone(&stream));
-      cx.new(|cx| TerminalView::for_log_stream(stream, cx))
-    });
-    cx.notify();
-  }
-
-  fn toggle_paused(&mut self, cx: &mut Context<'_, Self>) {
-    if self.writer.take().is_none() {
-      self.restart(cx);
-    }
-    cx.notify();
-  }
-
-  /// Empty the screen and its history, and go on from here.
-  fn clear(&self) {
-    if let Some(stream) = &self.stream {
-      stream.feed_bytes(b"\x1b[H\x1b[2J\x1b[3J".to_vec());
-    }
-  }
-
-  fn pick(&mut self, ix: usize, cx: &mut Context<'_, Self>) {
-    self.selected = ix;
-    self.request.source = self.sources.get(ix).cloned();
-    self.restart(cx);
-  }
-}
-
-impl Render for LogsPane {
-  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let view = cx.entity();
-    let picker = source_picker(&self.sources, self.selected, move |ix, _, cx| {
-      view.update(cx, |this, cx| this.pick(ix, cx));
-    });
-    v_flex()
-      .size_full()
-      .child(
-        pane_toolbar(cx)
-          .children(picker)
-          .when(self.has_previous, |el| {
-            el.child(
-              Button::new("previous")
-                .label("Previous run")
-                .ghost()
-                .small()
-                .selected(self.request.previous)
-                .on_click(cx.listener(|this, _, _, cx| {
-                  this.request.previous = !this.request.previous;
-                  this.restart(cx);
-                })),
-            )
-          })
-          .child(
-            Button::new("timestamps")
-              .label("Timestamps")
-              .ghost()
-              .small()
-              .selected(self.request.timestamps)
-              .on_click(cx.listener(|this, _, _, cx| {
-                this.request.timestamps = !this.request.timestamps;
-                this.restart(cx);
-              })),
-          )
-          .child(div().flex_1())
-          .child({
-            let (label, icon) = if self.writer.is_some() {
-              ("Pause", AppIcon::Pause)
-            } else {
-              ("Resume", AppIcon::Play)
-            };
-            Button::new("pause")
-              .icon(Icon::new(icon))
-              .ghost()
-              .small()
-              .tooltip(label)
-              .on_click(cx.listener(|this, _, _, cx| this.toggle_paused(cx)))
-          })
-          .child(
-            Button::new("clear")
-              .icon(Icon::new(AppIcon::Trash))
-              .ghost()
-              .small()
-              .tooltip("Clear")
-              .on_click(cx.listener(|this, _, _, _| this.clear())),
-          )
-          .child(
-            Button::new("find")
-              .icon(Icon::new(AppIcon::Search))
-              .ghost()
-              .small()
-              .tooltip("Find")
-              .on_click(cx.listener(|this, _, window, cx| {
-                if let Ok(output) = &this.output {
-                  output.update(cx, |output, cx| output.toggle_search(window, cx));
-                }
-              })),
-          )
-          .child(
-            Button::new("restart")
-              .icon(Icon::new(AppIcon::Refresh))
-              .ghost()
-              .small()
-              .tooltip("Reload")
-              .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
-          ),
-      )
-      .child(div().flex_1().min_h_0().child(match &self.output {
-        Ok(output) => output.clone().into_any_element(),
-        Err(err) => message(Icon::new(AppIcon::Logs), "Couldn't show logs", err.to_string(), cx).into_any_element(),
-      }))
-  }
 }
 
 /// Builds the session for a container, or explains why there can't be one.

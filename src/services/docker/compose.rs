@@ -12,6 +12,8 @@ use super::containers::refresh_containers;
 use crate::services::{ask_docker, finish_operation, start_task, with_docker};
 use crate::state::settings_state;
 use crate::terminal::LogStream;
+use dockside_core::logs::LogChunk;
+use tokio::sync::mpsc::Sender;
 
 /// Aim Compose at a project. The files it was started from are named when they
 /// are still here; without them Compose can manage what exists but not create
@@ -125,23 +127,21 @@ fn follow(
   })
 }
 
-/// Follow the logs of one service, or of all of them together.
+/// Write the logs of one service, or of all of them together, into `chunks`
+/// until the returned task is dropped.
 pub fn follow_compose_logs(
-  project: ComposeProject,
+  project: &ComposeProject,
   service: Option<String>,
-  timestamps: bool,
-  stream: Arc<LogStream>,
+  chunks: Sender<LogChunk>,
   cx: &mut App,
-) -> Task<()> {
+) -> Task<anyhow::Result<()>> {
+  let project = project.name.clone();
   let tail = settings_state(cx).read(cx).settings.max_log_lines;
-  let mut args = vec!["--ansi".to_string(), "always".to_string()];
-  args.extend(["logs", "--follow", "--tail"].map(String::from));
-  args.push(tail.to_string());
-  if timestamps {
-    args.push("--timestamps".to_string());
-  }
-  args.extend(service);
-  follow(project, args, "End of logs", stream, cx)
+  ask_docker(cx, move |docker| async move {
+    docker
+      .stream_project_logs(&project, service.as_deref(), tail, chunks)
+      .await
+  })
 }
 
 /// Rebuild and sync services as their files change, for as long as the

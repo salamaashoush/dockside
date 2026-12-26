@@ -1,7 +1,5 @@
 //! Operations on pods and the workloads that own them.
 
-use std::sync::Arc;
-
 use dockside_core::kubernetes::{
   CreateDeploymentOptions, CreateServiceOptions, K8sKind, KubeClient, PodLogOptions, PodSelector,
 };
@@ -10,7 +8,8 @@ use gpui_kit::{App, Task};
 use super::refresh_kind;
 use crate::services::{finish_operation, start_task, with_cluster};
 use crate::state::{ObjectRef, StateChanged, docker_state, settings_state};
-use crate::terminal::LogStream;
+use dockside_core::logs::LogChunk;
+use tokio::sync::mpsc::Sender;
 
 /// What an operation says while it runs and when it ends, such as
 /// `("Restarting", "Restarted", "restart")`.
@@ -154,63 +153,44 @@ pub enum LogSource {
   Pods(PodSelector),
 }
 
-/// Follow logs into `stream` until the returned task is dropped.
+/// Write logs into `chunks` until the returned task is dropped.
 pub fn follow_logs(
   source: LogSource,
   namespace: String,
-  timestamps: bool,
-  stream: Arc<LogStream>,
+  chunks: Sender<LogChunk>,
   cx: &mut App,
-) -> Task<()> {
+) -> Task<anyhow::Result<()>> {
   #[cfg(feature = "driver")]
   if crate::services::is_demo() {
-    crate::demo::write_logs(&stream);
+    return crate::demo::write_logs(&chunks);
   }
   let tail = settings_state(cx).read(cx).settings.max_log_lines;
   let options = PodLogOptions {
     tail_lines: i64::try_from(tail).ok(),
-    timestamps,
     ..PodLogOptions::default()
   };
-  let feedback = Arc::clone(&stream);
-  let follow = with_cluster(cx, move |client| async move {
-    let (sender, mut lines) = tokio::sync::mpsc::channel(256);
-    let write = async {
-      while let Some(line) = lines.recv().await {
-        stream.feed_bytes(line);
-      }
-    };
-    let follow = async {
-      match source {
-        LogSource::Pod {
-          name,
+  let work = with_cluster(cx, move |client| async move {
+    match source {
+      LogSource::Pod {
+        name,
+        container,
+        previous,
+      } => {
+        let options = PodLogOptions {
           container,
           previous,
-        } => {
-          let options = PodLogOptions {
-            container,
-            previous,
-            ..options
-          };
-          client.stream_pod_logs(&name, &namespace, &options, sender).await
-        }
-        LogSource::Pods(selector) => {
-          client
-            .stream_workload_logs(&namespace, &selector, &options, sender)
-            .await
-        }
+          ..options
+        };
+        client.stream_pod_logs(&name, &namespace, &options, chunks).await
       }
-    };
-    let (result, ()) = tokio::join!(follow, write);
-    result
+      LogSource::Pods(selector) => {
+        client
+          .stream_workload_logs(&namespace, &selector, &options, chunks)
+          .await
+      }
+    }
   });
-  cx.spawn(async move |_| {
-    let ending = match follow.await.unwrap_or_else(|e| Err(e.into())) {
-      Ok(()) => "End of logs".to_string(),
-      Err(err) => format!("{err:#}"),
-    };
-    feedback.feed_bytes(format!("\r\n\x1b[2m{ending}\x1b[0m\r\n").into_bytes());
-  })
+  cx.spawn(async move |_| work.await.unwrap_or_else(|err| Err(err.into())))
 }
 
 /// Ask the metrics server for CPU and memory per pod. Clusters without one

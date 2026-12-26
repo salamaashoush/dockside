@@ -72,16 +72,22 @@ fn workload_actions(object: ObjectRef, replicas: Option<i32>) -> Vec<Action> {
 }
 
 /// The pods of a workload, or what they write.
-fn workload_pane<T: StoredObject>(object: &T, selector: fn(&T) -> &PodSelector, tab: DetailTab, cx: &mut App) -> Pane {
+fn workload_pane<T: StoredObject>(
+  object: &T,
+  selector: fn(&T) -> &PodSelector,
+  tab: DetailTab,
+  window: &mut Window,
+  cx: &mut App,
+) -> Pane {
   if tab != DetailTab::Logs {
     return RelatedPane::open("pods", pods_of(object.clone(), selector), cx);
   }
   let source = LogSource::Pods(selector(object).clone());
   let namespace = object.namespace().to_string();
-  let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
-    services::follow_logs(source.clone(), namespace.clone(), request.timestamps, stream, cx)
+  let start = Rc::new(move |_: LogRequest, chunks, cx: &mut App| {
+    services::follow_logs(source.clone(), namespace.clone(), chunks, cx)
   });
-  LogsPane::open(Vec::new(), false, start, cx)
+  LogsPane::open(Vec::new(), false, start, window, cx)
 }
 
 fn items(icon: AppIcon, values: &[String]) -> Vec<Item> {
@@ -157,8 +163,8 @@ impl ObjectScreen for DeploymentInfo {
     actions
   }
 
-  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(workload_pane(self, |deployment| &deployment.selector, tab, cx))
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |deployment| &deployment.selector, tab, window, cx))
   }
 }
 
@@ -223,8 +229,8 @@ impl ObjectScreen for ServiceInfo {
     vec![forward_action(&ObjectRef::of(self)).prominent()]
   }
 
-  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(workload_pane(self, |service| &service.pods, tab, cx))
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |service| &service.pods, tab, window, cx))
   }
 }
 
@@ -277,8 +283,8 @@ impl ObjectScreen for StatefulSetInfo {
     workload_actions(ObjectRef::of(self), Some(self.replicas))
   }
 
-  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(workload_pane(self, |set| &set.selector, tab, cx))
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |set| &set.selector, tab, window, cx))
   }
 }
 
@@ -321,8 +327,8 @@ impl ObjectScreen for DaemonSetInfo {
     workload_actions(ObjectRef::of(self), None)
   }
 
-  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(workload_pane(self, |set| &set.selector, tab, cx))
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |set| &set.selector, tab, window, cx))
   }
 }
 
@@ -380,8 +386,8 @@ impl ObjectScreen for JobInfo {
     )]
   }
 
-  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(workload_pane(self, |job| &job.selector, tab, cx))
+  fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |job| &job.selector, tab, window, cx))
   }
 }
 

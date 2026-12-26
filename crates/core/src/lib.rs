@@ -8,6 +8,7 @@ pub mod colima;
 pub mod docker;
 pub mod files;
 pub mod kubernetes;
+pub mod logs;
 pub mod models;
 pub mod platform;
 pub mod process;

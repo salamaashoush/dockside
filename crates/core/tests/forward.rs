@@ -86,15 +86,13 @@ async fn workload_logs_have_every_pod() {
   let options = PodLogOptions {
     container: None,
     tail_lines: Some(5),
-    timestamps: false,
     previous: false,
   };
   let follow = client.stream_workload_logs("shop", &web.selector, &options, sender);
   let mut pods = std::collections::HashSet::new();
   let collect = async {
     while pods.len() < 2 {
-      let line = String::from_utf8(lines.recv().await.unwrap()).unwrap();
-      pods.insert(line.split_whitespace().next().unwrap().to_string());
+      pods.insert(lines.recv().await.unwrap().source.unwrap());
     }
   };
   tokio::select! {

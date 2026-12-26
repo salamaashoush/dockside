@@ -74,7 +74,7 @@ pub fn terminal_font(preferred: &str, cx: &App) -> SharedString {
 }
 
 /// Move `text` towards `strongest` until it can be read on every surface.
-fn readable(text: Hsla, strongest: Hsla, surfaces: &[Hsla]) -> Hsla {
+pub fn readable(text: Hsla, strongest: Hsla, surfaces: &[Hsla]) -> Hsla {
   let worst = |color: Hsla| {
     surfaces
       .iter()

@@ -28,7 +28,6 @@ use super::types::{
 pub struct PodLogOptions {
   pub container: Option<String>,
   pub tail_lines: Option<i64>,
-  pub timestamps: bool,
   /// The run before the last restart, which is where a crash is recorded.
   pub previous: bool,
 }
@@ -190,14 +189,14 @@ impl KubeClient {
     Ok(())
   }
 
-  /// Stream pod logs as raw bytes into the given channel until the
-  /// receiver drops or the pod stops producing output.
+  /// Write a pod's logs into `chunks`, each line after the time it was
+  /// written, until the receiver drops or the pod has no more to say.
   pub async fn stream_pod_logs(
     &self,
     name: &str,
     namespace: &str,
     options: &PodLogOptions,
-    tx: tokio::sync::mpsc::Sender<Vec<u8>>,
+    chunks: tokio::sync::mpsc::Sender<crate::logs::LogChunk>,
   ) -> Result<()> {
     use futures::AsyncBufReadExt;
     use futures::TryStreamExt;
@@ -207,7 +206,7 @@ impl KubeClient {
     let params = LogParams {
       container: options.container.clone(),
       tail_lines: options.tail_lines,
-      timestamps: options.timestamps,
+      timestamps: true,
       previous: options.previous,
       // A finished run has nothing more to say.
       follow: !options.previous,
@@ -221,11 +220,8 @@ impl KubeClient {
     let mut lines = reader.lines();
 
     while let Some(line) = lines.try_next().await? {
-      // Re-add CRLF since the line stream stripped the trailing \n.
-      let mut bytes = line.into_bytes();
-      bytes.push(b'\r');
-      bytes.push(b'\n');
-      if tx.send(bytes).await.is_err() {
+      let line = crate::logs::LogChunk::new(format!("{line}\n"));
+      if chunks.send(line).await.is_err() {
         return Ok(());
       }
     }
