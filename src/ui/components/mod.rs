@@ -5,7 +5,6 @@ mod install_hint;
 mod language;
 mod loading;
 mod page;
-mod process_view;
 mod sparkline;
 mod spinning_icon;
 
@@ -16,6 +15,5 @@ pub use install_hint::render_install_hint;
 pub use language::{detect_language_from_path, guess_language};
 pub use loading::{render_error, render_k8s_error, render_loading};
 pub use page::{PAGE_INSET, Tone, link_chip, meta_chip, status_dot};
-pub use process_view::ProcessView;
 pub use sparkline::Sparkline;
 pub use spinning_icon::spinning_loader;

@@ -9,6 +9,7 @@ use super::{ColimaConfig, ColimaVm, MountType, VmArch, VmOsInfo, VmRuntime, VmSt
 use crate::files::{replace_file, shell_quote};
 use crate::platform::colima_home;
 use crate::process::{colima_cmd, stream_command, stream_until_dropped};
+use crate::processes::{self, PS_ARGS, Process};
 
 pub struct ColimaClient;
 
@@ -260,9 +261,15 @@ wait $script"
     finished(&mut command).map(drop)
   }
 
-  /// Get running processes from the VM
-  pub fn get_processes(name: &str) -> Result<String> {
-    Self::run_command(name, "ps aux")
+  pub fn list_processes(name: &str) -> Result<Vec<Process>> {
+    let output = Self::run_command(name, &format!("ps {PS_ARGS}"))?;
+    Ok(processes::parse(&output))
+  }
+
+  /// As root, since most processes of a machine belong to it.
+  pub fn end_process(name: &str, pid: u32, by_force: bool) -> Result<()> {
+    let signal = processes::signal(by_force);
+    Self::run_command(name, &format!("sudo kill {signal} {pid}")).map(drop)
   }
 
   /// Get the config file path for a profile

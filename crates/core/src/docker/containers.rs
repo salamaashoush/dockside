@@ -5,7 +5,7 @@ use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{
   CommitContainerOptions, CreateContainerOptions, DownloadFromContainerOptionsBuilder, KillContainerOptions,
   ListContainersOptions, LogsOptions, RemoveContainerOptions, RenameContainerOptions, RestartContainerOptions,
-  StartContainerOptions, StopContainerOptions, TopOptionsBuilder, UploadToContainerOptionsBuilder,
+  StartContainerOptions, StopContainerOptions, TopOptions, TopOptionsBuilder, UploadToContainerOptionsBuilder,
 };
 use futures::stream::StreamExt;
 use jiff::Timestamp;
@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use super::DockerClient;
 use super::volumes::HELPER_LABEL;
 use crate::logs::LogChunk;
+use crate::processes::{PS_ARGS, Process};
 
 /// Build Docker's exposed ports list from a set of port keys. bollard
 /// serializes it into the `{"80/tcp": {}}` map the API expects.
@@ -912,73 +913,24 @@ impl DockerClient {
     Ok(())
   }
 
-  /// Get running processes in a container using Docker's top API
-  ///
-  /// This uses Docker's native `top` endpoint which works for all containers,
-  /// even minimal ones that don't have `ps` installed.
-  /// Falls back to `docker exec ps aux` if the API fails.
-  ///
-  /// Returns output formatted like `ps aux` for compatibility with parsing.
-  pub async fn get_container_processes(&self, id: &str) -> Result<String> {
+  /// As the engine's own computer counts them, which works without anything
+  /// installed in the container.
+  pub async fn list_processes(&self, id: &str) -> Result<Vec<Process>> {
     let docker = self.client()?;
-
-    // First, try Docker's native top API - this works for all containers
-    // regardless of what binaries are installed
-    let top_opts = TopOptionsBuilder::new().ps_args("aux").build();
-    match docker.top_processes(id, Some(top_opts)).await {
-      Ok(top_result) => {
-        // Format the result like `ps aux` output
-        let mut output = String::new();
-
-        // Add header from titles
-        if let Some(titles) = &top_result.titles {
-          output.push_str(&titles.join("\t"));
-          output.push('\n');
-        }
-
-        // Add process rows
-        if let Some(processes) = &top_result.processes {
-          for proc in processes {
-            output.push_str(&proc.join("\t"));
-            output.push('\n');
-          }
-        }
-
-        if output.is_empty() || output.trim().lines().count() <= 1 {
-          // Only header or empty - return header so UI shows "No processes found"
-          return Ok("USER\tPID\t%CPU\t%MEM\tVSZ\tRSS\tTTY\tSTAT\tSTART\tTIME\tCOMMAND\n".to_string());
-        }
-
-        return Ok(output);
-      }
-      Err(e) => {
-        // Log the error but try fallback methods
-        tracing::debug!("Docker top API failed for container {id}: {e}, trying fallback methods");
-      }
-    }
-
-    // Fallback: try exec with different ps variants
-    // Some containers might have busybox ps, some might have procps
-    let ps_commands = [
-      vec!["ps", "aux"],                                                        // Standard ps (procps)
-      vec!["ps", "-ef"],                                                        // POSIX compatible
-      vec!["ps", "-eo", "user,pid,pcpu,pmem,vsz,rss,tty,stat,start,time,comm"], // Custom format
-      vec!["/bin/ps", "aux"],                                                   // Explicit path
-    ];
-
-    for cmd in &ps_commands {
-      match self.exec_command(id, cmd.clone()).await {
-        Ok(output) if !output.is_empty() && !output.contains("not found") => {
-          return Ok(output);
-        }
-        Ok(_) | Err(_) => {}
-      }
-    }
-
-    // If all methods fail, return an error with guidance
-    Err(anyhow::anyhow!(
-      "Could not get process list. The container may not have 'ps' installed and Docker top API failed."
-    ))
+    let options = TopOptionsBuilder::new().ps_args(PS_ARGS).build();
+    let top = match docker.top_processes(id, Some(options)).await {
+      Ok(top) => top,
+      // Some engines have a `ps` that knows little.
+      Err(_) => docker.top_processes(id, None::<TopOptions>).await?,
+    };
+    let titles = top.titles.unwrap_or_default();
+    let rows = top.processes.unwrap_or_default();
+    Ok(
+      rows
+        .iter()
+        .filter_map(|row| Process::from_columns(&titles, row))
+        .collect(),
+    )
   }
 }
 

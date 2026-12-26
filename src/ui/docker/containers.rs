@@ -13,15 +13,15 @@ use jiff::Timestamp;
 
 use super::{container_dialogs, copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
-use crate::services::{self, FilePlace};
+use crate::services::{self, FilePlace, ProcessPlace};
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::TerminalSessionType;
-use crate::ui::components::{ProcessView, Tone, render_loading};
+use crate::ui::components::{Tone, render_loading};
 use crate::ui::destructive::Destructive;
 use crate::ui::files::FilesPane;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, History, Item, LogRequest, LogsPane, Noun, Pane, Resource,
-  Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, History, Item, LogRequest, LogsPane, Noun, Pane, ProcessPane,
+  Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
 };
 
 fn container_tone(state: ContainerState) -> Tone {
@@ -617,7 +617,7 @@ impl Resource for ContainerInfo {
         Some(FilesPane::open(FilePlace::Container(id), Some(editor), window, cx))
       }
       DetailTab::Stats => Some(StatsPane::open(id, cx)),
-      DetailTab::Processes => Some(Pane::new(cx.new(|cx| ProcessView::for_container(id, window, cx)))),
+      DetailTab::Processes => Some(ProcessPane::open(ProcessPlace::Container(id), window, cx)),
       DetailTab::Inspect => Some(TextPane::open(
         "json",
         move |cx| {

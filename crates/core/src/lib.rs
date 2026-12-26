@@ -12,5 +12,6 @@ pub mod logs;
 pub mod models;
 pub mod platform;
 pub mod process;
+pub mod processes;
 pub mod time;
 pub mod yaml;

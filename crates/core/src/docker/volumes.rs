@@ -204,11 +204,11 @@ impl DockerClient {
     result
   }
 
-  /// Signal a process of a container by the number [`get_container_processes`]
+  /// Signal a process of a container by the number [`list_processes`]
   /// reports, which is the engine's own and means nothing inside the
   /// container.
   ///
-  /// [`get_container_processes`]: Self::get_container_processes
+  /// [`list_processes`]: Self::list_processes
   pub async fn signal_process(&self, pid: u32, signal: &str) -> Result<()> {
     self.ensure_helper_image().await?;
     let config = ContainerCreateBody {

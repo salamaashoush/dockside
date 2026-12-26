@@ -17,15 +17,15 @@ use gpui_kit::{App, ClipboardItem, SharedString, Window, prelude::*};
 use self::machine_dialog::MachineDialog;
 use self::stats::StatsPane;
 use crate::assets::AppIcon;
-use crate::services::{self, FilePlace};
+use crate::services::{self, FilePlace, ProcessPlace};
 use crate::state::{CurrentView, DetailTab, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::TerminalSessionType;
-use crate::ui::components::{ProcessView, Tone};
+use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
 use crate::ui::files::FilesPane;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, Item, LogRequest, LogsPane, Noun, Pane, Resource, Section, ShellPane,
-  StartShell, YamlPane, YamlSource,
+  Action, Cell, ColumnSpec, Create, Fact, Item, LogRequest, LogsPane, Noun, Pane, ProcessPane, Resource, Section,
+  ShellPane, StartShell, YamlPane, YamlSource,
 };
 use crate::ui::shell::DialogShell;
 
@@ -499,7 +499,11 @@ impl Resource for Machine {
     let vm = match (tab, self) {
       (DetailTab::Stats, _) => return Some(StatsPane::open(Machine::id(self), cx)),
       (DetailTab::Processes, _) => {
-        return Some(Pane::new(cx.new(|cx| ProcessView::for_machine(self, window, cx))));
+        let place = match self {
+          Self::Colima(vm) => ProcessPlace::Machine(vm.name.clone()),
+          Self::Host(_) => ProcessPlace::Here,
+        };
+        return Some(ProcessPane::open(place, window, cx));
       }
       (_, Self::Colima(vm)) => vm,
       (_, Self::Host(_)) => return None,

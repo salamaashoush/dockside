@@ -214,6 +214,11 @@ pub(super) fn render_cell(cell: Cell, is_first: bool, row: &SharedString, cx: &A
       .text_color(theme.muted_foreground)
       .child(text)
       .into_any_element(),
+    Cell::RankedText(text, tone, _) => div()
+      .truncate()
+      .text_color(tone.color(cx))
+      .child(text)
+      .into_any_element(),
     Cell::Code(text) => div()
       .truncate()
       .font_family(theme.mono_font_family.clone())

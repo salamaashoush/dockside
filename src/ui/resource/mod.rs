@@ -9,6 +9,7 @@ mod detail;
 mod info;
 mod logs;
 mod panes;
+mod processes;
 mod rows;
 mod screen;
 mod shell;
@@ -28,6 +29,7 @@ pub use info::{Fact, Item, Section};
 pub use logs::{LogRequest, LogsPane};
 pub use panes::TextPane;
 pub(super) use panes::pane_toolbar;
+pub use processes::ProcessPane;
 pub use rows::RowTable;
 pub use screen::ResourceScreen;
 pub use shell::{ShellPane, StartShell};
@@ -96,6 +98,8 @@ pub enum Cell {
   Link(SharedString, SharedString),
   /// A status whose order is not alphabetical, such as a severity.
   RankedStatus(SharedString, Tone, i64),
+  /// [`Self::Ranked`] that stands out.
+  RankedText(SharedString, Tone, i64),
 }
 
 impl Cell {
@@ -117,7 +121,8 @@ impl Cell {
       | Self::Status(text, _)
       | Self::Ranked(text, _)
       | Self::Link(text, _)
-      | Self::RankedStatus(text, ..) => text.clone(),
+      | Self::RankedStatus(text, ..)
+      | Self::RankedText(text, ..) => text.clone(),
       Self::Links(links) => {
         let labels: Vec<&str> = links.iter().map(|(label, _)| label.as_ref()).collect();
         labels.join(", ").into()
@@ -125,9 +130,16 @@ impl Cell {
     }
   }
 
+  const fn rank(&self) -> Option<i64> {
+    match self {
+      Self::Ranked(_, rank) | Self::RankedStatus(.., rank) | Self::RankedText(.., rank) => Some(*rank),
+      _ => None,
+    }
+  }
+
   fn cmp(&self, other: &Self) -> Ordering {
-    match (self, other) {
-      (Self::Ranked(_, a), Self::Ranked(_, b)) | (Self::RankedStatus(.., a), Self::RankedStatus(.., b)) => a.cmp(b),
+    match (self.rank(), other.rank()) {
+      (Some(a), Some(b)) => a.cmp(&b),
       _ => natural_cmp(&self.label(), &other.label()),
     }
   }
