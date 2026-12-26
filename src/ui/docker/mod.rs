@@ -7,7 +7,7 @@ pub(crate) mod containers;
 pub mod create_container;
 pub mod create_network;
 pub mod create_volume;
-mod images;
+pub(crate) mod images;
 pub mod lint_report;
 mod networks;
 mod projects;
@@ -16,7 +16,7 @@ pub mod push_image;
 pub mod registry;
 pub mod tag_image;
 mod volume_dialogs;
-mod volumes;
+pub(crate) mod volumes;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button};
@@ -153,7 +153,7 @@ fn pin_action(favorite: FavoriteRef, cx: &App) -> Action {
 }
 
 /// Seconds since the epoch, so that newer sorts after older.
-fn created_cell(created: Option<jiff::Timestamp>) -> crate::ui::resource::Cell {
+pub(crate) fn created_cell(created: Option<jiff::Timestamp>) -> crate::ui::resource::Cell {
   let age = dockside_core::kubernetes::Age::since_unix(created.map(jiff::Timestamp::as_second));
   crate::ui::resource::Cell::Ranked(age.to_string().into(), age.seconds())
 }

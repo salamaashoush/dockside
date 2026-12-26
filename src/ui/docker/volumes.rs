@@ -15,7 +15,7 @@ use crate::ui::resource::{
 };
 
 /// Containers that mount the volume, running or not.
-fn used_by(volume: &VolumeInfo, cx: &App) -> Vec<SharedString> {
+pub(crate) fn used_by(volume: &VolumeInfo, cx: &App) -> Vec<SharedString> {
   let mut names: Vec<SharedString> = docker_state(cx)
     .read(cx)
     .containers
@@ -28,7 +28,7 @@ fn used_by(volume: &VolumeInfo, cx: &App) -> Vec<SharedString> {
 }
 
 /// Docker names volumes nobody named with 64 hexadecimal digits.
-fn is_anonymous(name: &str) -> bool {
+pub(crate) fn is_anonymous(name: &str) -> bool {
   name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 

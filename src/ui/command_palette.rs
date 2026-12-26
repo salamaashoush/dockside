@@ -423,12 +423,12 @@ impl CommandPalette {
         action: PaletteAction::ShowCreateNetworkDialog,
       },
       PaletteCommand {
-        id: "prune",
-        label: "Prune Docker Resources",
+        id: "clean-up",
+        label: "Clean up",
         shortcut: None,
         category: "Docker",
         icon: IconName::Delete,
-        action: PaletteAction::Navigate(CurrentView::Prune),
+        action: PaletteAction::Navigate(CurrentView::CleanUp),
       },
       // === COLIMA MACHINE ACTIONS ===
       PaletteCommand {

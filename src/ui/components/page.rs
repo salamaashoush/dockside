@@ -2,13 +2,7 @@
 //! status pills, section labels, setting rows and empty states look the
 //! same everywhere. Views compose these instead of hand-rolling layout.
 
-use gpui_kit::component::{
-  Icon,
-  button::{Button, ButtonVariants},
-  h_flex,
-  theme::ActiveTheme,
-  v_flex,
-};
+use gpui_kit::component::{h_flex, theme::ActiveTheme, v_flex};
 use gpui_kit::{
   AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
   SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px,
@@ -65,12 +59,6 @@ impl PageHeader {
     self.subtitle = Some(subtitle.into());
     self
   }
-
-  #[must_use]
-  pub fn action(mut self, el: impl IntoElement) -> Self {
-    self.actions.push(el.into_any_element());
-    self
-  }
 }
 
 impl RenderOnce for PageHeader {
@@ -117,17 +105,6 @@ impl RenderOnce for PageHeader {
           .children(self.actions),
       )
   }
-}
-
-/// Icon-only header/toolbar button with a tooltip. `active` renders it
-/// filled, for toggles such as search.
-pub fn toolbar_button(id: impl Into<ElementId>, icon: impl Into<Icon>, tooltip: &'static str, active: bool) -> Button {
-  Button::new(id)
-    .icon(icon)
-    .compact()
-    .tooltip(tooltip)
-    .when(active, ButtonVariants::primary)
-    .when(!active, ButtonVariants::ghost)
 }
 
 /// Small coloured dot used for at-a-glance state.

@@ -89,25 +89,6 @@ pub fn apply_object_yaml<T: StoredObject>(
   );
 }
 
-pub fn delete_object<T: StoredObject>(name: &str, namespace: String, cx: &mut App) {
-  let noun = T::KIND.noun();
-  let task_id = start_task(cx, format!("Deleting {noun} {name}"));
-  let work = {
-    let name = name.to_string();
-    with_cluster(cx, move |client| async move {
-      client.delete_object::<T>(&name, &namespace).await
-    })
-  };
-  finish_operation(
-    cx,
-    task_id,
-    work,
-    format!("Deleted {noun} {name}"),
-    format!("Couldn't delete {noun} {name}"),
-    |(), cx| refresh_objects::<T>(cx),
-  );
-}
-
 /// Keys and values of a secret or config map, sorted by key.
 pub fn object_data(object: &ObjectRef, cx: &mut App) -> Task<anyhow::Result<Vec<(String, String)>>> {
   let ObjectRef { kind, name, namespace } = object.clone();

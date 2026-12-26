@@ -55,7 +55,6 @@ impl DashboardView {
       let is_visible = state.read(cx).current_view == CurrentView::Dashboard;
       if is_visible && matches!(event, StateChanged::ViewChanged | StateChanged::Loading) {
         refresh(cx);
-        services::refresh_disk_usage(cx);
       }
       if is_visible {
         cx.notify();
@@ -142,7 +141,7 @@ fn problems(state: &DockerState, kubernetes_enabled: bool) -> Vec<Problem> {
         name: "Disk space".into(),
         kind: "Engine",
         why: format!("{} are used by nothing", format_bytes(u64::try_from(free).unwrap_or(0))).into(),
-        open: show(CurrentView::Prune),
+        open: show(CurrentView::CleanUp),
       });
     }
   }

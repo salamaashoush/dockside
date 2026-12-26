@@ -128,6 +128,15 @@ impl DockerClient {
     Ok(DockerHostInfo::from_system_info(info, socket_path))
   }
 
+  /// Delete everything kept from earlier builds that no build uses now.
+  pub async fn clear_build_cache(&self) -> Result<()> {
+    let options = bollard::query_parameters::PruneBuildOptionsBuilder::default()
+      .all(true)
+      .build();
+    self.client()?.prune_build(Some(options)).await?;
+    Ok(())
+  }
+
   /// Get an aggregated disk usage summary (`docker system df`).
   pub async fn get_disk_usage(&self) -> Result<DiskUsageSummary> {
     use bollard::query_parameters::DataUsageOptions;

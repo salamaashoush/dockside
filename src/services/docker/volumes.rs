@@ -98,21 +98,6 @@ pub fn clone_volume(src: String, dst: String, cx: &mut App) {
   );
 }
 
-pub fn delete_volume(name: String, cx: &mut App) {
-  let task_id = start_task(cx, "Deleting volume...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.remove_volume(&name, true).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Volume deleted",
-    "Failed to delete volume",
-    |(), cx| refresh_volumes(cx),
-  );
-}
-
 pub fn refresh_volumes(cx: &mut App) {
   let mut known: HashMap<_, _> = docker_state(cx)
     .read(cx)

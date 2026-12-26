@@ -15,7 +15,7 @@ use crate::ui::resource::{
 };
 
 /// Containers made from the image, running or not.
-fn used_by(image: &ImageInfo, cx: &App) -> Vec<SharedString> {
+pub(crate) fn used_by(image: &ImageInfo, cx: &App) -> Vec<SharedString> {
   let mut names: Vec<SharedString> = docker_state(cx)
     .read(cx)
     .containers
@@ -29,7 +29,7 @@ fn used_by(image: &ImageInfo, cx: &App) -> Vec<SharedString> {
 
 /// Names people gave the image. Docker reports a placeholder when there are
 /// none.
-fn tags(image: &ImageInfo) -> impl Iterator<Item = &String> {
+pub(crate) fn tags(image: &ImageInfo) -> impl Iterator<Item = &String> {
   image.repo_tags.iter().filter(|tag| *tag != "<none>:<none>")
 }
 

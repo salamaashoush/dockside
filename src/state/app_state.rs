@@ -30,7 +30,9 @@ pub enum CurrentView {
   Pvcs,
   Storage,
   Machines,
-  Prune,
+  /// Called `Prune` in settings saved by earlier versions.
+  #[serde(alias = "Prune")]
+  CleanUp,
   Models,
   ActivityMonitor,
   Settings,
@@ -107,7 +109,7 @@ mod tests {
       CurrentView::Pvcs,
       CurrentView::Storage,
       CurrentView::Machines,
-      CurrentView::Prune,
+      CurrentView::CleanUp,
       CurrentView::Models,
       CurrentView::ActivityMonitor,
       CurrentView::Settings,

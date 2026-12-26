@@ -55,18 +55,3 @@ pub fn disconnect_container_from_network(network_id: String, container_id: Strin
     refresh_networks(cx);
   });
 }
-
-pub fn delete_network(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Deleting network...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.remove_network(&id).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Network deleted",
-    "Failed to delete network",
-    |(), cx| refresh_networks(cx),
-  );
-}

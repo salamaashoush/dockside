@@ -243,7 +243,7 @@ fn host_actions(host: &DockerHostInfo) -> Vec<Action> {
       services::restart_docker_daemon(cx);
     }),
     Action::new("Clean up…", AppIcon::Trash, |_, cx| {
-      services::set_view(CurrentView::Prune, cx);
+      services::set_view(CurrentView::CleanUp, cx);
     }),
   ]
 }

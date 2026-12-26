@@ -26,6 +26,7 @@ use crate::assets::AppIcon;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
 use crate::state::{CurrentView, DetailTab, DockerState, ObjectRef, Selection, StateChanged, docker_state};
 use crate::ui::activity::{self, Consumer};
+use crate::ui::clean_up::{self, Leftover};
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::dashboard::DashboardView;
 use crate::ui::destructive::Destructive;
@@ -33,7 +34,6 @@ use crate::ui::dialogs;
 use crate::ui::docker::DockerPage;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
 use crate::ui::k8s::{ClusterGroup, GroupTab};
-use crate::ui::prune::PruneView;
 use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
 use crate::ui::setup_dialog::SetupDialog;
@@ -52,7 +52,7 @@ const SIDEBAR_WIDTH: f32 = 14.;
 pub struct DocksideApp {
   docker_state: Entity<DockerState>,
   machines_view: Entity<DockerPage<Machine>>,
-  prune_view: Entity<PruneView>,
+  clean_up_view: Entity<DockerPage<Leftover>>,
   containers_view: Entity<DockerPage<ContainerInfo>>,
   compose_view: Entity<DockerPage<ComposeProject>>,
   volumes_view: Entity<DockerPage<VolumeInfo>>,
@@ -108,6 +108,13 @@ impl DocksideApp {
         this.pending_palette_action = Some(PaletteAction::ShowSetup);
       }
       if matches!(event, StateChanged::ViewChanged | StateChanged::Loading) {
+        let shows_disk_usage = matches!(
+          state.read(cx).current_view,
+          CurrentView::Dashboard | CurrentView::CleanUp
+        );
+        if shows_disk_usage {
+          crate::services::refresh_disk_usage(cx);
+        }
         cx.notify();
       }
     })
@@ -142,7 +149,7 @@ impl DocksideApp {
 
     // Create self-contained views
     let machines_view = cx.new(|cx| DockerPage::new("Machines", window, cx));
-    let prune_view = cx.new(PruneView::new);
+    let clean_up_view = cx.new(|cx| DockerPage::new("Clean up", window, cx).above(clean_up::above));
     let containers_view = cx.new(|cx| DockerPage::new("Containers", window, cx));
     let compose_view = cx.new(|cx| DockerPage::new("Compose", window, cx));
     let volumes_view = cx.new(|cx| DockerPage::new("Volumes", window, cx));
@@ -229,7 +236,7 @@ impl DocksideApp {
     Self {
       docker_state,
       machines_view,
-      prune_view,
+      clean_up_view,
       containers_view,
       compose_view,
       volumes_view,
@@ -753,11 +760,11 @@ impl DocksideApp {
                                 })),
                         )
                         .child(
-                            SidebarMenuItem::new("Prune")
+                            SidebarMenuItem::new("Clean up")
                                 .icon(AppIcon::Trash)
-                                .active(current_view == CurrentView::Prune)
+                                .active(current_view == CurrentView::CleanUp)
                                 .on_click(cx.listener(|_this, _ev, _window, cx| {
-                                    crate::services::set_view(CurrentView::Prune, cx);
+                                    crate::services::set_view(CurrentView::CleanUp, cx);
                                 })),
                         )
                         .child(
@@ -791,7 +798,7 @@ impl DocksideApp {
       }
       CurrentView::Storage | CurrentView::Pvcs => div().size_full().child(self.storage.clone()),
       CurrentView::Machines => div().size_full().child(self.machines_view.clone()),
-      CurrentView::Prune => div().size_full().child(self.prune_view.clone()),
+      CurrentView::CleanUp => div().size_full().child(self.clean_up_view.clone()),
       CurrentView::Containers => div().size_full().child(self.containers_view.clone()),
       CurrentView::Compose => div().size_full().child(self.compose_view.clone()),
       CurrentView::Volumes => div().size_full().child(self.volumes_view.clone()),

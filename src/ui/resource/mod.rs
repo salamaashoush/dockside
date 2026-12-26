@@ -258,7 +258,7 @@ impl Pane {
 /// row that has to stay.
 pub fn delete_ticked<R: Resource>(
   ids: &[String],
-  consequence: &'static str,
+  consequence: impl Into<String>,
   delete: impl Fn(&R) -> Option<Destructive>,
   window: &mut Window,
   cx: &mut App,

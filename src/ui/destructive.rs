@@ -7,14 +7,10 @@
 use gpui_kit::component::{WindowExt, button::ButtonVariant};
 use gpui_kit::{App, Window};
 
-use crate::services;
+use crate::services::{self, Removal};
 use crate::state::{Selection, settings_state};
 use dockside_core::colima::MachineId;
 use dockside_core::kubernetes::K8sKind;
-use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, PodInfo, PvcInfo, SecretInfo,
-  ServiceInfo, StatefulSetInfo,
-};
 pub use dockside_core::models::RunnerKind;
 
 fn consequence(kind: K8sKind) -> &'static str {
@@ -41,22 +37,6 @@ pub fn shared_consequence(kind: K8sKind) -> &'static str {
     K8sKind::Ingress => "Their hosts will stop routing to the cluster.",
     K8sKind::Pvc => "The data on their volumes may be deleted with them.",
     K8sKind::Secret | K8sKind::ConfigMap => "Pods that reference them may fail to start.",
-  }
-}
-
-fn delete_object(kind: K8sKind, name: &str, namespace: String, cx: &mut App) {
-  match kind {
-    K8sKind::Pod => services::delete_object::<PodInfo>(name, namespace, cx),
-    K8sKind::Deployment => services::delete_object::<DeploymentInfo>(name, namespace, cx),
-    K8sKind::StatefulSet => services::delete_object::<StatefulSetInfo>(name, namespace, cx),
-    K8sKind::DaemonSet => services::delete_object::<DaemonSetInfo>(name, namespace, cx),
-    K8sKind::Job => services::delete_object::<JobInfo>(name, namespace, cx),
-    K8sKind::CronJob => services::delete_object::<CronJobInfo>(name, namespace, cx),
-    K8sKind::Service => services::delete_object::<ServiceInfo>(name, namespace, cx),
-    K8sKind::Ingress => services::delete_object::<IngressInfo>(name, namespace, cx),
-    K8sKind::Pvc => services::delete_object::<PvcInfo>(name, namespace, cx),
-    K8sKind::Secret => services::delete_object::<SecretInfo>(name, namespace, cx),
-    K8sKind::ConfigMap => services::delete_object::<ConfigMapInfo>(name, namespace, cx),
   }
 }
 
@@ -94,11 +74,17 @@ pub enum Destructive {
     runner: RunnerKind,
     name: String,
   },
+  /// Only if it is still stopped by then.
+  DeleteStoppedContainer {
+    id: String,
+    name: String,
+  },
+  ClearBuildCache,
   /// Every ticked row of a list.
   Several {
     /// What they are called, such as `volumes`.
     many: &'static str,
-    consequence: &'static str,
+    consequence: String,
     items: Vec<Destructive>,
   },
   RemoveModelRunner {
@@ -188,7 +174,7 @@ impl Destructive {
 
   pub fn prompt(&self) -> Prompt {
     let (title, consequence, action) = match self {
-      Self::DeleteContainer { name, .. } => (
+      Self::DeleteContainer { name, .. } | Self::DeleteStoppedContainer { name, .. } => (
         format!("Delete container “{name}”?"),
         "Files written inside it are lost. Named volumes are kept.".into(),
         "Delete",
@@ -233,6 +219,11 @@ impl Destructive {
         "Using it again means downloading it again.".into(),
         "Delete",
       ),
+      Self::ClearBuildCache => (
+        "Clear the build cache?".into(),
+        "The next builds take longer.".into(),
+        "Clear",
+      ),
       Self::Several { items, .. } if items.len() == 1 => return items[0].prompt(),
       Self::Several {
         many,
@@ -240,7 +231,7 @@ impl Destructive {
         items,
       } => (
         format!("Delete {} {many}?", items.len()),
-        (*consequence).into(),
+        consequence.clone(),
         "Delete",
       ),
       Self::RemoveModelRunner { with_models: false } => (
@@ -297,10 +288,10 @@ impl Destructive {
   }
 
   /// Everything in `items` at once. `None` when there is nothing to delete.
-  pub fn several(many: &'static str, consequence: &'static str, items: Vec<Self>) -> Option<Self> {
+  pub fn several(many: &'static str, consequence: impl Into<String>, items: Vec<Self>) -> Option<Self> {
     (!items.is_empty()).then_some(Self::Several {
       many,
-      consequence,
+      consequence: consequence.into(),
       items,
     })
   }
@@ -311,30 +302,50 @@ impl Destructive {
     confirm(prompt, window, cx, move |_, cx| self.clone().run(cx));
   }
 
+  /// What this deletes and what that is called, if that is all it does.
+  fn into_removal(self) -> Result<(String, Removal), Self> {
+    Ok(match self {
+      Self::DeleteContainer { id, name } => (name, Removal::Container { id, force: true }),
+      Self::DeleteStoppedContainer { id, name } => (name, Removal::Container { id, force: false }),
+      Self::DeleteImage { id, name } => (name, Removal::Image(id)),
+      Self::DeleteVolume { name } => (name.clone(), Removal::Volume(name)),
+      Self::DeleteNetwork { id, name } => (name, Removal::Network(id)),
+      Self::DeleteModel { runner, name } => (name.clone(), Removal::Model(runner, name)),
+      Self::ClearBuildCache => ("build cache".into(), Removal::BuildCache),
+      Self::DeleteK8s { kind, name, namespace } => (name.clone(), Removal::Object { kind, name, namespace }),
+      other => return Err(other),
+    })
+  }
+
   fn run(self, cx: &mut App) {
-    match self {
-      Self::DeleteContainer { id, .. } => services::delete_container(id, cx),
+    let other = match self.into_removal() {
+      Ok(removal) => return services::remove_all("items", vec![removal], cx),
+      Err(other) => other,
+    };
+    match other {
+      Self::Several { many, items, .. } => {
+        let removals = items.into_iter().filter_map(|item| item.into_removal().ok());
+        services::remove_all(many, removals.collect(), cx);
+      }
       Self::KillContainer { id, .. } => services::kill_container(id, cx),
-      Self::DeleteImage { id, .. } => services::delete_image(id, cx),
-      Self::DeleteVolume { name } => services::delete_volume(name, cx),
-      Self::DeleteNetwork { id, .. } => services::delete_network(id, cx),
       Self::ComposeDown { project } => services::compose_down(project, cx),
       Self::DeleteMachine { name } => services::delete_machine(&name, false, cx),
       Self::DeleteMachineData { name } => services::delete_machine(&name, true, cx),
-      Self::DeleteModel { runner, name } => services::delete_model(runner, name, cx),
-      Self::Several { items, .. } => {
-        for item in items {
-          item.run(cx);
-        }
-      }
       Self::RemoveModelRunner { with_models } => services::remove_model_runner(with_models, cx),
       Self::RestartForKubernetes { machine } => services::enable_kubernetes(&machine, cx),
-      Self::DeleteK8s { kind, name, namespace } => delete_object(kind, &name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),
       Self::DeleteNamespace { name } => services::delete_namespace(name, cx),
       Self::DrainNode { name } => services::drain_node(&name, cx),
       Self::RemoveKubeContext { name } => services::remove_kube_context(name, cx),
       Self::ResetKubernetes { machine } => services::reset_kubernetes(&machine, cx),
+      Self::DeleteContainer { .. }
+      | Self::DeleteStoppedContainer { .. }
+      | Self::DeleteImage { .. }
+      | Self::DeleteVolume { .. }
+      | Self::DeleteNetwork { .. }
+      | Self::DeleteModel { .. }
+      | Self::ClearBuildCache
+      | Self::DeleteK8s { .. } => unreachable!("these are removals"),
     }
   }
 }

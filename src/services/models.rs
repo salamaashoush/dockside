@@ -231,16 +231,6 @@ pub fn pull_model(kind: RunnerKind, name: &str, cx: &mut App) {
   finish_operation(cx, task_id, work, success, failure, |(), cx| refresh_models(cx));
 }
 
-pub fn delete_model(kind: RunnerKind, name: String, cx: &mut App) {
-  let Some(runner) = model_runner(kind, cx) else {
-    return;
-  };
-  let task_id = start_task(cx, format!("Deleting {name}..."));
-  let (success, failure) = (format!("Deleted {name}"), format!("Failed to delete {name}"));
-  let work = Tokio::spawn(cx, async move { runner.delete(&name).await });
-  finish_operation(cx, task_id, work, success, failure, |(), cx| refresh_models(cx));
-}
-
 /// Free the memory a model takes until it is asked again.
 pub fn unload_model(kind: RunnerKind, name: String, cx: &mut App) {
   let Some(runner) = model_runner(kind, cx) else {

@@ -28,7 +28,7 @@ mod models;
 mod navigation;
 mod operation;
 pub mod proxy;
-mod prune;
+mod removal;
 mod task_manager;
 pub mod tls;
 mod watchers;
@@ -45,7 +45,7 @@ pub use kubernetes::*;
 pub use models::*;
 pub use navigation::*;
 pub use operation::{finish_operation, finish_operation_with, report_failure, report_success};
-pub use prune::*;
+pub use removal::*;
 pub use task_manager::*;
 pub use watchers::{stop_watchers, watch_cluster};
 

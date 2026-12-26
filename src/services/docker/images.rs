@@ -17,21 +17,6 @@ pub fn refresh_images(cx: &mut App) {
   );
 }
 
-pub fn delete_image(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Deleting image...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.remove_image(&id, true).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Image deleted",
-    "Failed to delete image",
-    |(), cx| refresh_images(cx),
-  );
-}
-
 /// Build an image and stream the daemon output into a fresh `LogStream`,
 /// returning it so the caller can hand the same stream to a viewer
 /// entity. The build runs on the tokio runtime; errors and completion

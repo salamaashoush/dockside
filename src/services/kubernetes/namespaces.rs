@@ -27,6 +27,12 @@ pub fn refresh_namespaces(cx: &mut App) {
   .detach();
 }
 
+/// The namespace shown, or `None` for all of them.
+pub fn selected_namespace(cx: &App) -> Option<String> {
+  let namespace = &docker_state(cx).read(cx).selected_namespace;
+  (namespace != "all").then(|| namespace.clone())
+}
+
 /// Show one namespace, or all of them for `all`.
 pub fn set_namespace(namespace: String, cx: &mut App) {
   docker_state(cx).update(cx, |state, cx| {

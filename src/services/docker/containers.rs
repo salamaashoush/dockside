@@ -56,24 +56,6 @@ pub fn restart_container(id: String, cx: &mut App) {
   );
 }
 
-pub fn delete_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Deleting container...".to_string());
-
-  let tokio_task = with_docker(
-    cx,
-    move |docker| async move { docker.remove_container(&id, true).await },
-  );
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container deleted",
-    "Failed to delete container",
-    |(), cx| refresh_containers(cx),
-  );
-}
-
 pub fn pause_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Pausing container...".to_string());
 
