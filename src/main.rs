@@ -248,10 +248,8 @@ fn main() {
     register_menu_actions(cx);
 
     // Register command palette keybindings
-    ui::command_palette::init(cx);
 
     // Register global search keybindings
-    ui::global_search::init(cx);
 
     if services::is_demo() {
       #[cfg(feature = "driver")]

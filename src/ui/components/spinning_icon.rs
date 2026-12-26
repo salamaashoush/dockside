@@ -15,15 +15,3 @@ pub fn spinning_loader(size: Pixels, color: gpui_kit::Hsla) -> impl IntoElement 
     |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
   )
 }
-
-/// Create a spinning loader circle icon with animation (alternative style)
-pub fn spinning_loader_circle(size: Pixels, color: gpui_kit::Hsla) -> impl IntoElement {
-  Icon::new(IconName::LoaderCircle)
-    .size(size)
-    .text_color(color)
-    .with_animation(
-      "spin-circle",
-      Animation::new(Duration::from_secs(1)).repeat(),
-      |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
-    )
-}

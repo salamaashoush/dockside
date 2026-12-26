@@ -1,14 +1,7 @@
-//! Global keyboard shortcuts and keybinding management
-//!
-//! This module provides keyboard shortcuts for:
-//! - Navigation between views (Cmd+1-9)
-//! - Common actions (refresh, new, etc.)
-//! - Command palette (Cmd+K)
-//! - Help overlay (?)
+//! Every key the app reacts to.
 
-use gpui_kit::{App, KeyBinding, actions};
+use gpui_kit::{Action, App, KeyBinding, actions};
 
-// ==================== Global Navigation Actions ====================
 actions!(
   dockside,
   [
@@ -27,7 +20,7 @@ actions!(
     // Common actions
     Refresh,
     NewResource,
-    OpenCommandPalette,
+    OpenFinder,
     ShowKeyboardShortcuts,
     // Resource actions (work on selected resource)
     StartSelected,
@@ -64,173 +57,90 @@ const OUTSIDE_TERMINAL: Option<&str> = if cfg!(target_os = "macos") {
   Some("!Terminal")
 };
 
-/// Register all keybindings for the application
-pub fn register_keybindings(cx: &mut App) {
-  // Navigation shortcuts (Cmd+1 through Cmd+0)
-  cx.bind_keys([
-    // Primary views (Cmd+1-5)
-    KeyBinding::new(shortcut!("1"), GoToContainers, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("2"), GoToCompose, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("3"), GoToImages, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("4"), GoToVolumes, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("5"), GoToNetworks, OUTSIDE_TERMINAL),
-    // Kubernetes views (Cmd+6-8)
-    KeyBinding::new(shortcut!("6"), GoToPods, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("7"), GoToDeployments, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("8"), GoToServices, OUTSIDE_TERMINAL),
-    // Other views (Cmd+9, Cmd+0)
-    KeyBinding::new(shortcut!("9"), GoToMachines, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("0"), GoToActivityMonitor, OUTSIDE_TERMINAL),
-    // Settings (Cmd+,)
-    KeyBinding::new(shortcut!(","), GoToSettings, OUTSIDE_TERMINAL),
-    // Common actions
-    KeyBinding::new(shortcut!("r"), Refresh, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("n"), NewResource, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("k"), OpenCommandPalette, OUTSIDE_TERMINAL),
-    KeyBinding::new("shift-/", ShowKeyboardShortcuts, NOT_TYPING), // ? key
-    // Resource actions (work on selected resource)
-    KeyBinding::new(shortcut!("enter"), StartSelected, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("."), StopSelected, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("shift-r"), RestartSelected, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("backspace"), DeleteSelected, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("l"), ViewLogs, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("t"), OpenTerminal, OUTSIDE_TERMINAL),
-    KeyBinding::new(shortcut!("i"), InspectSelected, OUTSIDE_TERMINAL),
-    // Search
-    KeyBinding::new(shortcut!("f"), FocusSearch, OUTSIDE_TERMINAL),
-    KeyBinding::new("/", FocusSearch, NOT_TYPING),
-  ]);
+/// Where the bindings below apply.
+pub const CONTEXT: &str = "DocksideApp";
+
+/// A key, and what the shortcuts sheet says about it.
+pub struct Shortcut {
+  pub group: &'static str,
+  pub what: &'static str,
+  pub binding: KeyBinding,
 }
 
-/// Keyboard shortcuts data for display in the help overlay
-pub struct KeyboardShortcut {
-  pub keys: &'static str,
-  pub description: &'static str,
-  pub category: &'static str,
+const GO_TO: &str = "Go to";
+const ANYWHERE: &str = "Anywhere";
+const SELECTED: &str = "On what is selected";
+
+fn on(
+  group: &'static str,
+  what: &'static str,
+  key: &'static str,
+  action: impl Action,
+  context: Option<&'static str>,
+) -> Shortcut {
+  Shortcut {
+    group,
+    what,
+    binding: KeyBinding::new(key, action, context),
+  }
 }
 
-/// Get all keyboard shortcuts for display
-pub fn get_all_shortcuts() -> Vec<KeyboardShortcut> {
+pub fn shortcuts() -> Vec<Shortcut> {
   vec![
-    // Navigation
-    KeyboardShortcut {
-      keys: "Cmd+1",
-      description: "Go to Containers",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+2",
-      description: "Go to Compose",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+3",
-      description: "Go to Images",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+4",
-      description: "Go to Volumes",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+5",
-      description: "Go to Networks",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+6",
-      description: "Go to Pods",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+7",
-      description: "Go to Deployments",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+8",
-      description: "Go to Services",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+9",
-      description: "Go to Machines",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+0",
-      description: "Go to Activity Monitor",
-      category: "Navigation",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+,",
-      description: "Go to Settings",
-      category: "Navigation",
-    },
-    // General
-    KeyboardShortcut {
-      keys: "Cmd+K",
-      description: "Open Command Palette",
-      category: "General",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+R",
-      description: "Refresh current view",
-      category: "General",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+N",
-      description: "Create new resource",
-      category: "General",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+F or /",
-      description: "Focus search",
-      category: "General",
-    },
-    KeyboardShortcut {
-      keys: "?",
-      description: "Show keyboard shortcuts",
-      category: "General",
-    },
-    // Resource Actions
-    KeyboardShortcut {
-      keys: "Cmd+Enter",
-      description: "Start selected (container/machine)",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+.",
-      description: "Stop selected (container/machine)",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+Shift+R",
-      description: "Restart selected resource",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+Backspace",
-      description: "Delete selected resource",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+L",
-      description: "View logs (container/pod)",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+T",
-      description: "Open terminal (container/pod)",
-      category: "Actions",
-    },
-    KeyboardShortcut {
-      keys: "Cmd+I",
-      description: "Inspect (container/image)",
-      category: "Actions",
-    },
+    on(GO_TO, "Containers", shortcut!("1"), GoToContainers, OUTSIDE_TERMINAL),
+    on(GO_TO, "Compose", shortcut!("2"), GoToCompose, OUTSIDE_TERMINAL),
+    on(GO_TO, "Images", shortcut!("3"), GoToImages, OUTSIDE_TERMINAL),
+    on(GO_TO, "Volumes", shortcut!("4"), GoToVolumes, OUTSIDE_TERMINAL),
+    on(GO_TO, "Networks", shortcut!("5"), GoToNetworks, OUTSIDE_TERMINAL),
+    on(GO_TO, "Pods", shortcut!("6"), GoToPods, OUTSIDE_TERMINAL),
+    on(GO_TO, "Deployments", shortcut!("7"), GoToDeployments, OUTSIDE_TERMINAL),
+    on(GO_TO, "Services", shortcut!("8"), GoToServices, OUTSIDE_TERMINAL),
+    on(GO_TO, "Machines", shortcut!("9"), GoToMachines, OUTSIDE_TERMINAL),
+    on(GO_TO, "Activity", shortcut!("0"), GoToActivityMonitor, OUTSIDE_TERMINAL),
+    on(GO_TO, "Settings", shortcut!(","), GoToSettings, OUTSIDE_TERMINAL),
+    on(ANYWHERE, "Find anything", shortcut!("k"), OpenFinder, OUTSIDE_TERMINAL),
+    on(
+      ANYWHERE,
+      "Filter the list",
+      shortcut!("f"),
+      FocusSearch,
+      OUTSIDE_TERMINAL,
+    ),
+    on(ANYWHERE, "Filter the list", "/", FocusSearch, NOT_TYPING),
+    on(ANYWHERE, "Create", shortcut!("n"), NewResource, OUTSIDE_TERMINAL),
+    on(ANYWHERE, "Refresh", shortcut!("r"), Refresh, OUTSIDE_TERMINAL),
+    // The key that types a question mark.
+    on(
+      ANYWHERE,
+      "Keyboard shortcuts",
+      "shift-/",
+      ShowKeyboardShortcuts,
+      NOT_TYPING,
+    ),
+    on(SELECTED, "Start", shortcut!("enter"), StartSelected, OUTSIDE_TERMINAL),
+    on(SELECTED, "Stop", shortcut!("."), StopSelected, OUTSIDE_TERMINAL),
+    on(
+      SELECTED,
+      "Restart",
+      shortcut!("shift-r"),
+      RestartSelected,
+      OUTSIDE_TERMINAL,
+    ),
+    on(
+      SELECTED,
+      "Delete",
+      shortcut!("backspace"),
+      DeleteSelected,
+      OUTSIDE_TERMINAL,
+    ),
+    on(SELECTED, "Logs", shortcut!("l"), ViewLogs, OUTSIDE_TERMINAL),
+    on(SELECTED, "Terminal", shortcut!("t"), OpenTerminal, OUTSIDE_TERMINAL),
+    on(SELECTED, "Inspect", shortcut!("i"), InspectSelected, OUTSIDE_TERMINAL),
   ]
+}
+
+pub fn register_keybindings(cx: &mut App) {
+  cx.bind_keys(shortcuts().into_iter().map(|shortcut| shortcut.binding));
 }
 
 #[cfg(test)]

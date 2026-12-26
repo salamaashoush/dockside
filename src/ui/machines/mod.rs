@@ -617,10 +617,6 @@ impl Resource for Machine {
         | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    services::take_requested_tab(&Resource::id(self), cx)
-  }
 }
 
 struct MachineFiles(String);

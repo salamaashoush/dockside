@@ -76,6 +76,8 @@ pub enum AppIcon {
   Deployment,
   Service,
   Machine,
+  Node,
+  Config,
   // UI elements
   Terminal,
   Logs,
@@ -111,6 +113,8 @@ impl IconNamed for AppIcon {
       Self::Deployment => "icons/deployment.svg",
       Self::Service => "icons/service.svg",
       Self::Machine => "icons/machine.svg",
+      Self::Node => "icons/node.svg",
+      Self::Config => "icons/config.svg",
       // UI elements
       Self::Terminal => "icons/terminal.svg",
       Self::Logs => "icons/logs.svg",

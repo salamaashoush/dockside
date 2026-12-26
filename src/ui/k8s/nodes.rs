@@ -282,10 +282,6 @@ impl Resource for NodeInfo {
         | StateChanged::KubeContextSwitched
     )
   }
-
-  fn take_requested_tab(&self, _cx: &mut App) -> Option<DetailTab> {
-    None
-  }
 }
 
 #[cfg(test)]

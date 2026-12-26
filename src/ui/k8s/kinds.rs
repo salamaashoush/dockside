@@ -537,7 +537,7 @@ impl ObjectScreen for SecretInfo {
     one: "secret",
     many: "secrets",
   };
-  const ICON: AppIcon = AppIcon::Settings;
+  const ICON: AppIcon = AppIcon::Config;
   const COLUMNS: &'static [ColumnSpec] = &[
     name_column(),
     ColumnSpec::new("type", "Type", 220.).secondary(),
@@ -576,7 +576,7 @@ impl ObjectScreen for ConfigMapInfo {
     one: "config map",
     many: "config maps",
   };
-  const ICON: AppIcon = AppIcon::Settings;
+  const ICON: AppIcon = AppIcon::Config;
   const COLUMNS: &'static [ColumnSpec] = &[
     name_column(),
     namespace_column(),

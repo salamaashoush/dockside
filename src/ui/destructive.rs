@@ -8,8 +8,7 @@ use gpui_kit::component::{WindowExt, button::ButtonVariant};
 use gpui_kit::{App, Window};
 
 use crate::services::{self, Removal};
-use crate::state::{Selection, settings_state};
-use dockside_core::colima::MachineId;
+use crate::state::settings_state;
 use dockside_core::kubernetes::K8sKind;
 pub use dockside_core::models::RunnerKind;
 
@@ -126,52 +125,6 @@ pub struct Prompt {
 }
 
 impl Destructive {
-  /// The delete action for the current selection, if it has one.
-  pub fn delete_selection(selection: &Selection) -> Option<Self> {
-    let k8s = |kind, name: &str, namespace: &str| {
-      Some(Self::DeleteK8s {
-        kind,
-        name: name.to_string(),
-        namespace: namespace.to_string(),
-      })
-    };
-    match selection {
-      Selection::Container(container) => Some(Self::DeleteContainer {
-        id: container.id.clone(),
-        name: container.name.clone(),
-      }),
-      Selection::Image(image) => Some(Self::DeleteImage {
-        id: image.id.clone(),
-        name: image.display_name(),
-      }),
-      Selection::Volume(name) => Some(Self::DeleteVolume { name: name.clone() }),
-      Selection::Network(id) => Some(Self::DeleteNetwork {
-        id: id.clone(),
-        name: id.chars().take(12).collect(),
-      }),
-      Selection::Machine(MachineId::Colima(name)) => Some(Self::DeleteMachine { name: name.clone() }),
-      Selection::Pod { name, namespace } => k8s(K8sKind::Pod, name, namespace),
-      Selection::Deployment { name, namespace } => k8s(K8sKind::Deployment, name, namespace),
-      Selection::StatefulSet { name, namespace } => k8s(K8sKind::StatefulSet, name, namespace),
-      Selection::DaemonSet { name, namespace } => k8s(K8sKind::DaemonSet, name, namespace),
-      Selection::Job { name, namespace } => k8s(K8sKind::Job, name, namespace),
-      Selection::CronJob { name, namespace } => k8s(K8sKind::CronJob, name, namespace),
-      Selection::Service { name, namespace } => k8s(K8sKind::Service, name, namespace),
-      Selection::Ingress { name, namespace } => k8s(K8sKind::Ingress, name, namespace),
-      Selection::Pvc { name, namespace } => k8s(K8sKind::Pvc, name, namespace),
-      Selection::Secret { name, namespace } => k8s(K8sKind::Secret, name, namespace),
-      Selection::ConfigMap { name, namespace } => k8s(K8sKind::ConfigMap, name, namespace),
-      Selection::Project(name) => Some(Self::ComposeDown { project: name.clone() }),
-      Selection::Cluster(name) => Some(Self::RemoveKubeContext { name: name.clone() }),
-      Selection::Namespace(name) => Some(Self::DeleteNamespace { name: name.clone() }),
-      Selection::Model { runner, name } => Some(Self::DeleteModel {
-        runner: *runner,
-        name: name.clone(),
-      }),
-      Selection::Machine(MachineId::Host) | Selection::Node(_) | Selection::Event(_) | Selection::None => None,
-    }
-  }
-
   pub fn prompt(&self) -> Prompt {
     let (title, consequence, action) = match self {
       Self::DeleteContainer { name, .. } | Self::DeleteStoppedContainer { name, .. } => (
@@ -403,19 +356,5 @@ mod tests {
     let prompt = several(vec![volume("a"), volume("b")]).unwrap().prompt();
     assert_eq!(prompt.title, "Delete 2 volumes?");
     assert_eq!(prompt.consequence, "All data in them is permanently lost.");
-  }
-
-  #[test]
-  fn selections_without_a_delete_action() {
-    assert_eq!(Destructive::delete_selection(&Selection::None), None);
-    assert_eq!(
-      Destructive::delete_selection(&Selection::Machine(MachineId::Host)),
-      None
-    );
-    assert_eq!(Destructive::delete_selection(&Selection::Node("n1".into())), None);
-    assert_eq!(
-      Destructive::delete_selection(&Selection::Volume("v".into())),
-      Some(Destructive::DeleteVolume { name: "v".into() })
-    );
   }
 }

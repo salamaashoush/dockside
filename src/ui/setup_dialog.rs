@@ -846,3 +846,14 @@ impl Render for SetupDialog {
             .into_any_element()
   }
 }
+
+pub fn open(window: &mut Window, cx: &mut App) {
+  let setup = cx.new(SetupDialog::new);
+  let checked = setup.clone();
+  super::shell::DialogShell::new("Setup")
+    .width(560.)
+    .confirm("Check again", move |_, cx| {
+      checked.update(cx, SetupDialog::refresh_status);
+    })
+    .show(setup, window, cx);
+}

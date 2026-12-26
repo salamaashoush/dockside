@@ -277,10 +277,6 @@ impl Resource for ModelInfo {
       StateChanged::ModelsUpdated | StateChanged::SelectionChanged | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    services::take_requested_tab(&Resource::id(self), cx)
-  }
 }
 
 /// `8.0B` as a number to sort by, in thousands.

@@ -296,10 +296,6 @@ impl Resource for ImageInfo {
         | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, _cx: &mut App) -> Option<DetailTab> {
-    None
-  }
 }
 
 fn scan_action(image: &ImageInfo) -> Action {

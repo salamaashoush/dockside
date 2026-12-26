@@ -150,8 +150,4 @@ impl Resource for EventInfo {
         | StateChanged::KubeContextSwitched
     )
   }
-
-  fn take_requested_tab(&self, _cx: &mut App) -> Option<DetailTab> {
-    None
-  }
 }

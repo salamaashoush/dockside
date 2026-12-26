@@ -248,10 +248,6 @@ impl Resource for ComposeProject {
       StateChanged::ContainersUpdated | StateChanged::SelectionChanged | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, _cx: &mut App) -> Option<DetailTab> {
-    None
-  }
 }
 
 const ALL_SERVICES: &str = "All services";

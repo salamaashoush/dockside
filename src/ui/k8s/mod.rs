@@ -84,7 +84,7 @@ const fn age_column() -> ColumnSpec {
 }
 
 fn object_id(object: &ObjectRef) -> SharedString {
-  format!("{}/{}", object.namespace, object.name).into()
+  object.key().into()
 }
 
 /// Objects the cluster itself depends on. Dockside doesn't offer to delete
@@ -265,9 +265,5 @@ impl<T: ObjectScreen> Resource for T {
       StateChanged::SelectionChanged | StateChanged::ViewChanged | StateChanged::KubeContextSwitched => true,
       _ => false,
     }
-  }
-
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    services::take_requested_tab(&ObjectRef::of(self).key(), cx)
   }
 }

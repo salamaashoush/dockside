@@ -191,10 +191,6 @@ impl Resource for NetworkInfo {
       StateChanged::NetworksUpdated | StateChanged::SelectionChanged | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, _cx: &mut App) -> Option<DetailTab> {
-    None
-  }
 }
 
 /// The containers on a network, with a way to add and remove them.

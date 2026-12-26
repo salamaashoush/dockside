@@ -90,7 +90,7 @@ impl LogsPane {
   /// `sources` are the containers to choose from; `has_previous` offers the
   /// logs of the run before the last restart.
   pub fn open(sources: Vec<SharedString>, has_previous: bool, start: StartLogs, cx: &mut App) -> Pane {
-    Pane::new(cx.new(|cx| {
+    let pane = cx.new(|cx| {
       let request = LogRequest {
         source: sources.first().cloned(),
         ..LogRequest::default()
@@ -107,7 +107,16 @@ impl LogsPane {
       };
       pane.restart(cx);
       pane
-    }))
+    });
+    let reopened = pane.clone();
+    Pane::new(pane).on_started(move |cx| {
+      reopened.update(cx, |this, cx| {
+        let has_ended = this.writer.as_ref().is_some_and(Task::is_ready);
+        if has_ended && !this.request.previous {
+          this.restart(cx);
+        }
+      });
+    })
   }
 
   fn restart(&mut self, cx: &mut Context<'_, Self>) {
@@ -240,7 +249,7 @@ pub struct ShellPane {
 
 impl ShellPane {
   pub fn open(sources: Vec<SharedString>, start: StartShell, cx: &mut App) -> Pane {
-    Pane::new(cx.new(|cx| {
+    let pane = cx.new(|cx| {
       let mut pane = Self {
         sources,
         selected: 0,
@@ -250,7 +259,15 @@ impl ShellPane {
       };
       pane.restart(cx);
       pane
-    }))
+    });
+    let reopened = pane.clone();
+    Pane::new(pane).on_started(move |cx| {
+      reopened.update(cx, |this, cx| {
+        if this.shell.is_err() {
+          this.restart(cx);
+        }
+      });
+    })
   }
 
   fn restart(&mut self, cx: &mut Context<'_, Self>) {

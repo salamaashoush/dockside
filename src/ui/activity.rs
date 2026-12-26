@@ -193,10 +193,6 @@ impl Resource for Consumer {
   fn is_affected_by(event: &StateChanged) -> bool {
     <ContainerInfo as Resource>::is_affected_by(event) || <PodInfo as Resource>::is_affected_by(event)
   }
-
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    delegate!(self, item => Resource::take_requested_tab(item, cx))
-  }
 }
 
 /// What all containers use together, and how that changed.

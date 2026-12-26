@@ -148,6 +148,13 @@ fn problems(state: &DockerState, kubernetes_enabled: bool) -> Vec<Problem> {
   found
 }
 
+/// How much is wrong, leaving out what is only worth knowing.
+pub fn problem_count(cx: &App) -> usize {
+  let has_kubernetes = settings_state(cx).read(cx).settings.kubernetes_enabled;
+  let found = problems(docker_state(cx).read(cx), has_kubernetes);
+  found.iter().filter(|problem| is_alarming(problem.tone)).count()
+}
+
 fn cluster_problems(state: &DockerState) -> Vec<Problem> {
   let open = |object: ObjectRef| -> Open { Rc::new(move |cx| services::open_object(&object, DetailTab::Info, cx)) };
   let mut found = Vec::new();
@@ -399,7 +406,7 @@ fn favorite_icon(favorite: &FavoriteRef) -> AppIcon {
       AppIcon::Deployment
     }
     FavoriteRef::Service { .. } | FavoriteRef::Ingress { .. } => AppIcon::Service,
-    FavoriteRef::Secret { .. } | FavoriteRef::ConfigMap { .. } => AppIcon::Settings,
+    FavoriteRef::Secret { .. } | FavoriteRef::ConfigMap { .. } => AppIcon::Config,
     FavoriteRef::Node { .. } | FavoriteRef::Machine { .. } => AppIcon::Machine,
   }
 }

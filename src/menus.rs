@@ -6,7 +6,7 @@ use gpui_kit::{Menu, MenuItem, actions};
 
 use crate::keybindings::{
   FocusSearch, GoToActivityMonitor, GoToCompose, GoToContainers, GoToDeployments, GoToImages, GoToMachines,
-  GoToNetworks, GoToPods, GoToServices, GoToSettings, GoToVolumes, NewResource, OpenCommandPalette, Refresh,
+  GoToNetworks, GoToPods, GoToServices, GoToSettings, GoToVolumes, NewResource, OpenFinder, Refresh,
   ShowKeyboardShortcuts,
 };
 
@@ -23,7 +23,7 @@ pub fn app_menus() -> Vec<Menu> {
       items: vec![
         MenuItem::action("About Dockside", About),
         MenuItem::separator(),
-        MenuItem::action("Settings...", GoToSettings),
+        MenuItem::action("Settings…", GoToSettings),
         MenuItem::separator(),
         MenuItem::os_submenu("Services", gpui_kit::SystemMenuType::Services),
         MenuItem::separator(),
@@ -37,7 +37,7 @@ pub fn app_menus() -> Vec<Menu> {
       items: vec![
         MenuItem::action("New Resource", NewResource),
         MenuItem::separator(),
-        MenuItem::action("Search...", FocusSearch),
+        MenuItem::action("Filter List", FocusSearch),
         MenuItem::action("Refresh", Refresh),
         MenuItem::separator(),
         MenuItem::action("Close Window", CloseWindow),
@@ -48,7 +48,7 @@ pub fn app_menus() -> Vec<Menu> {
       name: "View".into(),
       disabled: false,
       items: vec![
-        MenuItem::action("Command Palette...", OpenCommandPalette),
+        MenuItem::action("Find…", OpenFinder),
         MenuItem::separator(),
         MenuItem::submenu(Menu {
           name: "Docker".into(),
@@ -72,7 +72,7 @@ pub fn app_menus() -> Vec<Menu> {
         }),
         MenuItem::separator(),
         MenuItem::action("Machines", GoToMachines),
-        MenuItem::action("Activity Monitor", GoToActivityMonitor),
+        MenuItem::action("Activity", GoToActivityMonitor),
         MenuItem::separator(),
         MenuItem::action("Keyboard Shortcuts", ShowKeyboardShortcuts),
       ],

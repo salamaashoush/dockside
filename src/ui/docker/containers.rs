@@ -492,10 +492,6 @@ impl Resource for ContainerInfo {
         | StateChanged::ViewChanged
     )
   }
-
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
-    services::take_requested_tab(&self.id, cx)
-  }
 }
 
 struct ContainerFiles {

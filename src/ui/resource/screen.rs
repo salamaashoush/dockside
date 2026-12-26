@@ -22,7 +22,7 @@ use super::{Pane, Resource, message};
 use crate::assets::AppIcon;
 use crate::keybindings::FocusSearch;
 use crate::state::{DetailTab, LoadState, StateChanged, docker_state};
-use crate::ui::components::render_loading;
+use crate::ui::components::{Tone, render_loading};
 
 pub struct ResourceScreen<R: Resource> {
   table: Entity<TableState<ResourceTable<R>>>,
@@ -122,6 +122,12 @@ impl<R: Resource> ResourceScreen<R> {
     {
       // What the details said about the old status no longer holds.
       row.opened(cx);
+      if row.status().is_some_and(|(_, tone)| tone == Tone::Success) {
+        let id = row.id();
+        for pane in self.panes.iter().filter(|((of, _), _)| *of == id).map(|(_, pane)| pane) {
+          (pane.on_started)(cx);
+        }
+      }
     }
     if let Some(tab) = self.selected.clone().and_then(|row| row.take_requested_tab(cx)) {
       self.tab = tab;

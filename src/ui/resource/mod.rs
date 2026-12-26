@@ -237,6 +237,7 @@ impl BulkAction {
 pub struct Pane {
   pub view: AnyView,
   is_dirty: Box<dyn Fn(&App) -> bool>,
+  on_started: Box<dyn Fn(&mut App)>,
 }
 
 impl Pane {
@@ -244,7 +245,15 @@ impl Pane {
     Self {
       view: view.into(),
       is_dirty: Box::new(|_| false),
+      on_started: Box::new(|_| {}),
     }
+  }
+
+  /// What to do when the resource runs again after it had stopped.
+  #[must_use]
+  pub fn on_started(mut self, run: impl Fn(&mut App) + 'static) -> Self {
+    self.on_started = Box::new(run);
+    self
   }
 
   #[must_use]
@@ -338,7 +347,9 @@ pub trait Resource: Clone + 'static {
   /// Whether `event` can change the list or the selection.
   fn is_affected_by(event: &StateChanged) -> bool;
   /// Take the tab another part of the app asked to open for this resource.
-  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab>;
+  fn take_requested_tab(&self, cx: &mut App) -> Option<DetailTab> {
+    services::take_requested_tab(&self.id(), cx)
+  }
 }
 
 #[cfg(test)]

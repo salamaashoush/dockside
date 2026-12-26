@@ -24,4 +24,4 @@ pub use page::{
 };
 pub use process_view::ProcessView;
 pub use sparkline::Sparkline;
-pub use spinning_icon::{spinning_loader, spinning_loader_circle};
+pub use spinning_icon::spinning_loader;
