@@ -34,7 +34,7 @@ install_rust() {
 
 install_zig_tarball() {
   local arch="$1" os="$2"
-  local url="https://ziglang.org/download/${ZIG_VERSION}/zig-${os}-${arch}-${ZIG_VERSION}.tar.xz"
+  local url="https://ziglang.org/download/${ZIG_VERSION}/zig-${arch}-${os}-${ZIG_VERSION}.tar.xz"
   local dest="$HOME/.local/share/zig-${ZIG_VERSION}"
   if [[ -x "$dest/zig" ]]; then
     ok "Zig already installed at $dest"
@@ -85,7 +85,7 @@ install_macos_libs() {
 
 install_linux_libs() {
   local pkgs_apt=(
-    build-essential pkg-config cmake curl ca-certificates
+    build-essential pkg-config cmake curl ca-certificates xz-utils
     libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev
     libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev
     libssl-dev libvulkan-dev libasound2-dev
