@@ -19,7 +19,7 @@ use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::resource::{
   Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, LogRequest, LogsPane, Noun, Pane,
-  Resource, Section, ShellPane, StartShell, TextPane, message, pane_scroll, stat_card, stat_cards,
+  Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
 };
 
 fn container_tone(state: ContainerState) -> Tone {
@@ -54,13 +54,13 @@ fn describe_state(state: ContainerState, description: &str) -> (String, Tone) {
 }
 
 /// What to show as the state of a container.
-pub(super) fn container_status(container: &ContainerInfo) -> (SharedString, Tone) {
+pub(crate) fn container_status(container: &ContainerInfo) -> (SharedString, Tone) {
   let (label, tone) = describe_state(container.state, &container.status);
   (label.into(), tone)
 }
 
 /// Published ports as `host:container`, once each.
-pub(super) fn published_ports(container: &ContainerInfo) -> Vec<(u16, u16, bool)> {
+pub(crate) fn published_ports(container: &ContainerInfo) -> Vec<(u16, u16, bool)> {
   let mut ports: Vec<_> = container
     .ports
     .iter()
@@ -349,16 +349,37 @@ impl Resource for ContainerInfo {
         }
       }),
       BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
-        Destructive::DeleteContainers { ids }.request(window, cx);
+        let delete = |container: &Self| {
+          Some(Destructive::DeleteContainer {
+            id: container.id.clone(),
+            name: container.name.clone(),
+          })
+        };
+        let consequence = "Files written inside them are lost. Named volumes are kept.";
+        delete_ticked(&ids, consequence, delete, window, cx);
       })
       .destructive(),
     ]
   }
 
   fn collection_note(cx: &App) -> Option<String> {
-    let containers = &docker_state(cx).read(cx).containers;
-    let running = containers.iter().filter(|c| c.state.is_running()).count();
-    Some(format!("{running} running"))
+    let running = Self::all(cx).iter().filter(|c| c.state.is_running()).count();
+    let hidden = docker_state(cx).read(cx).containers.len() - Self::all(cx).len();
+    Some(if hidden == 0 {
+      format!("{running} running")
+    } else {
+      format!("{running} running, {hidden} of Kubernetes hidden")
+    })
+  }
+
+  fn collection_actions() -> Vec<Action> {
+    vec![Action::new(
+      "Show or hide Kubernetes containers",
+      AppIcon::Kubernetes,
+      |_, cx| {
+        services::toggle_kubernetes_containers(cx);
+      },
+    )]
   }
 
   fn opened(&self, cx: &mut App) {
@@ -367,6 +388,10 @@ impl Resource for ContainerInfo {
 
   fn poll(cx: &mut App) {
     services::refresh_container_usage(cx);
+  }
+
+  fn poll_interval(_: &App) -> Duration {
+    Duration::from_secs(5)
   }
 
   fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
@@ -427,7 +452,15 @@ impl Resource for ContainerInfo {
   }
 
   fn all(cx: &App) -> Vec<Self> {
-    docker_state(cx).read(cx).containers.clone()
+    let state = docker_state(cx).read(cx);
+    let shows_all = settings_state(cx).read(cx).settings.show_kubernetes_containers;
+    // One that something else opened is shown whatever it is.
+    let is_open = |id: &str| matches!(&state.selection, Selection::Container(open) if open.id == id);
+    let containers = state.containers.iter();
+    containers
+      .filter(|container| shows_all || !container.is_kubernetes() || is_open(&container.id))
+      .cloned()
+      .collect()
   }
 
   fn load_state(cx: &App) -> LoadState {

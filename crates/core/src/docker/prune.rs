@@ -18,8 +18,6 @@ pub struct PruneResult {
   pub space_reclaimed: u64,
   // Kubernetes
   pub pods_deleted: Vec<String>,
-  pub deployments_deleted: Vec<String>,
-  pub services_deleted: Vec<String>,
   /// What could not be removed, and why.
   pub failures: Vec<String>,
 }
@@ -53,8 +51,6 @@ impl PruneResult {
         "build cache entries",
       ),
       (self.pods_deleted.len(), "pod", "pods"),
-      (self.deployments_deleted.len(), "deployment", "deployments"),
-      (self.services_deleted.len(), "service", "services"),
     ];
     let parts: Vec<String> = counts
       .into_iter()
@@ -82,8 +78,6 @@ impl PruneResult {
       + self.networks_deleted.len()
       + self.build_cache_deleted.len()
       + self.pods_deleted.len()
-      + self.deployments_deleted.len()
-      + self.services_deleted.len()
   }
 
   pub fn is_empty(&self) -> bool {
@@ -138,11 +132,19 @@ impl DockerClient {
     })
   }
 
-  /// Prune unused volumes
-  pub async fn prune_volumes(&self) -> Result<PruneResult> {
+  /// Delete the volumes no container uses. Unless `named` too, only those
+  /// that got their name from the engine.
+  pub async fn prune_volumes(&self, named: bool) -> Result<PruneResult> {
     let docker = self.client()?;
-
-    let options = PruneVolumesOptions::default();
+    let version = docker.client_version();
+    let tells_apart = (version.major_version, version.minor_version) >= (1, 42);
+    if !named && !tells_apart {
+      anyhow::bail!("this engine is too old to leave named volumes alone");
+    }
+    let everything = || std::collections::HashMap::from([("all".to_string(), vec!["true".to_string()])]);
+    let options = PruneVolumesOptions {
+      filters: (named && tells_apart).then(everything),
+    };
     let response = docker.prune_volumes(Some(options)).await?;
 
     Ok(PruneResult {
@@ -193,8 +195,6 @@ mod tests {
     assert_eq!(result.volumes_deleted, Vec::<String>::new());
     assert_eq!(result.networks_deleted, Vec::<String>::new());
     assert_eq!(result.pods_deleted, Vec::<String>::new());
-    assert_eq!(result.deployments_deleted, Vec::<String>::new());
-    assert_eq!(result.services_deleted, Vec::<String>::new());
     assert_eq!(result.space_reclaimed, 0);
   }
 
@@ -225,12 +225,10 @@ mod tests {
       networks_deleted: vec!["n1".to_string()],
       build_cache_deleted: vec![],
       pods_deleted: vec!["p1".to_string()],
-      deployments_deleted: vec![],
-      services_deleted: vec!["s1".to_string(), "s2".to_string()],
       failures: vec![],
       space_reclaimed: 0,
     };
-    assert_eq!(result.total_items_deleted(), 10);
+    assert_eq!(result.total_items_deleted(), 8);
   }
 
   #[test]

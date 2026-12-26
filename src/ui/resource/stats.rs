@@ -21,6 +21,14 @@ impl History {
     }
   }
 
+  /// Samples collected elsewhere, against `ceiling` if there is one.
+  pub fn of(samples: impl Iterator<Item = f64>, ceiling: Option<f64>) -> Self {
+    Self {
+      samples: samples.collect(),
+      ceiling,
+    }
+  }
+
   pub fn push(&mut self, sample: f64) {
     self.samples.push(sample);
     let excess = self.samples.len().saturating_sub(SAMPLES);

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui_kit::{App, Task};
 
 use crate::services::{ask_docker, end_task, finish_operation, start_task, with_docker};
-use crate::state::{ContainerUsage, StateChanged, docker_state, settings_state};
+use crate::state::{ContainerUsage, SettingsChanged, StateChanged, UsageTotal, docker_state, settings_state};
 use crate::terminal::LogStream;
 use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
 
@@ -248,6 +248,37 @@ pub fn refresh_containers(cx: &mut App) {
   );
 }
 
+pub fn toggle_kubernetes_containers(cx: &mut App) {
+  settings_state(cx).update(cx, |state, cx| {
+    let shown = &mut state.settings.show_kubernetes_containers;
+    *shown = !*shown;
+    if let Err(err) = state.settings.save() {
+      tracing::warn!("saving settings: {err}");
+    }
+    cx.emit(SettingsChanged::SettingsUpdated);
+  });
+  docker_state(cx).update(cx, |_, cx| cx.emit(StateChanged::ContainersUpdated));
+}
+
+const USAGE_SAMPLES: usize = 60;
+
+/// Ask the engine what takes how much space. It has to look at every file, so
+/// this is not for repeating.
+pub fn refresh_disk_usage(cx: &mut App) {
+  let measured = ask_docker(cx, |docker| async move { docker.get_disk_usage().await });
+  cx.spawn(async move |cx| {
+    if let Ok(measured) = measured.await {
+      cx.update(|cx| {
+        docker_state(cx).update(cx, |state, cx| {
+          state.disk_usage = Some(measured);
+          cx.emit(StateChanged::ContainerDetailsUpdated);
+        });
+      });
+    }
+  })
+  .detach();
+}
+
 /// Measure every running container.
 pub fn refresh_container_usage(cx: &mut App) {
   let measured = ask_docker(cx, |docker| async move { docker.get_all_container_stats().await });
@@ -256,19 +287,34 @@ pub fn refresh_container_usage(cx: &mut App) {
     let Ok(measured) = measured.await else { return };
     cx.update(|cx| {
       docker_state(cx).update(cx, |state, cx| {
-        state.container_usage = measured
-          .container_stats
-          .iter()
-          .map(|stats| {
-            let usage = ContainerUsage {
-              cpu_percent: state.container_sampler.sample(stats).map(|rate| rate.cpu_percent),
-              memory: stats.memory_usage,
-            };
-            (stats.id.clone(), usage)
-          })
-          .collect();
+        let mut total = UsageTotal::default();
+        let mut is_compared = false;
+        state.container_usage.clear();
+        for stats in &measured.container_stats {
+          let rate = state.container_sampler.sample(stats);
+          let usage = ContainerUsage {
+            cpu_percent: rate.map(|rate| rate.cpu_percent),
+            memory: stats.memory_usage,
+            network: rate.map(|rate| rate.network_bytes_per_sec),
+            disk: rate.map(|rate| rate.disk_bytes_per_sec),
+          };
+          is_compared |= rate.is_some();
+          let rate = rate.unwrap_or_default();
+          total.cpu_percent += rate.cpu_percent;
+          total.memory += usage.memory;
+          total.network += rate.network_bytes_per_sec;
+          total.disk += rate.disk_bytes_per_sec;
+          state.container_usage.insert(stats.id.clone(), usage);
+        }
         let usage = &state.container_usage;
         state.container_sampler.retain(|id| usage.contains_key(id));
+        // The first measurement has nothing to be compared with.
+        if is_compared {
+          state.usage_totals.push_back(total);
+          if state.usage_totals.len() > USAGE_SAMPLES {
+            state.usage_totals.pop_front();
+          }
+        }
         cx.emit(StateChanged::ContainerDetailsUpdated);
       });
     });

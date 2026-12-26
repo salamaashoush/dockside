@@ -10,7 +10,8 @@ use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, d
 use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, Noun, Pane, Resource, Section,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, Noun, Pane, Resource, Section,
+  delete_ticked,
 };
 
 /// Containers that mount the volume, running or not.
@@ -122,6 +123,25 @@ impl Resource for VolumeInfo {
       Action::new("Delete…", AppIcon::Trash, {
         let name = name();
         move |window, cx| Destructive::DeleteVolume { name: name.clone() }.request(window, cx)
+      })
+      .destructive(),
+    ]
+  }
+
+  fn bulk_actions() -> Vec<BulkAction> {
+    vec![
+      BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
+        delete_ticked::<Self>(
+          &ids,
+          "All data in them is permanently lost.",
+          |volume| {
+            Some(Destructive::DeleteVolume {
+              name: volume.name.clone(),
+            })
+          },
+          window,
+          cx,
+        );
       })
       .destructive(),
     ]

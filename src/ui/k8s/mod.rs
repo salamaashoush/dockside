@@ -29,9 +29,10 @@ use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, LoadState, ObjectRef, StateChanged, StoredObject, docker_state};
 use crate::ui::components::{Tone, render_k8s_error};
-use crate::ui::destructive::Destructive;
+use crate::ui::destructive::{Destructive, shared_consequence};
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, YamlPane, YamlSource,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, YamlPane, YamlSource,
+  delete_ticked,
 };
 
 /// What sets one kind of object apart. Everything common to all kinds, such
@@ -179,6 +180,23 @@ impl<T: ObjectScreen> Resource for T {
       );
     }
     actions
+  }
+
+  fn bulk_actions() -> Vec<BulkAction> {
+    vec![
+      BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
+        let delete = |item: &Self| {
+          let object = ObjectRef::of(item);
+          (!is_system(&object)).then_some(Destructive::DeleteK8s {
+            kind: object.kind,
+            name: object.name,
+            namespace: object.namespace,
+          })
+        };
+        delete_ticked(&ids, shared_consequence(T::KIND), delete, window, cx);
+      })
+      .destructive(),
+    ]
   }
 
   fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {

@@ -18,7 +18,7 @@ pub use distro::{Distro, JoinGuide, join_guide};
 pub use drain::DrainOutcome;
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
 pub use object::{Age, ClusterObject, PodSelector};
-pub use prune::{ClusterPrune, ClusterPruneResult};
+pub use prune::ClusterPruneResult;
 pub use session::{ClusterPool, ClusterSession};
 pub use types::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,

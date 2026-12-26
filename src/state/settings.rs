@@ -359,6 +359,9 @@ pub struct AppSettings {
   /// Prompt before destructive actions (delete container, prune, etc.).
   #[serde(default = "default_true")]
   pub confirm_destructive: bool,
+  /// List the containers a cluster runs its pods in along with the others.
+  #[serde(default)]
+  pub show_kubernetes_containers: bool,
   /// Show desktop notifications for completed background tasks.
   #[serde(default = "default_true")]
   pub show_notifications: bool,
@@ -479,6 +482,7 @@ impl Default for AppSettings {
       external_editor: ExternalEditor::default(),
       editor_wait_close: false,
       confirm_destructive: true,
+      show_kubernetes_containers: false,
       show_notifications: true,
       default_pull_platform: String::new(),
       kubeconfig_path: String::new(),
@@ -674,6 +678,7 @@ mod tests {
       external_editor: ExternalEditor::Cursor,
       editor_wait_close: false,
       confirm_destructive: true,
+      show_kubernetes_containers: false,
       show_notifications: true,
       default_pull_platform: String::new(),
       kubeconfig_path: String::new(),

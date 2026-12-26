@@ -1,7 +1,6 @@
 //! Removes unused Docker resources and selected Kubernetes objects.
 
 use dockside_core::docker::PruneResult;
-use dockside_core::kubernetes::ClusterPrune;
 use gpui_kit::{App, Entity, Task};
 use tokio::task::JoinError;
 
@@ -23,16 +22,12 @@ pub fn prune(view: Entity<PruneView>, options: &PruneOptions, cx: &mut App) {
   });
 
   let docker = options.wants_docker().then(|| prune_docker(options, cx));
-  let cluster_prune = ClusterPrune {
-    namespace: selected_namespace(cx),
-    finished_pods: options.prune_k8s_pods,
-    all_pods: options.prune_k8s_pods && options.prune_k8s_pods_all,
-    deployments: options.prune_k8s_deployments,
-    services: options.prune_k8s_services,
-  };
-  let cluster = options
-    .wants_kubernetes()
-    .then(|| with_cluster(cx, move |client| async move { Ok(client.prune(&cluster_prune).await) }));
+  let namespace = selected_namespace(cx);
+  let cluster = options.finished_pods.then(|| {
+    with_cluster(cx, move |client| async move {
+      Ok(client.prune_finished_pods(namespace.as_deref()).await)
+    })
+  });
 
   cx.spawn(async move |cx| {
     let mut result = PruneResult::default();
@@ -46,8 +41,6 @@ pub fn prune(view: Entity<PruneView>, options: &PruneOptions, cx: &mut App) {
       match cluster.await.unwrap_or_else(|e| Err(e.into())) {
         Ok(pruned) => {
           result.pods_deleted = pruned.pods;
-          result.deployments_deleted = pruned.deployments;
-          result.services_deleted = pruned.services;
           result.failures.extend(pruned.failures);
         }
         Err(err) => result.failures.push(format!("Kubernetes: {err:#}")),
@@ -77,8 +70,6 @@ pub fn prune(view: Entity<PruneView>, options: &PruneOptions, cx: &mut App) {
       refresh_volumes(cx);
       refresh_networks(cx);
       crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Pod, cx);
-      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Service, cx);
-      crate::services::refresh_kind(dockside_core::kubernetes::K8sKind::Deployment, cx);
     });
   })
   .detach();
@@ -101,7 +92,7 @@ fn prune_docker(options: &PruneOptions, cx: &mut App) -> Task<Result<anyhow::Res
       result.merge("images", docker.prune_images(options.images_dangling_only).await);
     }
     if options.prune_volumes {
-      result.merge("volumes", docker.prune_volumes().await);
+      result.merge("volumes", docker.prune_volumes(options.volumes_named).await);
     }
     if options.prune_networks {
       result.merge("networks", docker.prune_networks().await);

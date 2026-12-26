@@ -3,7 +3,7 @@
 
 pub mod build_image;
 mod container_dialogs;
-mod containers;
+pub(crate) mod containers;
 pub mod create_container;
 pub mod create_network;
 pub mod create_volume;
@@ -20,7 +20,9 @@ mod volumes;
 
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button};
-use gpui_kit::{App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*};
+use gpui_kit::{
+  AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*,
+};
 
 use crate::assets::AppIcon;
 use crate::services;
@@ -30,6 +32,8 @@ use crate::ui::resource::{Action, Resource, ResourceScreen};
 
 pub struct DockerPage<R: Resource> {
   title: &'static str,
+  /// Shown between the header and the list.
+  above: Option<fn(&App) -> AnyElement>,
   content: Entity<ResourceScreen<R>>,
   _state: Subscription,
 }
@@ -38,16 +42,28 @@ impl<R: Resource> DockerPage<R> {
   pub fn new(title: &'static str, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
     Self {
       title,
+      above: None,
       content: cx.new(|cx| ResourceScreen::new(window, cx)),
       _state: cx.subscribe(&docker_state(cx), |_, _, event, cx| {
         if matches!(
           event,
-          StateChanged::MachinesUpdated | StateChanged::RuntimeSwitched { .. } | StateChanged::Loading
+          StateChanged::MachinesUpdated
+            | StateChanged::RuntimeSwitched { .. }
+            | StateChanged::Loading
+            | StateChanged::ContainerDetailsUpdated
         ) {
           cx.notify();
         }
       }),
     }
+  }
+}
+
+impl<R: Resource> DockerPage<R> {
+  #[must_use]
+  pub fn above(mut self, content: fn(&App) -> AnyElement) -> Self {
+    self.above = Some(content);
+    self
   }
 }
 
@@ -62,12 +78,13 @@ impl<R: Resource> Render for DockerPage<R> {
         engine_selector(cx),
         cx,
       ))
+      .children(self.above.map(|above| above(cx)))
       .child(div().flex_1().min_h_0().child(self.content.clone()))
   }
 }
 
 /// Shows which engine the page belongs to and switches to another.
-fn engine_selector(cx: &App) -> impl IntoElement + use<> {
+pub(crate) fn engine_selector(cx: &App) -> impl IntoElement + use<> {
   let state = docker_state(cx).read(cx);
   let tone = if state.docker_info.is_some() {
     Tone::Success

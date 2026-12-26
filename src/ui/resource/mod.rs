@@ -16,6 +16,7 @@ mod yaml;
 
 use std::cmp::Ordering;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::component::Icon;
 use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
@@ -30,8 +31,10 @@ pub use stats::{History, stat_card, stat_cards};
 pub use yaml::{YamlPane, YamlSource};
 
 use crate::assets::AppIcon;
+use crate::services;
 use crate::state::{DetailTab, LoadState, StateChanged};
 use crate::ui::components::{Tone, render_error};
+use crate::ui::destructive::Destructive;
 
 /// How a kind of resource is named in the interface.
 #[derive(Debug, Clone, Copy)]
@@ -251,6 +254,25 @@ impl Pane {
   }
 }
 
+/// Delete every ticked row. `delete` says how to delete one, or `None` for a
+/// row that has to stay.
+pub fn delete_ticked<R: Resource>(
+  ids: &[String],
+  consequence: &'static str,
+  delete: impl Fn(&R) -> Option<Destructive>,
+  window: &mut Window,
+  cx: &mut App,
+) {
+  let ticked = R::all(cx)
+    .into_iter()
+    .filter(|row| ids.iter().any(|id| *id == *row.id()));
+  let items = ticked.filter_map(|row| delete(&row)).collect();
+  match Destructive::several(R::NOUN.many, consequence, items) {
+    Some(delete) => delete.request(window, cx),
+    None => services::report_failure(format!("None of these {} can be deleted", R::NOUN.many), cx),
+  }
+}
+
 pub struct Create {
   pub label: &'static str,
   pub open: fn(&mut Window, &mut App),
@@ -307,6 +329,10 @@ pub trait Resource: Clone + 'static {
   /// Called regularly while the screen is visible, for measurements that no
   /// event announces.
   fn poll(_cx: &mut App) {}
+  /// How long to wait between two calls of [`poll`](Self::poll).
+  fn poll_interval(_cx: &App) -> Duration {
+    Duration::from_secs(15)
+  }
   fn selected_id(cx: &App) -> Option<SharedString>;
   fn select(selected: Option<&Self>, cx: &mut App);
   /// Whether `event` can change the list or the selection.

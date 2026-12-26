@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu;
@@ -24,9 +23,6 @@ use crate::assets::AppIcon;
 use crate::keybindings::FocusSearch;
 use crate::state::{DetailTab, LoadState, StateChanged, docker_state};
 use crate::ui::components::render_loading;
-
-/// How often a visible screen updates ages and measurements.
-const CLOCK: Duration = Duration::from_secs(15);
 
 pub struct ResourceScreen<R: Resource> {
   table: Entity<TableState<ResourceTable<R>>>,
@@ -86,7 +82,8 @@ impl<R: Resource> ResourceScreen<R> {
       _subscriptions: subscriptions,
       _clock: cx.spawn(async move |this, cx| {
         loop {
-          cx.background_executor().timer(CLOCK).await;
+          let interval = cx.update(|cx| R::poll_interval(cx));
+          cx.background_executor().timer(interval).await;
           let ticked = this.update(cx, |this, cx| {
             if std::mem::take(&mut this.is_visible) {
               R::poll(cx);

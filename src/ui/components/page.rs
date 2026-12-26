@@ -216,53 +216,6 @@ pub fn setting_group(title: impl Into<SharedString>, rows: Vec<AnyElement>, cx: 
     )
 }
 
-/// Centered empty state: icon, title, description and optional actions.
-pub fn empty_state(
-  icon: impl Into<Icon>,
-  title: impl Into<SharedString>,
-  description: impl Into<SharedString>,
-  actions: Vec<AnyElement>,
-  cx: &App,
-) -> gpui_kit::Div {
-  let colors = cx.theme().colors;
-  v_flex()
-    .size_full()
-    .items_center()
-    .justify_center()
-    .gap(px(12.))
-    .p(px(32.))
-    .child(
-      div()
-        .size(px(56.))
-        .rounded(px(14.))
-        .bg(colors.sidebar)
-        .border_1()
-        .border_color(colors.border)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(icon.into().size(px(24.)).text_color(colors.muted_foreground)),
-    )
-    .child(
-      div()
-        .text_base()
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.foreground)
-        .child(title.into()),
-    )
-    .child(
-      div()
-        .max_w(px(420.))
-        .text_sm()
-        .text_center()
-        .text_color(colors.muted_foreground)
-        .child(description.into()),
-    )
-    .when(!actions.is_empty(), |el| {
-      el.child(h_flex().pt(px(4.)).gap(px(8.)).children(actions))
-    })
-}
-
 /// Clickable chip that opens a URL, used for published ports.
 pub fn link_chip(
   id: impl Into<ElementId>,

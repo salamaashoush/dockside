@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use super::DetailTab;
 use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
 use dockside_core::colima::{ColimaConfig, ColimaVm, Machine, MachineId, VmOsInfo};
-use dockside_core::docker::{ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
+use dockside_core::docker::{ContainerInfo, DiskUsageSummary, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
   NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
@@ -105,6 +105,19 @@ pub struct ContainerUsage {
   /// `None` until there are two measurements to compare.
   pub cpu_percent: Option<f64>,
   pub memory: u64,
+  /// In bytes per second, both ways together.
+  pub network: Option<f64>,
+  pub disk: Option<f64>,
+}
+
+/// What all running containers use together, at one moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UsageTotal {
+  /// Of one processor, so several can add up to more than 100.
+  pub cpu_percent: f64,
+  pub memory: u64,
+  pub network: f64,
+  pub disk: f64,
 }
 
 /// What inspecting an image adds to its entry in the list.
@@ -198,6 +211,9 @@ pub struct DockerState {
   pub containers: Vec<ContainerInfo>,
   /// By container ID, as last measured and inspected.
   pub container_usage: HashMap<String, ContainerUsage>,
+  /// The latest totals, oldest first.
+  pub usage_totals: VecDeque<UsageTotal>,
+  pub disk_usage: Option<DiskUsageSummary>,
   pub container_extras: HashMap<String, dockside_core::docker::ContainerExtras>,
   /// Remembers the last measurement, which usage is relative to.
   pub container_sampler: dockside_core::docker::StatsSampler,
@@ -299,6 +315,8 @@ impl DockerState {
       docker_error: None,
       containers: Vec::new(),
       container_usage: HashMap::new(),
+      usage_totals: VecDeque::new(),
+      disk_usage: None,
       container_extras: HashMap::new(),
       container_sampler: dockside_core::docker::StatsSampler::default(),
       images: Vec::new(),

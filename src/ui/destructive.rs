@@ -30,6 +30,20 @@ fn consequence(kind: K8sKind) -> &'static str {
   }
 }
 
+/// [`consequence`] of deleting several.
+pub fn shared_consequence(kind: K8sKind) -> &'static str {
+  match kind {
+    K8sKind::Pod => "Controllers start replacements for the pods they manage.",
+    K8sKind::Deployment | K8sKind::StatefulSet | K8sKind::DaemonSet => "Their pods will be terminated.",
+    K8sKind::Job => "Their pods and logs will be removed.",
+    K8sKind::CronJob => "No further runs will be scheduled.",
+    K8sKind::Service => "Clients using them will lose their connection.",
+    K8sKind::Ingress => "Their hosts will stop routing to the cluster.",
+    K8sKind::Pvc => "The data on their volumes may be deleted with them.",
+    K8sKind::Secret | K8sKind::ConfigMap => "Pods that reference them may fail to start.",
+  }
+}
+
 fn delete_object(kind: K8sKind, name: &str, namespace: String, cx: &mut App) {
   match kind {
     K8sKind::Pod => services::delete_object::<PodInfo>(name, namespace, cx),
@@ -51,10 +65,6 @@ pub enum Destructive {
   DeleteContainer {
     id: String,
     name: String,
-  },
-  /// Every container ticked in the list.
-  DeleteContainers {
-    ids: Vec<String>,
   },
   KillContainer {
     id: String,
@@ -80,8 +90,16 @@ pub enum Destructive {
   DeleteMachineData {
     name: String,
   },
-  DeleteModels {
-    models: Vec<(RunnerKind, String)>,
+  DeleteModel {
+    runner: RunnerKind,
+    name: String,
+  },
+  /// Every ticked row of a list.
+  Several {
+    /// What they are called, such as `volumes`.
+    many: &'static str,
+    consequence: &'static str,
+    items: Vec<Destructive>,
   },
   RemoveModelRunner {
     with_models: bool,
@@ -160,8 +178,9 @@ impl Destructive {
       Selection::Project(name) => Some(Self::ComposeDown { project: name.clone() }),
       Selection::Cluster(name) => Some(Self::RemoveKubeContext { name: name.clone() }),
       Selection::Namespace(name) => Some(Self::DeleteNamespace { name: name.clone() }),
-      Selection::Model { runner, name } => Some(Self::DeleteModels {
-        models: vec![(*runner, name.clone())],
+      Selection::Model { runner, name } => Some(Self::DeleteModel {
+        runner: *runner,
+        name: name.clone(),
       }),
       Selection::Machine(MachineId::Host) | Selection::Node(_) | Selection::Event(_) | Selection::None => None,
     }
@@ -172,16 +191,6 @@ impl Destructive {
       Self::DeleteContainer { name, .. } => (
         format!("Delete container “{name}”?"),
         "Files written inside it are lost. Named volumes are kept.".into(),
-        "Delete",
-      ),
-      Self::DeleteContainers { ids } if ids.len() == 1 => (
-        "Delete 1 selected container?".into(),
-        "Files written inside it are lost. Named volumes are kept.".into(),
-        "Delete",
-      ),
-      Self::DeleteContainers { ids } => (
-        format!("Delete {} selected containers?", ids.len()),
-        "Files written inside them are lost. Named volumes are kept.".into(),
         "Delete",
       ),
       Self::KillContainer { name, .. } => (
@@ -219,12 +228,19 @@ impl Destructive {
         "Every container, image and volume inside it is permanently lost.".into(),
         "Delete everything",
       ),
-      Self::DeleteModels { models } => (
-        match models.as_slice() {
-          [(_, name)] => format!("Delete model “{name}”?"),
-          _ => format!("Delete {} selected models?", models.len()),
-        },
+      Self::DeleteModel { name, .. } => (
+        format!("Delete model “{name}”?"),
         "Using it again means downloading it again.".into(),
+        "Delete",
+      ),
+      Self::Several { items, .. } if items.len() == 1 => return items[0].prompt(),
+      Self::Several {
+        many,
+        consequence,
+        items,
+      } => (
+        format!("Delete {} {many}?", items.len()),
+        (*consequence).into(),
         "Delete",
       ),
       Self::RemoveModelRunner { with_models: false } => (
@@ -280,6 +296,15 @@ impl Destructive {
     }
   }
 
+  /// Everything in `items` at once. `None` when there is nothing to delete.
+  pub fn several(many: &'static str, consequence: &'static str, items: Vec<Self>) -> Option<Self> {
+    (!items.is_empty()).then_some(Self::Several {
+      many,
+      consequence,
+      items,
+    })
+  }
+
   /// Confirm with the user, then carry it out.
   pub fn request(self, window: &mut Window, cx: &mut App) {
     let prompt = self.prompt();
@@ -289,11 +314,6 @@ impl Destructive {
   fn run(self, cx: &mut App) {
     match self {
       Self::DeleteContainer { id, .. } => services::delete_container(id, cx),
-      Self::DeleteContainers { ids } => {
-        for id in ids {
-          services::delete_container(id, cx);
-        }
-      }
       Self::KillContainer { id, .. } => services::kill_container(id, cx),
       Self::DeleteImage { id, .. } => services::delete_image(id, cx),
       Self::DeleteVolume { name } => services::delete_volume(name, cx),
@@ -301,9 +321,10 @@ impl Destructive {
       Self::ComposeDown { project } => services::compose_down(project, cx),
       Self::DeleteMachine { name } => services::delete_machine(&name, false, cx),
       Self::DeleteMachineData { name } => services::delete_machine(&name, true, cx),
-      Self::DeleteModels { models } => {
-        for (runner, name) in models {
-          services::delete_model(runner, name, cx);
+      Self::DeleteModel { runner, name } => services::delete_model(runner, name, cx),
+      Self::Several { items, .. } => {
+        for item in items {
+          item.run(cx);
         }
       }
       Self::RemoveModelRunner { with_models } => services::remove_model_runner(with_models, cx),
@@ -360,6 +381,17 @@ mod tests {
     .prompt();
     assert_eq!(prompt.title, "Delete volume claim “data-0”?");
     assert!(prompt.consequence.starts_with("In namespace shop."));
+  }
+
+  #[test]
+  fn several_items_are_asked_about_once() {
+    let volume = |name: &str| Destructive::DeleteVolume { name: name.into() };
+    let several = |items| Destructive::several("volumes", "All data in them is permanently lost.", items);
+    assert_eq!(several(Vec::new()), None);
+    assert_eq!(several(vec![volume("a")]).unwrap().prompt(), volume("a").prompt());
+    let prompt = several(vec![volume("a"), volume("b")]).unwrap().prompt();
+    assert_eq!(prompt.title, "Delete 2 volumes?");
+    assert_eq!(prompt.consequence, "All data in them is permanently lost.");
   }
 
   #[test]

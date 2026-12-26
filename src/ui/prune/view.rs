@@ -31,11 +31,9 @@ pub struct PruneOptions {
   pub prune_build_cache: bool,
   pub build_cache_all: bool,
   pub images_dangling_only: bool,
-  // Kubernetes options
-  pub prune_k8s_pods: bool,
-  pub prune_k8s_pods_all: bool, // If true, delete all pods; if false, only completed/failed
-  pub prune_k8s_deployments: bool,
-  pub prune_k8s_services: bool,
+  /// Volumes somebody gave a name, too.
+  pub volumes_named: bool,
+  pub finished_pods: bool,
 }
 
 impl PruneOptions {
@@ -43,35 +41,31 @@ impl PruneOptions {
     self.prune_containers || self.prune_images || self.prune_volumes || self.prune_networks || self.prune_build_cache
   }
 
-  pub fn wants_kubernetes(&self) -> bool {
-    self.prune_k8s_pods || self.prune_k8s_deployments || self.prune_k8s_services
-  }
-
   /// `scope` names the cluster and namespace Kubernetes objects come from.
   fn prompt(&self, scope: &str) -> Prompt {
-    let all_pods = self.prune_k8s_pods && self.prune_k8s_pods_all;
     let targets: Vec<&str> = [
       (self.prune_containers, "stopped containers"),
       (self.prune_images && self.images_dangling_only, "untagged images"),
       (self.prune_images && !self.images_dangling_only, "all unused images"),
-      (self.prune_volumes, "unused volumes and their data"),
+      (
+        self.prune_volumes && !self.volumes_named,
+        "unnamed volumes no container uses",
+      ),
+      (
+        self.prune_volumes && self.volumes_named,
+        "every volume no container uses, with its data",
+      ),
       (self.prune_networks, "unused networks"),
       (self.prune_build_cache, "build cache"),
-      (all_pods, "all pods"),
-      (self.prune_k8s_pods && !all_pods, "finished pods"),
-      (self.prune_k8s_deployments, "all deployments"),
-      (self.prune_k8s_services, "all services"),
+      (self.finished_pods, "finished pods"),
     ]
     .into_iter()
     .filter_map(|(selected, name)| selected.then_some(name))
     .collect();
     Prompt {
       title: "Prune selected resources?".into(),
-      consequence: if self.wants_kubernetes() {
-        format!(
-          "Permanently removes {}. Kubernetes objects come from {scope}.",
-          targets.join(", ")
-        )
+      consequence: if self.finished_pods {
+        format!("Permanently removes {}. Pods come from {scope}.", targets.join(", "))
       } else {
         format!("Permanently removes {}.", targets.join(", "))
       },
@@ -80,14 +74,7 @@ impl PruneOptions {
   }
 
   pub fn is_empty(&self) -> bool {
-    !self.prune_containers
-      && !self.prune_images
-      && !self.prune_volumes
-      && !self.prune_networks
-      && !self.prune_build_cache
-      && !self.prune_k8s_pods
-      && !self.prune_k8s_deployments
-      && !self.prune_k8s_services
+    !self.wants_docker() && !self.finished_pods
   }
 }
 
@@ -237,10 +224,11 @@ impl PruneView {
     if o.prune_containers {
       total += u.containers_reclaimable;
     }
-    if o.prune_images {
+    // The engine doesn't say how much of it is untagged or unnamed.
+    if o.prune_images && !o.images_dangling_only {
       total += u.images_reclaimable;
     }
-    if o.prune_volumes {
+    if o.prune_volumes && o.volumes_named {
       total += u.volumes_reclaimable;
     }
     if o.prune_build_cache {
@@ -320,6 +308,7 @@ impl Render for PruneView {
 
     let toggle = |id: &'static str, checked: bool, apply: fn(&mut PruneOptions, bool), cx: &mut Context<'_, Self>| {
       Switch::new(id)
+        .accessibility_label(id)
         .checked(checked)
         .on_click(cx.listener(move |this, c: &bool, _w, cx| {
           apply(&mut this.options, *c);
@@ -353,7 +342,12 @@ impl Render for PruneView {
           "Remove every container that is not running",
           reclaim(|u| u.containers_reclaimable),
         )),
-        toggle("containers", o.prune_containers, |o, c| o.prune_containers = c, cx),
+        toggle(
+          "Stopped containers",
+          o.prune_containers,
+          |o, c| o.prune_containers = c,
+          cx,
+        ),
         cx,
       )
       .into_any_element(),
@@ -361,9 +355,9 @@ impl Render for PruneView {
         "Unused images",
         Some(&describe(
           "Remove images no container uses",
-          reclaim(|u| u.images_reclaimable),
+          reclaim(|u| u.images_reclaimable).filter(|_| !o.images_dangling_only),
         )),
-        toggle("images", o.prune_images, |o, c| o.prune_images = c, cx),
+        toggle("Unused images", o.prune_images, |o, c| o.prune_images = c, cx),
         cx,
       )
       .into_any_element(),
@@ -373,7 +367,7 @@ impl Render for PruneView {
         "Only dangling images",
         Some("Keep tagged images, remove untagged layers only"),
         toggle(
-          "dangling-only",
+          "Only dangling images",
           o.images_dangling_only,
           |o, c| o.images_dangling_only = c,
           cx,
@@ -385,22 +379,32 @@ impl Render for PruneView {
       setting_row(
         "Unused volumes",
         Some(&describe(
-          "Remove volumes no container mounts",
-          reclaim(|u| u.volumes_reclaimable),
+          "Remove volumes no container uses",
+          reclaim(|u| u.volumes_reclaimable).filter(|_| o.volumes_named),
         )),
-        toggle("volumes", o.prune_volumes, |o, c| o.prune_volumes = c, cx),
+        toggle("Unused volumes", o.prune_volumes, |o, c| o.prune_volumes = c, cx),
         cx,
       )
       .into_any_element(),
     );
     if o.prune_volumes {
-      docker_rows.push(warn("Removing volumes permanently deletes the data stored in them."));
+      docker_rows.push(nested(setting_row(
+        "Include named volumes",
+        Some("Otherwise only volumes that were created without a name are removed"),
+        toggle("Include named volumes", o.volumes_named, |o, c| o.volumes_named = c, cx),
+        cx,
+      )));
+      if o.volumes_named {
+        docker_rows.push(warn(
+          "Named volumes usually hold data somebody wants to keep, such as databases.",
+        ));
+      }
     }
     docker_rows.push(
       setting_row(
         "Unused networks",
         Some("Remove user-defined networks with no attached containers"),
-        toggle("networks", o.prune_networks, |o, c| o.prune_networks = c, cx),
+        toggle("Unused networks", o.prune_networks, |o, c| o.prune_networks = c, cx),
         cx,
       )
       .into_any_element(),
@@ -413,7 +417,7 @@ impl Render for PruneView {
           reclaim(|u| u.build_cache_reclaimable),
         )),
         toggle(
-          "build-cache",
+          "Build cache",
           o.prune_build_cache,
           |o, c| {
             o.prune_build_cache = c;
@@ -431,79 +435,28 @@ impl Render for PruneView {
       docker_rows.push(nested(setting_row(
         "Include in-use cache",
         Some("Remove all build cache, forcing full rebuilds"),
-        toggle("build-cache-all", o.build_cache_all, |o, c| o.build_cache_all = c, cx),
+        toggle(
+          "Include in-use cache",
+          o.build_cache_all,
+          |o, c| o.build_cache_all = c,
+          cx,
+        ),
         cx,
       )));
     }
 
     let k8s_group = kubernetes_enabled.then(|| {
-      let mut rows: Vec<AnyElement> = vec![
-        setting_row(
-          "Finished pods",
-          Some("Remove completed and failed pods"),
-          toggle(
-            "k8s-pods",
-            o.prune_k8s_pods,
-            |o, c| {
-              o.prune_k8s_pods = c;
-              if !c {
-                o.prune_k8s_pods_all = false;
-              }
-            },
-            cx,
-          ),
-          cx,
-        )
-        .into_any_element(),
-      ];
-      if o.prune_k8s_pods {
-        rows.push(nested(setting_row(
-          "Include running pods",
-          Some("Delete every pod, including running workloads"),
-          toggle(
-            "k8s-pods-all",
-            o.prune_k8s_pods_all,
-            |o, c| o.prune_k8s_pods_all = c,
-            cx,
-          ),
-          cx,
-        )));
-        if o.prune_k8s_pods_all {
-          rows.push(warn("This deletes all pods, including running workloads."));
-        }
-      }
-      rows.push(
-        setting_row(
-          "Deployments",
-          Some("Remove every deployment and its pods"),
-          toggle(
-            "k8s-deployments",
-            o.prune_k8s_deployments,
-            |o, c| o.prune_k8s_deployments = c,
-            cx,
-          ),
-          cx,
-        )
-        .into_any_element(),
+      let row = setting_row(
+        "Finished pods",
+        Some("Remove pods that completed or failed"),
+        toggle("Finished pods", o.finished_pods, |o, c| o.finished_pods = c, cx),
+        cx,
       );
-      if o.prune_k8s_deployments {
-        rows.push(warn("Deleting deployments also deletes their pods."));
-      }
-      rows.push(
-        setting_row(
-          "Services",
-          Some("Remove every service"),
-          toggle(
-            "k8s-services",
-            o.prune_k8s_services,
-            |o, c| o.prune_k8s_services = c,
-            cx,
-          ),
-          cx,
-        )
-        .into_any_element(),
-      );
-      setting_group(format!("Kubernetes, {}", cluster_scope(cx)), rows, cx)
+      setting_group(
+        format!("Kubernetes, {}", cluster_scope(cx)),
+        vec![row.into_any_element()],
+        cx,
+      )
     });
 
     let prune_label = if is_loading {
@@ -578,10 +531,8 @@ mod tests {
     assert!(!options.prune_volumes);
     assert!(!options.prune_networks);
     assert!(!options.images_dangling_only);
-    assert!(!options.prune_k8s_pods);
-    assert!(!options.prune_k8s_pods_all);
-    assert!(!options.prune_k8s_deployments);
-    assert!(!options.prune_k8s_services);
+    assert!(!options.volumes_named);
+    assert!(!options.finished_pods);
   }
 
   #[test]
@@ -613,23 +564,11 @@ mod tests {
     };
     assert!(!with_networks.is_empty());
 
-    let with_k8s_pods = PruneOptions {
-      prune_k8s_pods: true,
+    let with_pods = PruneOptions {
+      finished_pods: true,
       ..Default::default()
     };
-    assert!(!with_k8s_pods.is_empty());
-
-    let with_k8s_deployments = PruneOptions {
-      prune_k8s_deployments: true,
-      ..Default::default()
-    };
-    assert!(!with_k8s_deployments.is_empty());
-
-    let with_k8s_services = PruneOptions {
-      prune_k8s_services: true,
-      ..Default::default()
-    };
-    assert!(!with_k8s_services.is_empty());
+    assert!(!with_pods.is_empty());
   }
 
   #[test]
@@ -647,6 +586,17 @@ mod tests {
     assert!(options.prune_networks);
     assert!(options.images_dangling_only);
     assert!(!options.prune_volumes);
+  }
+
+  #[test]
+  fn the_prompt_says_which_volumes() {
+    let mut options = PruneOptions {
+      prune_volumes: true,
+      ..PruneOptions::default()
+    };
+    assert!(options.prompt("").consequence.contains("unnamed volumes"));
+    options.volumes_named = true;
+    assert!(options.prompt("").consequence.contains("every volume"));
   }
 
   #[test]

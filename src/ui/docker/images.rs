@@ -10,7 +10,8 @@ use crate::ui::components::{Tone, render_install_hint, render_loading};
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, RowTable, Section, message, pane_toolbar,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, RowTable, Section, delete_ticked, message,
+  pane_toolbar,
 };
 
 /// Containers made from the image, running or not.
@@ -221,6 +222,26 @@ impl Resource for ImageInfo {
       Action::new("Build…", IconName::Frame, dialogs::open_build_image_dialog),
       Action::new("Load from file…", IconName::Inbox, dialogs::prompt_load_image_tarball),
       Action::new("Scan all", IconName::Eye, |_, cx| services::scan_all_images(cx)),
+    ]
+  }
+
+  fn bulk_actions() -> Vec<BulkAction> {
+    vec![
+      BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
+        delete_ticked::<Self>(
+          &ids,
+          "Using them again means pulling or rebuilding them.",
+          |image| {
+            Some(Destructive::DeleteImage {
+              id: image.id.clone(),
+              name: image.display_name(),
+            })
+          },
+          window,
+          cx,
+        );
+      })
+      .destructive(),
     ]
   }
 

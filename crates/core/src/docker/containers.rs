@@ -221,6 +221,14 @@ pub struct MountInfo {
   pub name: Option<String>,
 }
 
+impl ContainerInfo {
+  /// Whether a cluster on this engine made it. Its pods are the place to
+  /// manage it, and anything done to it here is undone there.
+  pub fn is_kubernetes(&self) -> bool {
+    self.labels.contains_key("io.kubernetes.pod.uid")
+  }
+}
+
 impl DockerClient {
   pub async fn list_containers(&self, all: bool) -> Result<Vec<ContainerInfo>> {
     let docker = self.client()?;

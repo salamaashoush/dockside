@@ -81,8 +81,6 @@ pub enum AppIcon {
   Logs,
   Files,
   Activity,
-  ChevronRight,
-  ChevronDown,
   // Platforms
   Kubernetes,
 }
@@ -118,8 +116,6 @@ impl IconNamed for AppIcon {
       Self::Logs => "icons/logs.svg",
       Self::Files => "icons/files.svg",
       Self::Activity => "icons/activity.svg",
-      Self::ChevronRight => "icons/chevron-right.svg",
-      Self::ChevronDown => "icons/chevron-down.svg",
       // Platforms
       Self::Kubernetes => "icons/kubernetes.svg",
     }

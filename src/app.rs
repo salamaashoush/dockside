@@ -25,7 +25,7 @@ use crate::keybindings::{
 use crate::assets::AppIcon;
 use crate::services::{DispatcherEvent, dispatcher, task_manager};
 use crate::state::{CurrentView, DetailTab, DockerState, ObjectRef, Selection, StateChanged, docker_state};
-use crate::ui::activity::ActivityMonitorView;
+use crate::ui::activity::{self, Consumer};
 use crate::ui::command_palette::{CommandPalette, CommandPaletteEvent, PaletteAction};
 use crate::ui::dashboard::DashboardView;
 use crate::ui::destructive::Destructive;
@@ -58,7 +58,7 @@ pub struct DocksideApp {
   volumes_view: Entity<DockerPage<VolumeInfo>>,
   images_view: Entity<DockerPage<ImageInfo>>,
   networks_view: Entity<DockerPage<NetworkInfo>>,
-  activity_view: Entity<ActivityMonitorView>,
+  activity_view: Entity<DockerPage<Consumer>>,
   settings_view: Entity<SettingsView>,
   models_view: Entity<DockerPage<ModelInfo>>,
   cluster_view: Entity<ClusterGroup>,
@@ -148,7 +148,7 @@ impl DocksideApp {
     let volumes_view = cx.new(|cx| DockerPage::new("Volumes", window, cx));
     let images_view = cx.new(|cx| DockerPage::new("Images", window, cx));
     let networks_view = cx.new(|cx| DockerPage::new("Networks", window, cx));
-    let activity_view = cx.new(|cx| ActivityMonitorView::new(window, cx));
+    let activity_view = cx.new(|cx| DockerPage::new("Activity", window, cx).above(activity::above));
     let settings_view = cx.new(SettingsView::new);
     let models_view = cx.new(|cx| DockerPage::new("Models", window, cx));
 
@@ -221,7 +221,7 @@ impl DocksideApp {
       )];
       ClusterGroup::new(tabs, cx)
     });
-    let dashboard_view = cx.new(|cx| DashboardView::new(window, cx));
+    let dashboard_view = cx.new(DashboardView::new);
 
     // Focus the app immediately so keyboard shortcuts work
     focus_handle.focus(window, cx);
@@ -745,7 +745,7 @@ impl DocksideApp {
                 SidebarGroup::new("General").child(
                     SidebarMenu::new()
                         .child(
-                            SidebarMenuItem::new("Activity Monitor")
+                            SidebarMenuItem::new("Activity")
                                 .icon(AppIcon::Activity)
                                 .active(current_view == CurrentView::ActivityMonitor)
                                 .on_click(cx.listener(|_this, _ev, _window, cx| {

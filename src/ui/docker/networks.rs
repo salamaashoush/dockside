@@ -14,7 +14,8 @@ use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, d
 use crate::ui::components::{Tone, status_dot};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, message, pane_scroll, pane_toolbar,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, delete_ticked, message,
+  pane_scroll, pane_toolbar,
 };
 
 fn subnet(network: &NetworkInfo) -> Option<&String> {
@@ -129,6 +130,26 @@ impl Resource for NetworkInfo {
       );
     }
     actions
+  }
+
+  fn bulk_actions() -> Vec<BulkAction> {
+    vec![
+      BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
+        delete_ticked::<Self>(
+          &ids,
+          "Containers will no longer be able to reach each other through them.",
+          |network| {
+            (!network.is_system_network()).then(|| Destructive::DeleteNetwork {
+              id: network.id.clone(),
+              name: network.name.clone(),
+            })
+          },
+          window,
+          cx,
+        );
+      })
+      .destructive(),
+    ]
   }
 
   fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {

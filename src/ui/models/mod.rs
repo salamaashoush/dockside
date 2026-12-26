@@ -17,19 +17,13 @@ use crate::services;
 use crate::state::{CurrentView, DetailTab, DockerRunner, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
-use crate::ui::resource::{Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, message};
+use crate::ui::resource::{
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, delete_ticked, message,
+};
 
 /// A model's name is only unique within its runner.
 fn id(runner: RunnerKind, name: &str) -> String {
   format!("{}/{name}", runner.name())
-}
-
-fn find(id: &str, cx: &App) -> Option<ModelInfo> {
-  let models = &docker_state(cx).read(cx).models;
-  models
-    .iter()
-    .find(|model| self::id(model.runner, &model.name) == id)
-    .cloned()
 }
 
 fn tokens(count: u64) -> String {
@@ -146,9 +140,7 @@ impl Resource for ModelInfo {
     actions.push(Action::new("Copy name", AppIcon::Copy, move |_, cx| {
       cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
     }));
-    let delete = Destructive::DeleteModels {
-      models: vec![(kind, name)],
-    };
+    let delete = Destructive::DeleteModel { runner: kind, name };
     actions.push(
       Action::new("Delete…", AppIcon::Trash, move |window, cx| {
         delete.clone().request(window, cx);
@@ -161,9 +153,14 @@ impl Resource for ModelInfo {
   fn bulk_actions() -> Vec<BulkAction> {
     vec![
       BulkAction::new("Delete…", AppIcon::Trash, |ids, window, cx| {
-        let models = ids.iter().filter_map(|id| find(id, cx));
-        let models = models.map(|model| (model.runner, model.name)).collect();
-        Destructive::DeleteModels { models }.request(window, cx);
+        let delete = |model: &Self| {
+          Some(Destructive::DeleteModel {
+            runner: model.runner,
+            name: model.name.clone(),
+          })
+        };
+        let consequence = "Using them again means downloading them again.";
+        delete_ticked(&ids, consequence, delete, window, cx);
       })
       .destructive(),
     ]
