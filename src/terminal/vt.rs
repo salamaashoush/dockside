@@ -8,7 +8,8 @@
 use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use libghostty_vt::key::{self, Key, Mods, OptionAsAlt};
@@ -16,10 +17,14 @@ use libghostty_vt::mode::Mode;
 use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
 use libghostty_vt::style::Underline;
 use libghostty_vt::terminal::{ScrollViewport, Terminal};
-use libghostty_vt::{color::Rgb, effect, paste};
+use libghostty_vt::{color::Rgb, effect, fmt::Formatter, mouse, paste, point, search};
 use portable_pty::{MasterPty, PtySize};
+use tokio::sync::oneshot;
 
-use super::content::{KeyInput, TerminalCell, TerminalContent, TerminalLine, TerminalShared};
+use super::content::{
+  KeyInput, MouseAction, MouseInput, TerminalCell, TerminalColors, TerminalContent, TerminalLine, TerminalShared,
+};
+use super::selection::RowSpan;
 
 /// libghostty also caps history by size, at a single page unless told
 /// otherwise. High enough that the line limit is the one that applies.
@@ -33,6 +38,9 @@ const CELL_PIXELS: (u32, u32) = (8, 16);
 /// never stops printing still gets drawn.
 const MAX_BATCH: usize = 64;
 
+/// How long to look for text before showing what was found so far.
+const SEARCH_SLICE: Duration = Duration::from_millis(8);
+
 pub(super) enum Cmd {
   /// Bytes to interpret and display.
   Output(Vec<u8>),
@@ -45,6 +53,14 @@ pub(super) enum Cmd {
   /// Move the viewport by `delta` rows; negative goes into history.
   ScrollDelta(isize),
   ScrollToBottom,
+  Mouse(MouseInput),
+  Colors(Box<TerminalColors>),
+  Find(String),
+  FindNext {
+    is_above: bool,
+  },
+  Clear,
+  ReadAll(oneshot::Sender<String>),
   Shutdown,
 }
 
@@ -75,6 +91,10 @@ struct Screen {
   rows: RowIterator<'static>,
   cells: CellIterator<'static>,
   encoder: key::Encoder<'static>,
+  mouse: mouse::Encoder<'static>,
+  /// While something is looked for.
+  search: Option<search::Search<'static>>,
+  match_buffer: search::MatchBuffer,
   size: (u16, u16),
 }
 
@@ -94,6 +114,9 @@ impl Screen {
       rows: RowIterator::new().context("creating row iterator")?,
       cells: CellIterator::new().context("creating cell iterator")?,
       encoder: key::Encoder::new().context("creating key encoder")?,
+      mouse: mouse::Encoder::new().context("creating mouse encoder")?,
+      search: None,
+      match_buffer: search::MatchBuffer::new(),
       size: (cols, rows),
     })
   }
@@ -109,6 +132,36 @@ impl Screen {
       .context("resizing terminal")?;
     self.size = (cols, rows);
     Ok(true)
+  }
+
+  /// What was looked for, in an otherwise empty screen.
+  fn found(&mut self) -> Result<TerminalContent> {
+    let Some(search) = &self.search else {
+      return Ok(TerminalContent::default());
+    };
+    let total = search.total_matches().context("counting matches")?;
+    let current = search.selected_index().context("reading the match")?;
+    let (terminal, size) = (&self.terminal, self.size);
+    let in_view = search
+      .viewport_matches(terminal, &mut self.match_buffer)
+      .context("reading matches")?;
+    let matches = in_view.flat_map(|found| Self::spans(terminal, size, &found)).collect();
+    let mut current_match = Vec::new();
+    if let Some(ix) = current {
+      let mut all = search
+        .matches(terminal, &mut self.match_buffer)
+        .context("reading matches")?;
+      current_match = all
+        .nth(ix)
+        .map(|found| Self::spans(terminal, size, &found))
+        .unwrap_or_default();
+    }
+    Ok(TerminalContent {
+      matches,
+      current_match,
+      found: (current, total),
+      ..TerminalContent::default()
+    })
   }
 
   /// Encode a key for the modes the running program has enabled, such as
@@ -181,6 +234,144 @@ impl Screen {
     Ok(out)
   }
 
+  /// What to tell a program about the mouse, which may be nothing.
+  fn encode_mouse(&mut self, input: MouseInput) -> Result<Vec<u8>> {
+    let mut mods = Mods::empty();
+    mods.set(Mods::CTRL, input.ctrl);
+    mods.set(Mods::ALT, input.alt);
+    mods.set(Mods::SHIFT, input.shift);
+    let button = match input.button {
+      Some(1) => Some(mouse::Button::Left),
+      Some(2) => Some(mouse::Button::Middle),
+      Some(3) => Some(mouse::Button::Right),
+      Some(4) => Some(mouse::Button::Four),
+      Some(5) => Some(mouse::Button::Five),
+      _ => None,
+    };
+    let (width, height) = CELL_PIXELS;
+    let mut event = mouse::Event::new().context("creating mouse event")?;
+    event
+      .set_action(match input.action {
+        MouseAction::Press => mouse::Action::Press,
+        MouseAction::Release => mouse::Action::Release,
+        MouseAction::Move => mouse::Action::Motion,
+      })
+      .set_button(button)
+      .set_mods(mods)
+      .set_position(mouse::Position {
+        x: middle_of(input.col, width),
+        y: middle_of(input.row, height),
+      });
+    let mut bytes = Vec::with_capacity(16);
+    self
+      .mouse
+      .set_options_from_terminal(&self.terminal)
+      .set_any_button_pressed(button.is_some() && input.action != MouseAction::Release)
+      .set_size(mouse::EncoderSize {
+        screen_width: u32::from(self.size.0) * width,
+        screen_height: u32::from(self.size.1) * height,
+        cell_width: width,
+        cell_height: height,
+        padding_top: 0,
+        padding_bottom: 0,
+        padding_right: 0,
+        padding_left: 0,
+      })
+      .and_then(|encoder| encoder.encode_to_vec(&event, &mut bytes))
+      .context("encoding mouse")?;
+    Ok(bytes)
+  }
+
+  fn set_colors(&mut self, colors: &TerminalColors) -> Result<()> {
+    let rgb = |(r, g, b): (u8, u8, u8)| Rgb { r, g, b };
+    let mut palette = self.terminal.default_color_palette().context("reading colors")?;
+    for (slot, color) in palette.0.iter_mut().zip(colors.named) {
+      *slot = rgb(color);
+    }
+    self
+      .terminal
+      .set_default_color_palette(Some(palette))
+      .and_then(|terminal| terminal.set_default_fg_color(Some(rgb(colors.foreground))))
+      .and_then(|terminal| terminal.set_default_bg_color(Some(rgb(colors.background))))
+      .context("setting colors")?;
+    Ok(())
+  }
+
+  fn find(&mut self, text: &str) -> Result<()> {
+    if text.is_empty() {
+      self.search = None;
+      return Ok(());
+    }
+    if self.search.is_none() {
+      self.search = Some(search::Search::new(&self.terminal).context("starting a search")?);
+    }
+    if let Some(search) = &mut self.search {
+      search
+        .set_needle(&mut self.terminal, text)
+        .context("setting what to look for")?;
+    }
+    Ok(())
+  }
+
+  fn find_next(&mut self, is_above: bool) -> Result<()> {
+    if let Some(search) = &mut self.search {
+      let found = if is_above {
+        search.select_next(&self.terminal)
+      } else {
+        search.select_prev(&self.terminal)
+      };
+      found.context("going to a match")?;
+      // What is in view may have changed with it.
+      search.feed(&self.terminal).context("searching")?;
+    }
+    Ok(())
+  }
+
+  /// Look a little further. Returns whether there is more to look at.
+  fn search_on(&mut self) -> Result<bool> {
+    let Some(search) = &mut self.search else {
+      return Ok(false);
+    };
+    let started = Instant::now();
+    search.feed(&self.terminal).context("searching")?;
+    loop {
+      match search.tick().context("searching")? {
+        search::Status::Complete => return Ok(false),
+        search::Status::FeedRequired => search.feed(&self.terminal).context("searching")?,
+        _ => {}
+      }
+      if started.elapsed() > SEARCH_SLICE {
+        return Ok(true);
+      }
+    }
+  }
+
+  /// The parts of a match that are in the viewport.
+  fn spans(
+    terminal: &Terminal<'_>,
+    (cols, rows): (u16, u16),
+    found: &libghostty_vt::selection::Selection<'_>,
+  ) -> Vec<RowSpan> {
+    let place = |at| terminal.point_from_grid_ref(at, point::Space::Viewport).ok().flatten();
+    let (Some(start), Some(end)) = (place(found.start()), place(found.end())) else {
+      return Vec::new();
+    };
+    (start.y..=end.y)
+      .filter(|row| *row < u32::from(rows))
+      .map(|row| RowSpan {
+        row: row as usize,
+        start: if row == start.y { usize::from(start.x) } else { 0 },
+        end: usize::from(if row == end.y { end.x } else { cols.saturating_sub(1) }),
+      })
+      .collect()
+  }
+
+  fn read_all(&self) -> Result<String> {
+    let mut formatter = Formatter::new(&self.terminal).context("reading the text")?;
+    let text = formatter.format_alloc(None).context("reading the text")?;
+    Ok(String::from_utf8_lossy(&text).trim_end().to_string())
+  }
+
   fn snapshot(&mut self) -> Result<TerminalContent> {
     let scrollbar = self.terminal.scrollbar().context("reading scroll position")?;
     let snapshot = self
@@ -227,6 +418,13 @@ impl Screen {
       cursor_col: cursor.viewport.map_or(0, |at| usize::from(at.x)),
       top_row: usize::try_from(scrollbar.offset).unwrap_or(usize::MAX),
       total_rows: usize::try_from(scrollbar.total).unwrap_or(usize::MAX),
+      title: String::from_utf8_lossy(self.terminal.title().context("reading the title")?).into_owned(),
+      takes_mouse: self.terminal.is_mouse_tracking().context("reading mouse mode")?,
+      is_full_screen: matches!(
+        self.terminal.active_screen().context("reading the screen")?,
+        libghostty_vt::screen::Screen::Alternate
+      ),
+      ..self.found()?
     })
   }
 }
@@ -263,10 +461,20 @@ fn drive(mut screen: Screen, rx: &Receiver<Cmd>, pty: Option<Pty>, shared: &Term
   shared.publish(screen.snapshot()?);
 
   let mut open = true;
+  let mut is_searching = false;
   while open {
-    let Ok(first) = rx.recv() else { break };
-    let mut changed = false;
-    for cmd in std::iter::once(first).chain(rx.try_iter().take(MAX_BATCH)) {
+    let first = if is_searching {
+      match rx.recv_timeout(Duration::from_millis(1)) {
+        Ok(cmd) => Some(cmd),
+        Err(RecvTimeoutError::Timeout) => None,
+        Err(RecvTimeoutError::Disconnected) => break,
+      }
+    } else {
+      let Ok(cmd) = rx.recv() else { break };
+      Some(cmd)
+    };
+    let mut changed = is_searching;
+    for cmd in first.into_iter().chain(rx.try_iter().take(MAX_BATCH)) {
       match cmd {
         Cmd::Output(bytes) => {
           screen.terminal.vt_write(&bytes);
@@ -298,6 +506,26 @@ fn drive(mut screen: Screen, rx: &Receiver<Cmd>, pty: Option<Pty>, shared: &Term
             changed = true;
           }
         }
+        Cmd::Mouse(input) => send(&screen.encode_mouse(input)?)?,
+        Cmd::Colors(colors) => {
+          screen.set_colors(&colors)?;
+          changed = true;
+        }
+        Cmd::Find(text) => {
+          screen.find(&text)?;
+          changed = true;
+        }
+        Cmd::FindNext { is_above } => {
+          screen.find_next(is_above)?;
+          changed = true;
+        }
+        Cmd::Clear => {
+          screen.terminal.vt_write(b"\x1b[H\x1b[2J\x1b[3J");
+          // The program draws its prompt again.
+          send(b"\x0c")?;
+          changed = true;
+        }
+        Cmd::ReadAll(then) => drop(then.send(screen.read_all()?)),
         Cmd::Shutdown => {
           open = false;
           break;
@@ -305,10 +533,18 @@ fn drive(mut screen: Screen, rx: &Receiver<Cmd>, pty: Option<Pty>, shared: &Term
       }
     }
     if changed {
+      is_searching = screen.search_on()?;
       shared.publish(screen.snapshot()?);
     }
   }
   Ok(())
+}
+
+/// The pixel in the middle of a cell.
+fn middle_of(cell: usize, size: u32) -> f32 {
+  let cell = f32::from(u16::try_from(cell).unwrap_or(u16::MAX));
+  let size = f32::from(u16::try_from(size).unwrap_or(u16::MAX));
+  (cell + 0.5) * size
 }
 
 fn rgb_tuple(c: Rgb) -> (u8, u8, u8) {
@@ -517,6 +753,87 @@ mod tests {
     let content = screen.snapshot().unwrap();
     assert_eq!(content.lines[0].cells[0].cluster.as_deref(), Some("e\u{301}"));
     assert_eq!(content.lines[0].cells[1].char, 'x');
+  }
+
+  fn search_all(screen: &mut Screen, text: &str) -> TerminalContent {
+    screen.find(text).unwrap();
+    while screen.search_on().unwrap() {}
+    screen.snapshot().unwrap()
+  }
+
+  #[test]
+  fn text_is_found_however_far_up_and_in_any_case() {
+    let mut screen = screen(20, 5, &format!("Error: error\r\n{}", numbered_lines(3_000)));
+    let content = search_all(&mut screen, "ERROR");
+    assert_eq!(content.found, (None, 2));
+    assert_eq!(content.matches, []);
+
+    screen.find_next(true).unwrap();
+    let content = screen.snapshot().unwrap();
+    assert_eq!(content.found, (Some(0), 2));
+    let row = content.current_match[0].row;
+    assert_eq!(row_text(&content, row), "Error: error");
+    let starts: Vec<_> = content.matches.iter().map(|span| (span.start, span.end)).collect();
+    assert!(starts.contains(&(0, 4)) && starts.contains(&(7, 11)), "{starts:?}");
+    assert_eq!(content.current_match[0].start, 7);
+
+    let content = search_all(&mut screen, "");
+    assert_eq!((content.found, content.matches.len()), ((None, 0), 0));
+  }
+
+  #[test]
+  fn programs_hear_of_the_mouse_when_they_ask() {
+    let mut screen = screen(20, 5, "");
+    let click = MouseInput {
+      action: MouseAction::Press,
+      button: Some(1),
+      col: 4,
+      row: 2,
+      ctrl: false,
+      alt: false,
+      shift: false,
+    };
+    assert_eq!(screen.encode_mouse(click).unwrap(), b"");
+    screen.terminal.vt_write(b"\x1b[?1000h\x1b[?1006h");
+    assert!(screen.snapshot().unwrap().takes_mouse);
+    assert_eq!(screen.encode_mouse(click).unwrap(), b"\x1b[<0;5;3M");
+    let wheel = MouseInput {
+      button: Some(4),
+      ..click
+    };
+    assert_eq!(screen.encode_mouse(wheel).unwrap(), b"\x1b[<64;5;3M");
+  }
+
+  #[test]
+  fn numbered_colors_are_the_themes() {
+    let mut screen = screen(20, 5, "\x1b[31mred\x1b[0m plain");
+    let mut named = [(0, 0, 0); 16];
+    named[1] = (1, 2, 3);
+    let colors = TerminalColors {
+      foreground: (9, 9, 9),
+      background: (8, 8, 8),
+      named,
+    };
+    screen.set_colors(&colors).unwrap();
+    let cells = &screen.snapshot().unwrap().lines[0].cells;
+    assert_eq!(cells[0].fg, Some((1, 2, 3)));
+    assert!(cells[5].fg.is_none() || cells[5].fg == Some((9, 9, 9)));
+  }
+
+  #[test]
+  fn everything_can_be_read_and_programs_name_themselves() {
+    let mut screen = screen(20, 3, &format!("\x1b]2;top\x07{}", numbered_lines(50)));
+    let text = screen.read_all().unwrap();
+    assert!(
+      text.starts_with("line 0\nline 1") || text.starts_with("line 0\r\nline 1"),
+      "{text:?}"
+    );
+    assert!(text.ends_with("line 49"));
+    let content = screen.snapshot().unwrap();
+    assert_eq!(content.title, "top");
+    assert!(!content.is_full_screen);
+    screen.terminal.vt_write(b"\x1b[?1049h");
+    assert!(screen.snapshot().unwrap().is_full_screen);
   }
 
   #[test]

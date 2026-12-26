@@ -7,7 +7,9 @@ use std::thread;
 
 use anyhow::Result;
 
-use super::content::TerminalShared;
+use tokio::sync::oneshot;
+
+use super::content::{TerminalColors, TerminalShared};
 use super::vt::{self, Cmd};
 use super::{ResizeCallback, TerminalSource};
 
@@ -57,5 +59,20 @@ impl TerminalSource for LogStream {
     Arc::new(move |cols, rows| {
       tx.send(Cmd::Resize { cols, rows }).ok();
     })
+  }
+  fn set_colors(&self, colors: TerminalColors) {
+    self.send(Cmd::Colors(Box::new(colors)));
+  }
+  fn find(&self, text: String) {
+    self.send(Cmd::Find(text));
+  }
+  fn find_next(&self, is_above: bool) {
+    self.send(Cmd::FindNext { is_above });
+  }
+  fn clear(&self) {
+    self.send(Cmd::Clear);
+  }
+  fn read_all(&self, then: oneshot::Sender<String>) {
+    self.send(Cmd::ReadAll(then));
   }
 }

@@ -134,7 +134,8 @@ impl FileHost {
 
   pub async fn list(&self, folder: &str) -> Result<Vec<FileEntry>> {
     let script = format!(
-      "cd {folder} || exit 1
+      "root={root}
+cd {folder} || exit 1
 found=$(find . ! -name . -prune -exec stat -c '%A %s %Y %U %n' {{}} + 2>/dev/null)
 if [ -n \"$found\" ]; then
   printf 'stat\\n%s\\n' \"$found\"
@@ -145,13 +146,15 @@ fi
 echo //links
 for link in .* *; do
   [ -L \"$link\" ] || continue
-  target=$(readlink -f \"$link\" 2>/dev/null) || target=
-  case \"$target\" in
-    {root}/*) ;;
-    *) printf 'broken %s\\n' \"$link\"; continue ;;
-  esac
-  if [ -d \"$target\" ]; then printf 'folder %s\\n' \"$link\"
-  elif [ ! -e \"$target\" ]; then printf 'broken %s\\n' \"$link\"
+  if [ -n \"$root\" ]; then
+    # Here a link may lead to the same path outside of what is shown.
+    case \"$(readlink -f \"$link\" 2>/dev/null)\" in
+      \"$root\"/*) ;;
+      *) printf 'broken %s\\n' \"$link\"; continue ;;
+    esac
+  fi
+  if [ -d \"$link\" ]; then printf 'folder %s\\n' \"$link\"
+  elif [ ! -e \"$link\" ]; then printf 'broken %s\\n' \"$link\"
   fi
 done",
       folder = self.word(folder),

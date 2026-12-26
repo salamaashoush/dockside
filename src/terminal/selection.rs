@@ -15,7 +15,7 @@ pub(super) struct GridCell {
 
 /// Inclusive cell range on one viewport row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct RowSpan {
+pub struct RowSpan {
   pub row: usize,
   pub start: usize,
   pub end: usize,
@@ -150,35 +150,30 @@ impl Selection {
   }
 }
 
-/// Case-insensitive matches of `query` in the visible rows.
-pub(super) fn find_matches(content: &TerminalContent, query: &str) -> Vec<RowSpan> {
-  let query: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
-  if query.is_empty() {
-    return Vec::new();
+/// The web address at a cell, and where it is.
+pub(super) fn link_at(content: &TerminalContent, cell: GridCell) -> Option<(RowSpan, String)> {
+  const ENDS: &str = "\"'<>|`(){}[]";
+  let line = visible_line(content, cell.row)?;
+  let is_part = |cell: &TerminalCell| !is_blank(cell) && !ENDS.contains(cell.char);
+  if !is_part(line.cells.get(cell.col)?) {
+    return None;
   }
-  content
-    .lines
-    .iter()
-    .enumerate()
-    .flat_map(|(row, line)| {
-      let query = &query;
-      line
-        .cells
-        .windows(query.len())
-        .enumerate()
-        .filter(move |(_, window)| {
-          window
-            .iter()
-            .zip(query)
-            .all(|(cell, want)| shown_char(cell).to_lowercase().eq(std::iter::once(*want)))
-        })
-        .map(move |(start, _)| RowSpan {
-          row,
-          start,
-          end: start + query.len() - 1,
-        })
-    })
-    .collect()
+  let start = line.cells[..cell.col].iter().rposition(|cell| !is_part(cell));
+  let start = start.map_or(0, |at| at + 1);
+  let len = line.cells[start..].iter().take_while(|cell| is_part(cell)).count();
+  let text = cells_text(&line.cells[start..start + len]);
+  // Something may stand right before it, and punctuation after it.
+  let at = text.find("https://").or_else(|| text.find("http://"))?;
+  let before = text[..at].chars().count();
+  let link = text[at..].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+  let span = RowSpan {
+    row: cell.row - content.top_row,
+    start: start + before,
+    end: start + before + link.chars().count() - 1,
+  };
+  (span.start..=span.end)
+    .contains(&cell.col)
+    .then(|| (span, link.to_string()))
 }
 
 fn visible_line(content: &TerminalContent, row: usize) -> Option<&TerminalLine> {
@@ -283,9 +278,12 @@ mod tests {
   }
 
   #[test]
-  fn search_ignores_case() {
-    let spans = find_matches(&content(0, &["Error: error"]), "ERROR");
-    assert_eq!(spans.iter().map(|s| s.start).collect::<Vec<_>>(), [0, 7]);
-    assert_eq!(find_matches(&content(0, &["abc"]), ""), []);
+  fn links_end_where_the_sentence_goes_on() {
+    let screen = content(3, &["see (https://example.com/a?b=1). x"]);
+    let (span, link) = link_at(&screen, at(3, 10)).unwrap();
+    assert_eq!(link, "https://example.com/a?b=1");
+    assert_eq!((span.row, span.start, span.end), (0, 5, 29));
+    assert_eq!(link_at(&screen, at(3, 1)), None);
+    assert_eq!(link_at(&screen, at(3, 31)), None);
   }
 }

@@ -648,10 +648,26 @@ impl FilesPane {
         ))
         .separator();
     }
-    Self::folder_menu(view, menu)
+    Self::folder_menu(view, menu, cx)
   }
 
-  fn folder_menu(view: &Entity<Self>, menu: PopupMenu) -> PopupMenu {
+  fn folder_menu(view: &Entity<Self>, menu: PopupMenu, cx: &App) -> PopupMenu {
+    let menu = if matches!(view.read(cx).place, FilePlace::Volume(_)) {
+      menu
+    } else {
+      menu.item(Self::menu_item(
+        view,
+        "Open shell here",
+        AppIcon::Terminal,
+        |this, _, cx| {
+          let folder = match this.current() {
+            Some(entry) if entry.is_dir => entry.path.clone(),
+            _ => this.target_folder(),
+          };
+          services::open_shell_in(&this.place, folder, cx);
+        },
+      ))
+    };
     menu
       .item(Self::menu_item(
         view,
@@ -736,7 +752,7 @@ impl FilesPane {
           .ghost()
           .small()
           .tooltip("Add")
-          .dropdown_menu(move |menu, _, _| Self::folder_menu(&new, menu)),
+          .dropdown_menu(move |menu, _, cx| Self::folder_menu(&new, menu, cx)),
       )
       .child(
         Button::new("file-options")
@@ -894,7 +910,9 @@ impl FilesPane {
       })
       .on_mouse_down(
         MouseButton::Right,
-        cx.listener(move |this, _, _, cx| {
+        cx.listener(move |this, _, window, cx| {
+          // The menu gives the focus back to whatever has it now.
+          this.focus.focus(window, cx);
           let is_selected = |row: &Row| this.selected.contains(&row.entry.path);
           if !this.rows.get(ix).is_some_and(is_selected) {
             this.select(ix, false, cx);

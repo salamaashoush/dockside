@@ -198,6 +198,7 @@ impl ObjectScreen for PodInfo {
         Some(LogsPane::open(sources, self.restarts > 0, start, window, cx))
       }
       DetailTab::Terminal => {
+        let place = object.key();
         let running = self.phase == PodPhase::Running;
         let start: StartShell = Rc::new(move |container, cx| {
           if !running {
@@ -211,7 +212,7 @@ impl ObjectScreen for PodInfo {
             services::preferred_shell(cx),
           ))
         });
-        Some(ShellPane::open(sources, start, cx))
+        Some(ShellPane::open(place, sources, start, cx))
       }
       DetailTab::Describe => Some(TextPane::open(
         "yaml",

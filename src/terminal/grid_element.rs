@@ -56,6 +56,11 @@ pub struct TerminalGrid {
   pub selection_color: Hsla,
   pub search_matches: Vec<RowSpan>,
   pub search_match_color: Hsla,
+  /// The match that was jumped to.
+  pub current_match: Vec<RowSpan>,
+  pub current_match_color: Hsla,
+  /// An address that a click would open.
+  pub link: Option<RowSpan>,
   /// Receives the metrics used this frame.
   pub metrics_sink: Arc<parking_lot::Mutex<Option<GridMetrics>>>,
 }
@@ -71,6 +76,8 @@ pub struct GridLayout {
   selection_color: Hsla,
   search_rects: Vec<Bounds<Pixels>>,
   search_color: Hsla,
+  current_rects: Vec<Bounds<Pixels>>,
+  link_rect: Option<Bounds<Pixels>>,
 }
 
 struct BgRun {
@@ -311,6 +318,11 @@ impl Element for TerminalGrid {
       selection_color: self.selection_color,
       search_rects,
       search_color: self.search_match_color,
+      current_rects: span_rects(&self.current_match),
+      link_rect: self
+        .link
+        .as_ref()
+        .and_then(|link| span_rects(std::slice::from_ref(link)).pop()),
     }
   }
 
@@ -332,6 +344,17 @@ impl Element for TerminalGrid {
       window.paint_quad(fill(bg.bounds, bg.color));
     }
 
+    // Highlights go under the text, or it would lose its contrast.
+    for rect in &layout.search_rects {
+      window.paint_quad(fill(*rect, layout.search_color));
+    }
+    for rect in &layout.current_rects {
+      window.paint_quad(fill(*rect, self.current_match_color));
+    }
+    for rect in &layout.selection_rects {
+      window.paint_quad(fill(*rect, layout.selection_color));
+    }
+
     // 3. One shaped glyph per cell. `force_width = None` so the shaper
     //    reports natural advance; the column origin already places each
     //    glyph at `origin.x + cell_width * col`.
@@ -343,19 +366,15 @@ impl Element for TerminalGrid {
       let _ = shaped.paint(tr.origin, layout.line_height, TextAlign::Left, None, window, cx);
     }
 
-    // 4. Search match overlay — painted under selection so a match the
-    //    user has selected reads as both highlighted AND selected.
-    for rect in &layout.search_rects {
-      window.paint_quad(fill(*rect, layout.search_color));
+    if let Some(rect) = layout.link_rect {
+      let line = Bounds::new(
+        Point::new(rect.origin.x, rect.origin.y + rect.size.height - px(2.)),
+        Size::new(rect.size.width, px(1.)),
+      );
+      window.paint_quad(fill(line, self.cursor_color));
     }
 
-    // 5. Selection overlay — translucent rect on top of bg + text. Painted
-    //    before the cursor so the cursor still shows above selection.
-    for rect in &layout.selection_rects {
-      window.paint_quad(fill(*rect, layout.selection_color));
-    }
-
-    // 5. Cursor overlay (Bar / Underline). Block already painted inline.
+    // 4. Cursor overlay (Bar / Underline). Block already painted inline.
     if let Some(cur) = &layout.cursor_overlay {
       let bounds = match cur.kind {
         TerminalCursorStyle::Block => cur.bounds,

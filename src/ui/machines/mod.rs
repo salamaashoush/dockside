@@ -534,6 +534,7 @@ impl Resource for Machine {
         ))
       }
       DetailTab::Terminal => {
+        let place = name.clone();
         let start: StartShell = Rc::new(move |_, cx| {
           let is_running = docker_state(cx)
             .read(cx)
@@ -545,7 +546,7 @@ impl Resource for Machine {
             Err("Start the machine to open a terminal in it.".into())
           }
         });
-        Some(ShellPane::open(Vec::new(), start, cx))
+        Some(ShellPane::open(place, Vec::new(), start, cx))
       }
       DetailTab::Files => {
         let machine = name.clone();

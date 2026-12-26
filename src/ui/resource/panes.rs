@@ -1,4 +1,4 @@
-//! Detail panes that work for any resource: a shell, and read-only text.
+//! What detail panes have in common, and read-only text.
 
 use std::rc::Rc;
 
@@ -10,11 +10,10 @@ use gpui_kit::component::{
   button::{Button, ButtonVariants},
   h_flex, v_flex,
 };
-use gpui_kit::{AnyElement, App, Context, Div, Entity, Focusable, Render, SharedString, Task, Window, div, prelude::*};
+use gpui_kit::{AnyElement, App, Context, Div, Entity, Render, SharedString, Task, Window, div, prelude::*};
 
 use super::{Pane, message};
 use crate::assets::AppIcon;
-use crate::terminal::{TerminalSessionType, TerminalView};
 use crate::ui::components::render_loading;
 
 /// The strip of controls above a pane's content.
@@ -59,85 +58,6 @@ pub(super) fn source_picker(
       })
       .into_any_element(),
   )
-}
-
-/// Builds the session for a container, or explains why there can't be one.
-pub type StartShell = Rc<dyn Fn(Option<&SharedString>, &App) -> Result<TerminalSessionType, SharedString>>;
-
-pub struct ShellPane {
-  sources: Vec<SharedString>,
-  selected: usize,
-  start: StartShell,
-  shell: Result<Entity<TerminalView>, SharedString>,
-  /// The shell is new, so it takes the keyboard when it first shows.
-  wants_focus: bool,
-}
-
-impl ShellPane {
-  pub fn open(sources: Vec<SharedString>, start: StartShell, cx: &mut App) -> Pane {
-    let pane = cx.new(|cx| {
-      let mut pane = Self {
-        sources,
-        selected: 0,
-        start,
-        shell: Err(SharedString::default()),
-        wants_focus: false,
-      };
-      pane.restart(cx);
-      pane
-    });
-    let reopened = pane.clone();
-    Pane::new(pane).on_started(move |cx| {
-      reopened.update(cx, |this, cx| {
-        if this.shell.is_err() {
-          this.restart(cx);
-        }
-      });
-    })
-  }
-
-  fn restart(&mut self, cx: &mut Context<'_, Self>) {
-    self.shell =
-      (self.start)(self.sources.get(self.selected), cx).map(|session| cx.new(|cx| TerminalView::new(session, cx)));
-    self.wants_focus = true;
-    cx.notify();
-  }
-}
-
-impl Render for ShellPane {
-  fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    if std::mem::take(&mut self.wants_focus)
-      && let Ok(shell) = &self.shell
-    {
-      shell.focus_handle(cx).focus(window, cx);
-    }
-    let view = cx.entity();
-    let picker = source_picker(&self.sources, self.selected, move |ix, _, cx| {
-      view.update(cx, |this, cx| {
-        this.selected = ix;
-        this.restart(cx);
-      });
-    });
-    let body: AnyElement = match &self.shell {
-      Ok(shell) => shell.clone().into_any_element(),
-      Err(reason) => v_flex()
-        .size_full()
-        .child(
-          message(Icon::new(AppIcon::Terminal), "No shell available", reason.clone(), cx).child(
-            Button::new("retry-shell")
-              .label("Try again")
-              .outline()
-              .small()
-              .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
-          ),
-        )
-        .into_any_element(),
-    };
-    v_flex()
-      .size_full()
-      .when_some(picker, |el, picker| el.child(pane_toolbar(cx).child(picker)))
-      .child(div().flex_1().min_h_0().child(body))
-  }
 }
 
 type LoadText = Rc<dyn Fn(&mut App) -> Task<anyhow::Result<String>>>;

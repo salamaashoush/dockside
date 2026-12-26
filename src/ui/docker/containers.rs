@@ -590,7 +590,7 @@ impl Resource for ContainerInfo {
         Some(LogsPane::open(Vec::new(), false, start, window, cx))
       }
       DetailTab::Terminal => {
-        let is_running = is_current(id.clone());
+        let (is_running, place) = (is_current(id.clone()), id.clone());
         let start: StartShell = Rc::new(move |_, cx| {
           if !is_running(cx) {
             return Err("Start the container to open a terminal in it.".into());
@@ -602,7 +602,7 @@ impl Resource for ContainerInfo {
             services::preferred_shell(cx),
           ))
         });
-        Some(ShellPane::open(Vec::new(), start, cx))
+        Some(ShellPane::open(place, Vec::new(), start, cx))
       }
       DetailTab::Files => {
         let ssh_port = self

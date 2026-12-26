@@ -9,8 +9,9 @@ use std::thread;
 use anyhow::{Result, anyhow};
 use dockside_core::process::find_binary;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use tokio::sync::oneshot;
 
-use super::content::{KeyInput, TerminalSessionType, TerminalShared};
+use super::content::{KeyInput, MouseInput, TerminalColors, TerminalSessionType, TerminalShared};
 use super::vt::{self, Cmd, Pty};
 use super::{ResizeCallback, TerminalSource};
 
@@ -121,6 +122,24 @@ impl TerminalSource for PtyTerminal {
   }
   fn paste(&self, text: String) {
     self.send(Cmd::Paste(text));
+  }
+  fn send_mouse(&self, input: MouseInput) {
+    self.send(Cmd::Mouse(input));
+  }
+  fn set_colors(&self, colors: TerminalColors) {
+    self.send(Cmd::Colors(Box::new(colors)));
+  }
+  fn find(&self, text: String) {
+    self.send(Cmd::Find(text));
+  }
+  fn find_next(&self, is_above: bool) {
+    self.send(Cmd::FindNext { is_above });
+  }
+  fn clear(&self) {
+    self.send(Cmd::Clear);
+  }
+  fn read_all(&self, then: oneshot::Sender<String>) {
+    self.send(Cmd::ReadAll(then));
   }
 }
 

@@ -291,6 +291,8 @@ pub struct DockerState {
   pub selection: Selection,
   /// The detail tab to open once this object's screen is showing it.
   pub requested_tab: Option<(String, DetailTab)>,
+  /// Where to open a shell, and in which folder.
+  pub requested_folder: Option<(String, String)>,
 
   // Loading states - general loading indicator
   pub is_loading: bool,
@@ -373,6 +375,7 @@ impl DockerState {
       active_detail_tab: 0,
       selection: Selection::None,
       requested_tab: None,
+      requested_folder: None,
       is_loading: true,
       // Per-resource load states
       containers_state: LoadState::NotLoaded,

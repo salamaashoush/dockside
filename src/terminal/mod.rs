@@ -16,12 +16,17 @@ mod vt;
 
 use std::sync::Arc;
 
-pub use content::{KeyInput, TerminalCell, TerminalContent, TerminalLine, TerminalSessionType, TerminalShared};
+use tokio::sync::oneshot;
+
+pub use content::{
+  KeyInput, MouseAction, MouseInput, ShellOptions, TerminalCell, TerminalColors, TerminalContent, TerminalLine,
+  TerminalSessionType, TerminalShared,
+};
 #[cfg(unix)]
 pub use log_stream::LogStream;
 #[cfg(unix)]
 pub use pty_terminal::PtyTerminal;
-pub use terminal_view::TerminalView;
+pub use terminal_view::{TerminalView, WantsDebugShell};
 #[cfg(not(unix))]
 pub use unsupported::{LogStream, PtyTerminal};
 
@@ -38,4 +43,14 @@ pub trait TerminalSource: Send + Sync + 'static {
   fn resize_callback(&self) -> ResizeCallback;
   fn send_key(&self, _input: KeyInput) {}
   fn paste(&self, _text: String) {}
+  fn send_mouse(&self, _input: MouseInput) {}
+  fn set_colors(&self, _colors: TerminalColors) {}
+  /// Look for text in all there is. Nothing looks for nothing.
+  fn find(&self, _text: String) {}
+  /// Go to the next match, which is the one above, or the one below.
+  fn find_next(&self, _is_above: bool) {}
+  /// Forget what scrolled away, and what is on the screen.
+  fn clear(&self) {}
+  /// All there is as text.
+  fn read_all(&self, _then: oneshot::Sender<String>) {}
 }

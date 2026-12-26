@@ -4,23 +4,28 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::component::theme::Theme;
 use gpui_kit::component::{
-  ActiveTheme, Sizable,
+  ActiveTheme, Disableable, IconName, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   input::{Input, InputEvent, InputState},
   v_flex,
 };
 use gpui_kit::{
-  App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, KeyDownEvent,
-  MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent, Subscription, Task,
-  Window, div, prelude::*, px, relative,
+  App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement,
+  KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, Rgba,
+  ScrollDelta, ScrollEvent, SharedString, Subscription, Task, Window, div, prelude::*, px, relative, rems,
 };
 use parking_lot::Mutex;
 
 use super::grid_element::{GridMetrics, TerminalGrid};
-use super::selection::{GridCell, Selection, find_matches};
-use super::{KeyInput, LogStream, PtyTerminal, TerminalContent, TerminalSessionType, TerminalSource};
+use super::selection::{GridCell, RowSpan, Selection, link_at};
+use super::{
+  KeyInput, LogStream, MouseAction, MouseInput, PtyTerminal, TerminalColors, TerminalContent, TerminalSessionType,
+  TerminalSource,
+};
+use crate::keybindings::{DeleteSelected, StopSelected};
 use crate::state::settings_state;
 
 const CURSOR_BLINK: Duration = Duration::from_millis(530);
@@ -32,6 +37,9 @@ struct Search {
   input: Entity<InputState>,
   _changed: Subscription,
 }
+
+/// The container has no shell, and one should be brought along.
+pub struct WantsDebugShell;
 
 pub struct TerminalView {
   source: Option<Arc<dyn TerminalSource>>,
@@ -47,11 +55,18 @@ pub struct TerminalView {
   /// Wheel movement too small to have scrolled a whole row yet.
   pending_scroll: f32,
   drag_position: Point<Pixels>,
+  /// Under the pointer, while the key that opens it is held.
+  link: Option<(RowSpan, String)>,
+  /// The button a program was told of, until it is let go.
+  told_button: Option<u8>,
   redraw: Task<()>,
   drag_scroll: Task<()>,
   _blink: Task<()>,
   _settings: Subscription,
+  _theme: Subscription,
 }
+
+impl EventEmitter<WantsDebugShell> for TerminalView {}
 
 impl TerminalView {
   pub fn new(session: TerminalSessionType, cx: &mut Context<'_, Self>) -> Self {
@@ -80,10 +95,16 @@ impl TerminalView {
       metrics: Arc::default(),
       pending_scroll: 0.0,
       drag_position: Point::default(),
+      link: None,
+      told_button: None,
       redraw: Task::ready(()),
       drag_scroll: Task::ready(()),
       _blink: Self::blink(cx),
       _settings: cx.observe(&settings_state(cx), |_, _, cx| cx.notify()),
+      _theme: cx.observe_global::<Theme>(|this, cx| {
+        this.send_colors(cx);
+        cx.notify();
+      }),
     }
   }
 
@@ -105,6 +126,7 @@ impl TerminalView {
     let shared = Arc::clone(source.shared());
     self.source = Some(source);
     self.start_error = None;
+    self.send_colors(cx);
     self.redraw = cx.spawn(async move |this, cx| {
       loop {
         shared.changed().await;
@@ -114,6 +136,37 @@ impl TerminalView {
         cx.background_executor().timer(FRAME).await;
       }
     });
+  }
+
+  fn send_colors(&self, cx: &App) {
+    if let Some(source) = &self.source {
+      source.set_colors(theme_colors(cx));
+    }
+  }
+
+  /// What the program calls itself.
+  pub fn title(&self) -> Option<SharedString> {
+    let title = self.content().title.trim().to_string();
+    (!title.is_empty()).then(|| title.into())
+  }
+
+  pub fn clear(&self) {
+    if let Some(source) = &self.source {
+      source.clear();
+    }
+  }
+
+  /// Copy everything that was printed, seen or not.
+  pub fn copy_all(&self, cx: &mut Context<'_, Self>) {
+    let Some(source) = &self.source else { return };
+    let (sender, text) = tokio::sync::oneshot::channel();
+    source.read_all(sender);
+    cx.spawn(async move |_, cx| {
+      if let Ok(text) = text.await {
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+      }
+    })
+    .detach();
   }
 
   fn blink(cx: &mut Context<'_, Self>) -> Task<()> {
@@ -159,12 +212,15 @@ impl TerminalView {
   }
 
   fn open_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in visible output"));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
     input.update(cx, |input, cx| input.focus(window, cx));
     self.search = Some(Search {
-      _changed: cx.subscribe(&input, |_, _, event, cx| {
-        if matches!(event, InputEvent::Change) {
-          cx.notify();
+      _changed: cx.subscribe(&input, |this, input, event, cx| {
+        let Some(source) = &this.source else { return };
+        match event {
+          InputEvent::Change => source.find(input.read(cx).value().to_string()),
+          InputEvent::PressEnter { shift, .. } => source.find_next(!shift),
+          _ => {}
         }
       }),
       input,
@@ -182,6 +238,9 @@ impl TerminalView {
 
   fn close_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
     self.search = None;
+    if let Some(source) = &self.source {
+      source.find(String::new());
+    }
     self.focus_handle.focus(window, cx);
     cx.notify();
   }
@@ -239,6 +298,65 @@ impl TerminalView {
     cx.notify();
   }
 
+  /// Type something that isn't a key of its own.
+  fn press(&mut self, key: &str, ctrl: bool) {
+    if let Some(source) = self.source.as_ref().filter(|_| self.session.is_some()) {
+      source.scroll_to_bottom();
+      source.send_key(KeyInput {
+        key: key.into(),
+        ctrl,
+        ..KeyInput::default()
+      });
+    }
+  }
+
+  /// Tell the program about the mouse if it asked. Shift keeps the mouse for
+  /// selecting text.
+  fn tell(&self, action: MouseAction, button: Option<u8>, position: Point<Pixels>, mods: Modifiers) -> bool {
+    let content = self.content();
+    let (Some(source), Some(cell)) = (&self.source, self.cell_at(position)) else {
+      return false;
+    };
+    if !content.takes_mouse || mods.shift {
+      return false;
+    }
+    source.send_mouse(MouseInput {
+      action,
+      button,
+      col: cell.col,
+      row: cell.row - content.top_row,
+      ctrl: mods.control,
+      alt: mods.alt,
+      shift: mods.shift,
+    });
+    true
+  }
+
+  fn on_mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<'_, Self>) {
+    if event.dragging() && self.is_dragging() {
+      self.drag_to(event.position, cx);
+      return;
+    }
+    let link = event
+      .modifiers
+      .secondary(cx)
+      .then(|| link_at(&self.content(), self.cell_at(event.position)?))
+      .flatten();
+    if link != self.link {
+      self.link = link;
+      cx.notify();
+    }
+    self.tell(MouseAction::Move, self.told_button, event.position, event.modifiers);
+  }
+
+  fn on_mouse_up(&mut self, position: Point<Pixels>, mods: Modifiers, cx: &mut Context<'_, Self>) {
+    if let Some(button) = self.told_button.take() {
+      self.tell(MouseAction::Release, Some(button), position, mods);
+    } else {
+      self.end_drag(cx);
+    }
+  }
+
   fn on_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
     let Some(line_height) = self.metrics.lock().map(|m| m.line_height) else {
       return;
@@ -252,11 +370,23 @@ impl TerminalView {
       return;
     }
     self.pending_scroll -= rows;
-    if let Some(source) = &self.source {
-      #[allow(clippy::cast_possible_truncation, reason = "a wheel event moves a handful of rows")]
-      source.scroll_by(-(rows as isize));
-    }
+    #[allow(clippy::cast_possible_truncation, reason = "a wheel event moves a handful of rows")]
+    let rows = rows as isize;
     cx.stop_propagation();
+    let button = if rows > 0 { 4 } else { 5 };
+    let content = self.content();
+    if content.takes_mouse && !event.modifiers.shift {
+      for _ in 0..rows.abs() {
+        self.tell(MouseAction::Press, Some(button), event.position, event.modifiers);
+      }
+    } else if content.is_full_screen {
+      // There is nothing to scroll, but pagers and editors know these.
+      for _ in 0..rows.abs() {
+        self.press(if rows > 0 { "up" } else { "down" }, false);
+      }
+    } else if let Some(source) = &self.source {
+      source.scroll_by(-rows);
+    }
   }
 
   /// The cell under `position`, clamped to the grid.
@@ -271,6 +401,15 @@ impl TerminalView {
 
   fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
     self.focus_handle.focus(window, cx);
+    if let Some((_, link)) = self.link.as_ref().filter(|_| event.modifiers.secondary(cx)) {
+      cx.open_url(link);
+      return;
+    }
+    if self.tell(MouseAction::Press, Some(1), event.position, event.modifiers) {
+      self.told_button = Some(1);
+      self.selection = None;
+      return;
+    }
     let Some(cell) = self.cell_at(event.position) else {
       return;
     };
@@ -378,40 +517,88 @@ impl TerminalView {
       .on_click(cx.listener(|this, _, _, cx| this.connect(cx)))
   }
 
-  fn render_ended(cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
-    h_flex()
-      .flex_shrink_0()
-      .justify_between()
-      .pt_2()
-      .child(
-        div()
-          .text_sm()
-          .text_color(cx.theme().muted_foreground)
-          .child("Session ended"),
-      )
-      .child(Self::reconnect_button("Reconnect", cx))
-  }
-
-  fn render_search(input: &Entity<InputState>, matches: usize, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+  fn render_ended(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    let content = self.content();
+    let printed = content.lines.iter().flat_map(|line| &line.cells).map(|cell| cell.char);
+    let printed: String = printed.filter(|c| !c.is_whitespace() && *c != '\0').collect();
+    let has_no_shell = printed.contains("executablefilenotfound") || printed.contains("nosuchfileordirectory");
+    let can_debug = self.session.as_ref().is_some_and(TerminalSessionType::can_debug);
+    let text = if has_no_shell && can_debug {
+      "There is no shell in here. A debug shell brings its own."
+    } else {
+      "The session has ended."
+    };
     h_flex()
       .flex_shrink_0()
       .gap_2()
-      .pb_2()
-      .child(div().flex_1().child(Input::new(input).small()))
+      .pt_2()
       .child(
         div()
-          .text_xs()
+          .flex_1()
+          .min_w_0()
+          .text_sm()
           .text_color(cx.theme().muted_foreground)
-          .child(match matches {
-            1 => "1 match".to_string(),
-            n => format!("{n} matches"),
-          }),
+          .child(text),
+      )
+      .when(has_no_shell && can_debug, |el| {
+        el.child(
+          Button::new("debug-shell")
+            .label("Open a debug shell")
+            .primary()
+            .small()
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(WantsDebugShell))),
+        )
+      })
+      .child(Self::reconnect_button("Reconnect", cx))
+  }
+
+  fn render_search(&self, input: &Entity<InputState>, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    let (current, total) = self.content().found;
+    let count = match (current, total) {
+      _ if input.read(cx).value().is_empty() => String::new(),
+      (_, 0) => "Not found".to_string(),
+      (Some(ix), total) => format!("{} of {total}", ix + 1),
+      (None, total) => format!("{total} found"),
+    };
+    let step = |id: &'static str, icon: IconName, tooltip: &'static str, is_above: bool, cx: &mut Context<'_, Self>| {
+      Button::new(id)
+        .icon(icon)
+        .ghost()
+        .small()
+        .tooltip(tooltip)
+        .disabled(total == 0)
+        .on_click(cx.listener(move |this, _, _, _| {
+          if let Some(source) = &this.source {
+            source.find_next(is_above);
+          }
+        }))
+    };
+    h_flex()
+      .flex_shrink_0()
+      .gap_1()
+      .pb_2()
+      .child(
+        div()
+          .flex_1()
+          .min_w_0()
+          .child(Input::new(input).small().aria_label("Find")),
       )
       .child(
+        div()
+          .min_w(rems(5.))
+          .text_xs()
+          .text_center()
+          .text_color(cx.theme().muted_foreground)
+          .child(count),
+      )
+      .child(step("find-above", IconName::ArrowUp, "Match above", true, cx))
+      .child(step("find-below", IconName::ArrowDown, "Match below", false, cx))
+      .child(
         Button::new("terminal-search-close")
-          .label("Done")
-          .small()
+          .icon(IconName::Close)
           .ghost()
+          .small()
+          .tooltip("Close")
           .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
       )
   }
@@ -455,13 +642,6 @@ impl Render for TerminalView {
     if let Some(selection) = &mut self.selection {
       selection.capture(&content);
     }
-    let search_matches = self
-      .search
-      .as_ref()
-      .map(|search| find_matches(&content, &search.input.read(cx).value()))
-      .unwrap_or_default();
-    let match_count = search_matches.len();
-
     let theme = cx.theme();
     let background = theme.sidebar;
     let radius = theme.radius;
@@ -482,8 +662,11 @@ impl Render for TerminalView {
         .map(|s| s.visible_spans(&content))
         .unwrap_or_default(),
       selection_color: overlay(theme.selection),
-      search_matches,
+      search_matches: content.matches.clone(),
       search_match_color: overlay(theme.warning),
+      current_match: content.current_match.clone(),
+      current_match_color: theme.warning.opacity(0.6),
+      link: self.link.as_ref().map(|(span, _)| *span),
       metrics_sink: Arc::clone(&self.metrics),
       content: Arc::clone(&content),
     };
@@ -501,20 +684,25 @@ impl Render for TerminalView {
       return root.child(Self::render_error(&err, cx));
     }
 
-    let search_bar = self
-      .search
-      .as_ref()
-      .map(|search| Self::render_search(&search.input.clone(), match_count, cx));
+    let search_bar = self.search.as_ref().map(|search| search.input.clone());
+    let search_bar = search_bar.map(|input| self.render_search(&input, cx));
+    let has_link = self.link.is_some();
     root
       .on_key_down(cx.listener(Self::on_key_down))
       .on_scroll(cx.listener(|this, event, _, cx| this.on_scroll(event, cx)))
-      .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-        if event.dragging() && this.is_dragging() {
-          this.drag_to(event.position, cx);
-        }
-      }))
-      .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
-      .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.end_drag(cx)))
+      // Here these are about the line that is typed. Otherwise they would
+      // stop or delete what the terminal is in.
+      .on_action(cx.listener(|this, _: &DeleteSelected, _, _| this.press("u", true)))
+      .on_action(cx.listener(|this, _: &StopSelected, _, _| this.press("c", true)))
+      .on_mouse_move(cx.listener(|this, event, _, cx| this.on_mouse_move(event, cx)))
+      .on_mouse_up(
+        MouseButton::Left,
+        cx.listener(|this, event: &MouseUpEvent, _, cx| this.on_mouse_up(event.position, event.modifiers, cx)),
+      )
+      .on_mouse_up_out(
+        MouseButton::Left,
+        cx.listener(|this, event: &MouseUpEvent, _, cx| this.on_mouse_up(event.position, event.modifiers, cx)),
+      )
       .children(search_bar)
       .child(
         div()
@@ -524,12 +712,60 @@ impl Render for TerminalView {
           .min_h_0()
           .w_full()
           .overflow_hidden()
-          .cursor_text()
+          .when_else(has_link, Styled::cursor_pointer, Styled::cursor_text)
           .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
           .child(grid)
           .children(Self::render_scrollbar(&content, cx)),
       )
-      .when(ended, |el| el.child(Self::render_ended(cx)))
+      .when(ended, |el| el.child(self.render_ended(cx)))
+  }
+}
+
+/// The colors programs know by number, as the theme has them.
+fn theme_colors(cx: &App) -> TerminalColors {
+  let theme = cx.theme();
+  let background = theme.sidebar;
+  let rgb = |color: Hsla| {
+    let color = Rgba::from(background.blend(color));
+    #[allow(
+      clippy::cast_possible_truncation,
+      clippy::cast_sign_loss,
+      reason = "parts of a color are between 0 and 1"
+    )]
+    let part = |part: f32| (part * 255.).round() as u8;
+    (part(color.r), part(color.g), part(color.b))
+  };
+  let text = |color: Hsla| rgb(crate::ui::theme::readable(color, theme.foreground, &[background]));
+  let bright = |color: Hsla| {
+    text(
+      theme
+        .foreground
+        .opacity(0.25)
+        .blend(color)
+        .blend(theme.foreground.opacity(0.2)),
+    )
+  };
+  TerminalColors {
+    foreground: rgb(theme.foreground),
+    background: rgb(background),
+    named: [
+      rgb(theme.border),
+      text(theme.red),
+      text(theme.green),
+      text(theme.yellow),
+      text(theme.blue),
+      text(theme.magenta),
+      text(theme.cyan),
+      text(theme.foreground.opacity(0.85)),
+      text(theme.muted_foreground),
+      bright(theme.red),
+      bright(theme.green),
+      bright(theme.yellow),
+      bright(theme.blue),
+      bright(theme.magenta),
+      bright(theme.cyan),
+      rgb(theme.foreground),
+    ],
   }
 }
 

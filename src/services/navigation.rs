@@ -2,6 +2,7 @@
 
 use gpui_kit::App;
 
+use super::FilePlace;
 use crate::state::{CurrentView, DetailTab, ObjectRef, Selection, StateChanged, docker_state, settings_state};
 use dockside_core::colima::MachineId;
 
@@ -72,6 +73,29 @@ pub fn take_requested_tab(key: &str, cx: &mut App) -> Option<DetailTab> {
       .requested_tab
       .take_if(|(requested, _)| requested == key)
       .map(|(_, tab)| tab)
+  })
+}
+
+/// Open a shell in a folder of a container or machine. Volumes have none.
+pub fn open_shell_in(place: &FilePlace, folder: String, cx: &mut App) {
+  let (FilePlace::Container(key) | FilePlace::Machine(key)) = place else {
+    return;
+  };
+  docker_state(cx).update(cx, |state, _| state.requested_folder = Some((key.clone(), folder)));
+  match place {
+    FilePlace::Container(id) => open_container_tab(id, DetailTab::Terminal, cx),
+    FilePlace::Machine(name) => open_machine_tab(name, DetailTab::Terminal, cx),
+    FilePlace::Volume(_) => {}
+  }
+}
+
+/// The folder something asked to open a shell in, once.
+pub fn take_requested_folder(place: &str, cx: &mut App) -> Option<String> {
+  docker_state(cx).update(cx, |state, _| {
+    state
+      .requested_folder
+      .take_if(|(requested, _)| requested == place)
+      .map(|(_, folder)| folder)
   })
 }
 
