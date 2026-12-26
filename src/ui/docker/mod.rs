@@ -14,8 +14,8 @@ mod volume_dialogs;
 pub(crate) mod volumes;
 
 use dockside_core::docker::ContainerInfo;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme, Sizable, button::Button};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::{
   AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*,
 };
@@ -23,7 +23,7 @@ use gpui_kit::{
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{CurrentView, FavoriteRef, StateChanged, docker_state};
-use crate::ui::components::{Tone, header_title, render_page_header, status_dot};
+use crate::ui::components::{Scope, Tone, page_header, scopes};
 use crate::ui::resource::{Action, Item, Resource, ResourceScreen};
 
 pub struct DockerPage<R: Resource> {
@@ -69,11 +69,7 @@ impl<R: Resource> Render for DockerPage<R> {
       .size_full()
       .flex()
       .flex_col()
-      .child(render_page_header(
-        header_title(self.title, "", cx),
-        engine_selector(cx),
-        cx,
-      ))
+      .child(page_header(self.title, engine_selector(cx)))
       .children(self.above.map(|above| above(cx)))
       .child(div().flex_1().min_h_0().child(self.content.clone()))
   }
@@ -101,34 +97,28 @@ pub(crate) fn engine_selector(cx: &App) -> impl IntoElement + use<> {
     .map(|machine| (machine.id(), machine.is_running()))
     .collect();
 
-  gpui_kit::component::h_flex().gap_2().child(status_dot(tone, cx)).child(
-    Button::new("engine-selector")
-      .label(label)
-      .icon(AppIcon::Machine)
-      .outline()
-      .small()
-      .dropdown_caret(true)
-      .dropdown_menu(move |mut menu, _, _| {
-        for (id, is_running) in engines.clone() {
-          let label = if is_running {
-            id.name().to_string()
-          } else {
-            format!("{} (stopped)", id.name())
-          };
-          menu = menu.item(
-            PopupMenuItem::new(label)
-              .checked(current.as_ref() == Some(&id))
-              .disabled(!is_running)
-              .on_click(move |_, _, cx| services::switch_runtime(&id, cx)),
-          );
-        }
-        menu
-          .separator()
-          .item(PopupMenuItem::new("Manage machines…").on_click(|_, _, cx| {
-            services::set_view(CurrentView::Machines, cx);
-          }))
-      }),
-  )
+  let scope = Scope::new("engine", "Engine", label, move |menu, _, _| {
+    let menu = engines.iter().fold(menu, |menu, (id, is_running)| {
+      let label = if *is_running {
+        id.name().to_string()
+      } else {
+        format!("{} (stopped)", id.name())
+      };
+      let chosen = id.clone();
+      menu.item(
+        PopupMenuItem::new(label)
+          .checked(current.as_ref() == Some(id))
+          .disabled(!is_running)
+          .on_click(move |_, _, cx| services::switch_runtime(&chosen, cx)),
+      )
+    });
+    menu
+      .separator()
+      .item(PopupMenuItem::new("Manage machines…").on_click(|_, _, cx| {
+        services::set_view(CurrentView::Machines, cx);
+      }))
+  });
+  scopes([scope.icon(AppIcon::Machine).tone(tone)], cx)
 }
 
 /// The containers `is_related` picks, each leading to its details.

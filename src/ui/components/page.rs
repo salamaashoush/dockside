@@ -7,9 +7,7 @@ use gpui_kit::{
   App, ElementId, Hsla, InteractiveElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
-/// Height of every page header. List rows, search bars and detail panes
-/// align to the same 16px horizontal inset.
-pub const HEADER_HEIGHT: f32 = 52.;
+/// List rows, search bars and detail panes align to this inset.
 pub const PAGE_INSET: f32 = 16.;
 
 /// Semantic colour role for status pills, icon tiles and dots.

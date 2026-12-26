@@ -25,7 +25,7 @@ use crate::state::{
   AppSettings, CurrentView, DetailTab, DockerState, FavoriteRef, ObjectRef, SettingsChanged, StateChanged,
   docker_state, settings_state,
 };
-use crate::ui::components::{Tone, header_title, render_page_header, status_dot};
+use crate::ui::components::{Tone, page_header, status_dot};
 
 /// Pods take a moment to start, which is nothing to worry about.
 const SETTLING_SECONDS: i64 = 60;
@@ -484,17 +484,14 @@ impl Render for DashboardView {
           .on_click(|_, _, cx| refresh_all(cx)),
       )
       .child(engine_selector(cx));
-    v_flex()
-      .size_full()
-      .child(render_page_header(header_title("Dashboard", "", cx), tools, cx))
-      .child(
-        div()
-          .id("dashboard")
-          .flex_1()
-          .min_h_0()
-          .overflow_y_scrollbar()
-          .child(content),
-      )
+    v_flex().size_full().child(page_header("Dashboard", tools)).child(
+      div()
+        .id("dashboard")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scrollbar()
+        .child(content),
+    )
   }
 }
 

@@ -1,10 +1,11 @@
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme, v_flex};
 use gpui_kit::{AnyView, App, Context, Render, SharedString, Subscription, Window, div, prelude::*};
 
 use crate::services;
-use crate::state::{CurrentView, docker_state};
-use crate::ui::components::render_k8s_header;
+use crate::state::{CurrentView, DockerState, LoadState, docker_state};
+use crate::ui::components::{cluster_scopes, page_header};
+use crate::ui::pages;
 
 type Build = Box<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
@@ -65,15 +66,58 @@ impl Render for ClusterGroup {
       .underline()
       .px_4()
       .selected_index(self.last)
-      .children(self.tabs.iter().map(|tab| Tab::new().label(tab.label.clone())))
+      .children(self.tabs.iter().map(|tab| {
+        let count = count_of(tab.view, docker_state(cx).read(cx));
+        Tab::new()
+          .label(tab.label.clone())
+          .when_some(count, |tab, count| tab.suffix(count_label(count, cx)))
+      }))
       .on_click(move |ix: &usize, _, cx| {
         if let Some(view) = views.get(*ix) {
           services::set_view(*view, cx);
         }
       });
+    let view = self.tabs[self.last].view;
+    let mut pages = pages::all().into_iter();
+    let title = pages.find(|page| page.place != pages::Place::Tab && page.covers(view));
+    let title = title.map_or("Kubernetes", |page| page.name);
+    let has_namespace = view != CurrentView::Clusters;
     v_flex()
       .size_full()
-      .child(render_k8s_header(tab_bar, true, div(), cx))
+      .child(page_header(title, cluster_scopes(has_namespace, cx)))
+      .when(self.tabs.len() > 1, |el| el.child(tab_bar))
       .child(div().flex_1().min_h_0().child(content))
   }
+}
+
+/// How many there are, once that is known.
+fn count_of(view: CurrentView, state: &DockerState) -> Option<usize> {
+  use CurrentView as View;
+  let (count, loaded) = match view {
+    View::Pods => (state.pods.len(), &state.pods_state),
+    View::Deployments => (state.deployments.len(), &state.deployments_state),
+    View::StatefulSets => (state.statefulsets.len(), &state.statefulsets_state),
+    View::DaemonSets => (state.daemonsets.len(), &state.daemonsets_state),
+    View::Jobs => (state.jobs.len(), &state.jobs_state),
+    View::CronJobs => (state.cronjobs.len(), &state.cronjobs_state),
+    View::Services => (state.services.len(), &state.services_state),
+    View::Ingresses => (state.ingresses.len(), &state.ingresses_state),
+    View::Forwards => return Some(state.forwards.len()),
+    View::ConfigMaps => (state.configmaps.len(), &state.configmaps_state),
+    View::Secrets => (state.secrets.len(), &state.secrets_state),
+    View::Pvcs => (state.pvcs.len(), &state.pvcs_state),
+    View::Cluster | View::Nodes => (state.nodes.len(), &state.nodes_state),
+    View::Namespaces => (state.namespace_list.len(), &state.namespaces_state),
+    View::Events => (state.events.len(), &state.events_state),
+    _ => return None,
+  };
+  matches!(loaded, LoadState::Loaded).then_some(count)
+}
+
+fn count_label(count: usize, cx: &App) -> impl IntoElement + use<> {
+  div()
+    .pl_1p5()
+    .text_xs()
+    .text_color(cx.theme().muted_foreground)
+    .child(count.to_string())
 }

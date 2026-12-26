@@ -1,25 +1,21 @@
 mod code;
-mod context_selector;
 mod form;
+mod header;
 mod install_hint;
-mod k8s_header;
 mod language;
 mod loading;
-mod namespace_selector;
 mod page;
 mod process_view;
 mod sparkline;
 mod spinning_icon;
 
 pub use code::code_editor;
-pub use context_selector::render_context_selector;
 pub use form::{choice_field, form_field, form_row, form_rows, switch_field, text_field};
+pub use header::{Scope, cluster_scopes, page_header, scopes};
 pub use install_hint::render_install_hint;
-pub use k8s_header::{header_title, render_k8s_header, render_page_header};
 pub use language::detect_language_from_path;
 pub use loading::{render_error, render_k8s_error, render_loading};
-pub use namespace_selector::render_namespace_selector;
-pub use page::{HEADER_HEIGHT, PAGE_INSET, Tone, link_chip, meta_chip, status_dot};
+pub use page::{PAGE_INSET, Tone, link_chip, meta_chip, status_dot};
 pub use process_view::ProcessView;
 pub use sparkline::Sparkline;
 pub use spinning_icon::spinning_loader;

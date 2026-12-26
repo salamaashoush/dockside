@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 
 use self::fields::{Control, Setting, Tab, sections};
-use super::components::{form_row, form_rows, render_page_header};
+use super::components::{form_row, form_rows, page_header};
 use super::shell::DialogShell;
 use crate::assets::AppIcon;
 use crate::services;
@@ -445,13 +445,17 @@ impl Render for SettingsView {
     } else {
       self.render_matches(&query, cx)
     };
-    v_flex().size_full().child(render_page_header(tabs, filter, cx)).child(
-      div()
-        .id("settings")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scrollbar()
-        .child(div().max_w(rems(56.)).p_4().child(content)),
-    )
+    v_flex()
+      .size_full()
+      .child(page_header("Settings", filter))
+      .child(tabs)
+      .child(
+        div()
+          .id("settings")
+          .flex_1()
+          .min_h_0()
+          .overflow_y_scrollbar()
+          .child(div().max_w(rems(56.)).p_4().child(content)),
+      )
   }
 }
