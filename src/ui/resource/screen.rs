@@ -24,6 +24,9 @@ use crate::keybindings::FocusSearch;
 use crate::state::{DetailTab, LoadState, StateChanged, docker_state};
 use crate::ui::components::{Tone, render_loading};
 
+/// In the narrowest detail pane.
+const TABS_THAT_FIT: usize = 5;
+
 pub struct ResourceScreen<R: Resource> {
   table: Entity<TableState<ResourceTable<R>>>,
   filter: Entity<InputState>,
@@ -304,6 +307,8 @@ impl<R: Resource> ResourceScreen<R> {
       .child(
         div()
           .flex_1()
+          .min_w_0()
+          .truncate()
           .text_sm()
           .text_color(cx.theme().muted_foreground)
           .child(count),
@@ -437,6 +442,8 @@ impl<R: Resource> ResourceScreen<R> {
       .underline()
       .small()
       .px_4()
+      // The kit shows its arrow even where every tab fits.
+      .menu(available.len() > TABS_THAT_FIT)
       .selected_index(selected_ix)
       .children(available.iter().map(|tab| Tab::new().label(tab.label())))
       .on_click(cx.listener(move |this, ix: &usize, _, cx| {

@@ -17,6 +17,11 @@ use crate::ui::components::{Tone, link_chip, meta_chip, status_dot};
 
 const ACTIONS_WIDTH: f32 = 44.;
 const TICK_WIDTH: f32 = 40.;
+/// The first column gives way to the others down to this.
+const NARROWEST: f32 = 110.;
+/// Below this a list beside its details has no room for a menu in each row,
+/// which a right click and the details have too.
+const CRAMPED: f32 = 420.;
 
 /// What a column shows.
 enum Part {
@@ -108,14 +113,23 @@ impl<R: Resource> ResourceTable<R> {
     changed
   }
 
+  /// Decided while drawing, when the table can't lose a column any more, so
+  /// the column stays and takes no width.
+  fn has_actions(&self) -> bool {
+    !self.compact || self.available >= px(CRAMPED)
+  }
+
   /// The first column takes whatever width the others leave.
   fn width(&self, spec: &ColumnSpec) -> Pixels {
     if !self.is_first(spec) {
       return px(spec.width);
     }
     let tick = if self.can_tick { TICK_WIDTH } else { 0. };
-    let total: f32 = self.columns().map(|column| column.width).sum::<f32>() + ACTIONS_WIDTH + tick;
-    px(spec.width).max(px(spec.width) + self.available - px(total))
+    let actions = if self.has_actions() { ACTIONS_WIDTH } else { 0. };
+    let total: f32 = self.columns().map(|column| column.width).sum::<f32>() + actions + tick;
+    // Beside the details there is nowhere to scroll to.
+    let narrowest = if self.compact { NARROWEST } else { spec.width };
+    px(narrowest).max(px(spec.width) + self.available - px(total))
   }
 
   pub fn reload(&mut self, cx: &App) {
@@ -265,7 +279,8 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
     let fixed = |key: &'static str, width: f32| Column::new(key, "").width(px(width)).resizable(false).movable(false);
     let spec = match self.part(col_ix) {
       Part::Tick => return fixed("tick", TICK_WIDTH),
-      Part::Actions => return fixed("actions", ACTIONS_WIDTH),
+      Part::Actions if self.has_actions() => return fixed("actions", ACTIONS_WIDTH),
+      Part::Actions => return fixed("actions", 0.),
       Part::Value(spec) => spec,
     };
     let column = Column::new(spec.key, spec.name).width(self.width(spec)).movable(false);
@@ -359,6 +374,7 @@ impl<R: Resource> TableDelegate for ResourceTable<R> {
           )
           .into_any_element();
       }
+      Part::Actions if !self.has_actions() => return div().into_any_element(),
       Part::Actions => {
         let row = row.clone();
         return h_flex()

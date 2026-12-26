@@ -76,5 +76,12 @@ pub fn render(window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     .collapsible(false)
     .header(v_flex().w_full().child(div().h(px(TITLE_BAR))).child(find))
     .children(groups)
-    .footer(div().w_full().child(footer))
+    .footer(
+      div()
+        .w_full()
+        .pt_2()
+        .border_t_1()
+        .border_color(cx.theme().sidebar_border)
+        .child(footer),
+    )
 }

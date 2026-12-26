@@ -1,6 +1,7 @@
 //! Applies themes, making up for what a theme file gets wrong.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::component::theme::{ActiveTheme, Colorize, Theme, ThemeConfig};
 use gpui_kit::{Anchor, App, Hsla, Rgba, SharedString, px};
@@ -29,6 +30,17 @@ pub fn set_text_size(size: f32, cx: &mut App) {
 }
 
 fn correct(cx: &mut App) {
+  let theme = cx.theme();
+  let page = Some(theme.background);
+  // Editors fill their pane, so another shade shows as a stripe beside it.
+  let editor = &theme.highlight_theme.style;
+  if (editor.editor_background, editor.editor_gutter_background) != (page, page) {
+    Theme::update(cx, |theme| {
+      let editor = &mut Arc::make_mut(&mut theme.highlight_theme).style;
+      editor.editor_background = page;
+      editor.editor_gutter_background = page;
+    });
+  }
   let theme = cx.theme();
   // Highlights are often translucent, so judge them over what they cover.
   let highlighted = theme.background.blend(theme.list_active);
