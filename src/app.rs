@@ -1,5 +1,7 @@
 //! The window: the sidebar, the current page, and the keys that work on both.
 
+use std::collections::HashMap;
+
 use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, notification::NotificationType, theme::Theme, v_flex};
 use gpui_kit::{AnyView, App, Context, FocusHandle, Focusable, Global, Render, SharedString, Window, div, prelude::*};
 
@@ -29,8 +31,9 @@ pub struct MainFocus(pub FocusHandle);
 impl Global for MainFocus {}
 
 pub struct DocksideApp {
-  /// The pages, with what each covers.
-  pages: Vec<(Vec<CurrentView>, AnyView)>,
+  /// The pages opened so far, by the view that stands for them. They keep
+  /// what was typed or selected in them.
+  pages: HashMap<CurrentView, AnyView>,
   focus_handle: FocusHandle,
   /// The first load has finished. Later ones are retries.
   has_loaded: bool,
@@ -155,19 +158,11 @@ impl DocksideApp {
     })
     .detach();
 
-    let pages = pages::all().into_iter().filter(|page| page.place != Place::Tab);
-    let pages = pages
-      .map(|page| {
-        let mut views = page.tabs.to_vec();
-        views.push(page.view);
-        (views, build_page(page.view, page.name, window, cx))
-      })
-      .collect();
     let focus_handle = cx.focus_handle();
     focus_handle.focus(window, cx);
     cx.set_global(MainFocus(focus_handle.clone()));
     Self {
-      pages,
+      pages: HashMap::new(),
       focus_handle,
       has_loaded: false,
     }
@@ -183,8 +178,14 @@ impl Focusable for DocksideApp {
 impl Render for DocksideApp {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let current = docker_state(cx).read(cx).current_view;
-    let page = self.pages.iter().find(|(views, _)| views.contains(&current));
-    let page = page.map(|(_, page)| page.clone());
+    let mut pages = pages::all().into_iter();
+    let page = pages.find(|page| page.place != Place::Tab && page.covers(current));
+    let page = page.map(|page| {
+      let opened = self.pages.entry(page.view);
+      opened
+        .or_insert_with(|| build_page(page.view, page.name, window, cx))
+        .clone()
+    });
     let go_to = pages::available(cx).into_iter();
     let go_to = go_to.filter_map(|page| Some((page.view, page.action?)));
     go_to

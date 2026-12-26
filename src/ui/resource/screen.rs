@@ -33,6 +33,8 @@ pub struct ResourceScreen<R: Resource> {
   panes: HashMap<(SharedString, DetailTab), Pane>,
   /// Rendered since the last tick, so someone is looking.
   is_visible: bool,
+  /// Something changed since this was drawn.
+  is_outdated: bool,
   _subscriptions: Vec<Subscription>,
   _clock: Task<()>,
 }
@@ -65,8 +67,11 @@ impl<R: Resource> ResourceScreen<R> {
         }
       }),
       cx.subscribe(&docker_state(cx), |this, _, event: &StateChanged, cx| {
+        // Catching up waits until this is drawn, which it isn't while another
+        // page is open.
         if R::is_affected_by(event) {
-          this.reload(cx);
+          this.is_outdated = true;
+          cx.notify();
         }
       }),
     ];
@@ -79,6 +84,7 @@ impl<R: Resource> ResourceScreen<R> {
       tab: R::TABS[0],
       panes: HashMap::new(),
       is_visible: false,
+      is_outdated: false,
       _subscriptions: subscriptions,
       _clock: cx.spawn(async move |this, cx| {
         loop {
@@ -106,6 +112,7 @@ impl<R: Resource> ResourceScreen<R> {
 
   /// Bring rows and selection in line with the current state.
   fn reload(&mut self, cx: &mut Context<'_, Self>) {
+    self.is_outdated = false;
     let selected_id = R::selected_id(cx);
     let previous = self.selected.as_ref().map(R::id);
     let previous_status = self.selected.as_ref().and_then(R::status);
@@ -462,6 +469,9 @@ impl<R: Resource> ResourceScreen<R> {
 
 impl<R: Resource> Render for ResourceScreen<R> {
   fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    if self.is_outdated {
+      self.reload(cx);
+    }
     self.is_visible = true;
     let toolbar = match self.render_bulk_bar(cx) {
       Some(bar) => bar.into_any_element(),
