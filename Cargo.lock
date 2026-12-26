@@ -1909,6 +1909,7 @@ dependencies = [
  "jiff 1.1.1",
  "k8s-openapi",
  "kube",
+ "rcgen",
  "serde",
  "serde-saphyr 3.2.0",
  "serde_json",
@@ -1918,6 +1919,7 @@ dependencies = [
  "tracing",
  "url",
  "which",
+ "x509-parser",
 ]
 
 [[package]]

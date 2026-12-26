@@ -13,7 +13,7 @@ pub use code::code_editor;
 pub use form::{choice_field, form_field, form_row, form_rows, switch_field, text_field};
 pub use header::{Scope, cluster_scopes, page_header, scopes};
 pub use install_hint::render_install_hint;
-pub use language::detect_language_from_path;
+pub use language::{detect_language_from_path, guess_language};
 pub use loading::{render_error, render_k8s_error, render_loading};
 pub use page::{PAGE_INSET, Tone, link_chip, meta_chip, status_dot};
 pub use process_view::ProcessView;

@@ -5,6 +5,7 @@ mod drain;
 mod forward;
 mod kubeconfig;
 mod object;
+mod object_data;
 mod session;
 mod types;
 mod watch;
@@ -20,6 +21,7 @@ pub use drain::DrainOutcome;
 pub use forward::{ForwardTarget, NamedPort, PortForward};
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
 pub use object::{Age, ClusterObject, PodSelector};
+pub use object_data::{DataChanges, DataValue, ObjectData, check_key, describe_certificate};
 pub use session::{ClusterPool, ClusterSession};
 pub use types::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,

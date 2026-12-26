@@ -1,6 +1,6 @@
 //! Listing, reading and changing any kind of Kubernetes object.
 
-use dockside_core::kubernetes::{ConfigMapInfo, CronJobInfo, JobInfo, K8sKind, SecretInfo};
+use dockside_core::kubernetes::{ConfigMapInfo, CronJobInfo, DataChanges, JobInfo, ObjectData, SecretInfo};
 use gpui_kit::{App, Task};
 
 use crate::services::{finish_operation, finish_operation_with, selected_namespace, start_task, with_cluster};
@@ -90,43 +90,32 @@ pub fn apply_object_yaml<T: StoredObject>(
 }
 
 /// Keys and values of a secret or config map, sorted by key.
-pub fn object_data(object: &ObjectRef, cx: &mut App) -> Task<anyhow::Result<Vec<(String, String)>>> {
+pub fn object_data(object: &ObjectRef, cx: &mut App) -> Task<anyhow::Result<ObjectData>> {
   let ObjectRef { kind, name, namespace } = object.clone();
   let work = with_cluster(cx, move |client| async move {
-    if kind == K8sKind::Secret {
-      client.read_secret_entries(&name, &namespace).await
-    } else {
-      client.read_configmap_entries(&name, &namespace).await
-    }
+    client.read_data(kind, &name, &namespace).await
   });
   cx.spawn(async move |_| work.await.unwrap_or_else(|e| Err(e.into())))
 }
 
-pub fn apply_configmap_data(
+/// Change keys of what was `read`.
+pub fn change_object_data(
   object: &ObjectRef,
-  entries: Vec<(String, String)>,
+  changes: DataChanges,
+  read: ObjectData,
   cx: &mut App,
   on_finish: impl FnOnce(bool, &mut App) + 'static,
 ) {
-  let ObjectRef { name, namespace, .. } = object.clone();
-  let task_id = start_task(cx, format!("Saving {name}"));
-  let work = {
-    let name = name.clone();
-    with_cluster(cx, move |client| async move {
-      client.patch_configmap_data(&name, &namespace, &entries).await
-    })
-  };
-  finish_operation_with(
-    cx,
-    task_id,
-    work,
-    format!("Saved {name}"),
-    format!("Couldn't save {name}"),
-    |saved, cx| {
-      refresh_objects::<ConfigMapInfo>(cx);
-      on_finish(saved.is_some(), cx);
-    },
-  );
+  let ObjectRef { kind, name, namespace } = object.clone();
+  let task = start_task(cx, format!("Saving {name}"));
+  let (done, failed) = (format!("Saved {name}"), format!("Couldn't save {name}"));
+  let work = with_cluster(cx, move |client| async move {
+    client.change_data(kind, &name, &namespace, &changes, &read).await
+  });
+  finish_operation_with(cx, task, work, done, failed, move |saved, cx| {
+    crate::services::refresh_kind(kind, cx);
+    on_finish(saved.is_some(), cx);
+  });
 }
 
 pub fn create_secret(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {

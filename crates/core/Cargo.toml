@@ -29,6 +29,7 @@ serde-saphyr = "3.2"
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = "0.4"
 tempfile = "3.27.0"
+x509-parser = "0.18"
 tokio = { version = "1", features = ["full", "process"] }
 tracing = "0.1"
 url = "2.5"
@@ -36,3 +37,6 @@ which = "8"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }

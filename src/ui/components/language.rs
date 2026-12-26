@@ -82,6 +82,33 @@ pub fn detect_language_from_path(path: &str, first_line: &str) -> &'static str {
   }
 }
 
+/// The language of `text`, by the name it goes by or by what it looks like.
+pub fn guess_language(name: &str, text: &str) -> &'static str {
+  let first_line = text.lines().next().unwrap_or_default();
+  let named = detect_language_from_path(name, first_line);
+  if named != "text" {
+    return named;
+  }
+  let start = text.trim_start();
+  if start.starts_with(['{', '[']) && serde_json::from_str::<serde_json::Value>(text).is_ok() {
+    return "json";
+  }
+  let is_setting = |line: &str| {
+    let name = line
+      .split_once(": ")
+      .map(|(name, _)| name)
+      .or_else(|| line.strip_suffix(':'));
+    name.is_some_and(|name| !name.is_empty() && !name.contains(char::is_whitespace))
+  };
+  let mut lines = text
+    .lines()
+    .filter(|line| !line.trim().is_empty() && !line.starts_with('#'));
+  match (lines.next(), lines.next()) {
+    (Some(first), Some(_)) if first == "---" || is_setting(first) => "yaml",
+    _ => "text",
+  }
+}
+
 /// What `#!/usr/bin/env python3` runs.
 fn interpreter(first_line: &str) -> &'static str {
   let Some(command) = first_line.strip_prefix("#!") else {
@@ -108,6 +135,22 @@ fn interpreter(first_line: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn what_has_no_telling_name_is_looked_at() {
+    assert_eq!(guess_language("config", "{\"a\": 1}"), "json");
+    assert_eq!(guess_language("settings", "# x\nserver:\n  port: 80\n"), "yaml");
+    assert_eq!(guess_language("values.yaml", "{}"), "yaml");
+    for plain in [
+      "",
+      "{not json",
+      "note: one line",
+      "-----BEGIN CERTIFICATE-----\nMII",
+      "a b: c\nd",
+    ] {
+      assert_eq!(guess_language("data", plain), "text", "{plain}");
+    }
+  }
 
   #[test]
   fn names_come_before_first_lines() {

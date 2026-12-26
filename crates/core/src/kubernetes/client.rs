@@ -538,31 +538,6 @@ impl KubeClient {
     Ok(())
   }
 
-  /// Read raw secret data as `(key, base64-encoded-value)` pairs.
-  /// `string_data` keys are returned with raw plaintext (not base64).
-  pub async fn read_secret_entries(&self, name: &str, namespace: &str) -> Result<Vec<(String, String)>> {
-    use base64::Engine;
-    let api: Api<Secret> = Api::namespaced(self.client.clone(), namespace);
-    let s = api.get(name).await.context(format!("Failed to get secret {name}"))?;
-    let mut entries: Vec<(String, String)> = Vec::new();
-    if let Some(data) = s.data {
-      for (k, v) in data {
-        // ByteString -> Vec<u8>; decode as utf8 if possible, else base64-encoded raw
-        match String::from_utf8(v.0.clone()) {
-          Ok(text) if text.chars().all(|c| !c.is_control() || c == '\n' || c == '\t') => entries.push((k, text)),
-          _ => entries.push((k, base64::engine::general_purpose::STANDARD.encode(&v.0))),
-        }
-      }
-    }
-    if let Some(string_data) = s.string_data {
-      for (k, v) in string_data {
-        entries.push((k, v));
-      }
-    }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(entries)
-  }
-
   pub async fn list_configmaps(&self, namespace: Option<&str>) -> Result<Vec<ConfigMapInfo>> {
     let cms = if let Some(ns) = namespace {
       let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), ns);
@@ -628,21 +603,6 @@ impl KubeClient {
       .replace(name, &PostParams::default(), &cm)
       .await
       .with_context(|| format!("Failed to apply configmap {name}"))?;
-    Ok(())
-  }
-
-  /// Replace the `data` field of a `ConfigMap` via a JSON merge patch.
-  /// `entries` keys absent from the existing `ConfigMap` are added; existing
-  /// keys are overwritten. Keys not present in `entries` are removed because
-  /// JSON merge replaces the whole `data` object.
-  pub async fn patch_configmap_data(&self, name: &str, namespace: &str, entries: &[(String, String)]) -> Result<()> {
-    let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), namespace);
-    let map: std::collections::BTreeMap<String, String> = entries.iter().cloned().collect();
-    let patch = json!({ "data": map });
-    api
-      .patch(name, &PatchParams::default(), &Patch::Merge(&patch))
-      .await
-      .with_context(|| format!("Failed to patch configmap {name}"))?;
     Ok(())
   }
 
@@ -1278,25 +1238,6 @@ impl KubeClient {
       .await
       .with_context(|| format!("Failed to apply PVC {name}"))?;
     Ok(())
-  }
-
-  pub async fn read_configmap_entries(&self, name: &str, namespace: &str) -> Result<Vec<(String, String)>> {
-    let api: Api<ConfigMap> = Api::namespaced(self.client.clone(), namespace);
-    let cm = api.get(name).await.context(format!("Failed to get configmap {name}"))?;
-    let mut entries: Vec<(String, String)> = Vec::new();
-    if let Some(data) = cm.data {
-      for (k, v) in data {
-        entries.push((k, v));
-      }
-    }
-    if let Some(binary) = cm.binary_data {
-      use base64::Engine;
-      for (k, v) in binary {
-        entries.push((k, base64::engine::general_purpose::STANDARD.encode(&v.0)));
-      }
-    }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(entries)
   }
 
   // ========================================================================
