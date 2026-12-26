@@ -31,6 +31,8 @@ pub enum DetailTab {
   Vulnerabilities,
   Yaml,
   Events,
+  Chat,
+  Api,
 }
 
 impl DetailTab {
@@ -55,6 +57,8 @@ impl DetailTab {
       Self::Vulnerabilities => "Vulnerabilities",
       Self::Yaml => "YAML",
       Self::Events => "Events",
+      Self::Chat => "Chat",
+      Self::Api => "API",
     }
   }
 }

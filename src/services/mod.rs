@@ -7,6 +7,7 @@
 //! - `docker` - Docker resource operations (containers, images, volumes, networks, compose)
 //! - `colima` - Colima machine and Kubernetes control operations
 //! - `kubernetes` - Kubernetes resource operations (pods, services, deployments)
+//! - `models` - AI models and what serves them
 //! - `navigation` - View and tab navigation functions
 //! - `prune` - Docker prune operations
 //! - `init` - Initial data loading
@@ -23,6 +24,7 @@ pub mod helper;
 mod host;
 mod init;
 mod kubernetes;
+mod models;
 mod navigation;
 mod operation;
 pub mod proxy;
@@ -40,6 +42,7 @@ pub use gpui_tokio::Tokio;
 pub use host::*;
 pub use init::*;
 pub use kubernetes::*;
+pub use models::*;
 pub use navigation::*;
 pub use operation::{finish_operation, finish_operation_with, report_failure, report_success};
 pub use prune::*;

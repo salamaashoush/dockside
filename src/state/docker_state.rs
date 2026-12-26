@@ -10,8 +10,20 @@ use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
   NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
+use dockside_core::models::{ModelInfo, ModelRunner, RunnerKind};
 
 use super::app_state::CurrentView;
+
+/// Docker's model runner, as far as the engine in use has one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum DockerRunner {
+  #[default]
+  NoEngine,
+  Missing,
+  Stopped,
+  Ready(ModelRunner),
+  Failed(String),
+}
 
 /// What is known about a machine beyond its place in the list.
 #[derive(Clone, Debug)]
@@ -79,7 +91,11 @@ pub enum Selection {
   },
   Node(String), // Node name (cluster-scoped)
   Namespace(String),
-  Cluster(String),    // Kubeconfig context name
+  Cluster(String),
+  Model {
+    runner: RunnerKind,
+    name: String,
+  }, // Kubeconfig context name
   Event(String),      // Event ID
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
@@ -147,6 +163,7 @@ pub enum StateChanged {
   },
   /// Resource usage or inspected details of containers changed.
   ContainerDetailsUpdated,
+  ModelsUpdated,
   NodesUpdated,
   NodeMetricsUpdated,
   PodMetricsUpdated,
@@ -263,6 +280,11 @@ pub struct DockerState {
   pub namespaces_state: LoadState,
   pub events_state: LoadState,
   pub machines_state: LoadState,
+  pub models: Vec<ModelInfo>,
+  pub models_state: LoadState,
+  /// The servers that answer.
+  pub model_runners: Vec<ModelRunner>,
+  pub docker_runner: DockerRunner,
   pub machine_details: HashMap<String, MachineDetails>,
   /// Machines that something is being done to, and what.
   pub busy_machines: HashMap<String, &'static str>,
@@ -334,6 +356,10 @@ impl DockerState {
       events_state: LoadState::NotLoaded,
       deployments_state: LoadState::NotLoaded,
       machines_state: LoadState::NotLoaded,
+      models: Vec::new(),
+      models_state: LoadState::NotLoaded,
+      model_runners: Vec::new(),
+      docker_runner: DockerRunner::default(),
       machine_details: HashMap::new(),
       busy_machines: HashMap::new(),
     }

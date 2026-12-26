@@ -300,10 +300,9 @@ impl CommandPalette {
         icon: IconName::Frame,
         action: PaletteAction::Navigate(CurrentView::Machines),
       },
-      #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
       PaletteCommand {
         id: "nav-models",
-        label: "Go to AI Models",
+        label: "Go to Models",
         shortcut: None,
         category: "Navigation",
         icon: IconName::Bot,

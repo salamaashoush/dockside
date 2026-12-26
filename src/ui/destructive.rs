@@ -10,11 +10,12 @@ use gpui_kit::{App, Window};
 use crate::services;
 use crate::state::{Selection, settings_state};
 use dockside_core::colima::MachineId;
-pub use dockside_core::kubernetes::K8sKind;
+use dockside_core::kubernetes::K8sKind;
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, PodInfo, PvcInfo, SecretInfo,
   ServiceInfo, StatefulSetInfo,
 };
+pub use dockside_core::models::RunnerKind;
 
 fn consequence(kind: K8sKind) -> &'static str {
   match kind {
@@ -78,6 +79,12 @@ pub enum Destructive {
   },
   DeleteMachineData {
     name: String,
+  },
+  DeleteModels {
+    models: Vec<(RunnerKind, String)>,
+  },
+  RemoveModelRunner {
+    with_models: bool,
   },
   RestartForKubernetes {
     machine: String,
@@ -153,6 +160,9 @@ impl Destructive {
       Selection::Project(name) => Some(Self::ComposeDown { project: name.clone() }),
       Selection::Cluster(name) => Some(Self::RemoveKubeContext { name: name.clone() }),
       Selection::Namespace(name) => Some(Self::DeleteNamespace { name: name.clone() }),
+      Selection::Model { runner, name } => Some(Self::DeleteModels {
+        models: vec![(*runner, name.clone())],
+      }),
       Selection::Machine(MachineId::Host) | Selection::Node(_) | Selection::Event(_) | Selection::None => None,
     }
   }
@@ -208,6 +218,24 @@ impl Destructive {
         format!("Delete machine “{name}” and its data?"),
         "Every container, image and volume inside it is permanently lost.".into(),
         "Delete everything",
+      ),
+      Self::DeleteModels { models } => (
+        match models.as_slice() {
+          [(_, name)] => format!("Delete model “{name}”?"),
+          _ => format!("Delete {} selected models?", models.len()),
+        },
+        "Using it again means downloading it again.".into(),
+        "Delete",
+      ),
+      Self::RemoveModelRunner { with_models: false } => (
+        "Remove the model runner?".into(),
+        "Its models stay on disk, and are back when you set it up again.".into(),
+        "Remove",
+      ),
+      Self::RemoveModelRunner { with_models: true } => (
+        "Remove the model runner and its models?".into(),
+        "Using a model again means downloading it again.".into(),
+        "Remove everything",
       ),
       Self::RestartForKubernetes { machine } => (
         format!("Enable Kubernetes on “{machine}”?"),
@@ -273,6 +301,12 @@ impl Destructive {
       Self::ComposeDown { project } => services::compose_down(project, cx),
       Self::DeleteMachine { name } => services::delete_machine(&name, false, cx),
       Self::DeleteMachineData { name } => services::delete_machine(&name, true, cx),
+      Self::DeleteModels { models } => {
+        for (runner, name) in models {
+          services::delete_model(runner, name, cx);
+        }
+      }
+      Self::RemoveModelRunner { with_models } => services::remove_model_runner(with_models, cx),
       Self::RestartForKubernetes { machine } => services::enable_kubernetes(&machine, cx),
       Self::DeleteK8s { kind, name, namespace } => delete_object(kind, &name, namespace, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),

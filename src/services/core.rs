@@ -171,6 +171,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
           });
         });
         super::watchers::watch_docker(cx);
+        super::refresh_models(cx);
       });
     } else {
       cx.update(|cx| {

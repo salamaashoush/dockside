@@ -33,7 +33,6 @@ use crate::ui::dialogs;
 use crate::ui::docker::DockerPage;
 use crate::ui::global_search::{GlobalSearch, GlobalSearchEvent};
 use crate::ui::k8s::{ClusterGroup, GroupTab};
-use crate::ui::models::ModelsView;
 use crate::ui::prune::PruneView;
 use crate::ui::resource::ResourceScreen;
 use crate::ui::settings::SettingsView;
@@ -44,6 +43,7 @@ use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, K8sKind, KubeContextInfo,
   NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
+use dockside_core::models::ModelInfo;
 
 /// Relative to the font size, so labels keep fitting when the UI is zoomed.
 const SIDEBAR_WIDTH: f32 = 14.;
@@ -60,7 +60,7 @@ pub struct DocksideApp {
   networks_view: Entity<DockerPage<NetworkInfo>>,
   activity_view: Entity<ActivityMonitorView>,
   settings_view: Entity<SettingsView>,
-  models_view: Entity<ModelsView>,
+  models_view: Entity<DockerPage<ModelInfo>>,
   cluster_view: Entity<ClusterGroup>,
   clusters_view: Entity<ClusterGroup>,
   dashboard_view: Entity<DashboardView>,
@@ -150,7 +150,7 @@ impl DocksideApp {
     let networks_view = cx.new(|cx| DockerPage::new("Networks", window, cx));
     let activity_view = cx.new(|cx| ActivityMonitorView::new(window, cx));
     let settings_view = cx.new(SettingsView::new);
-    let models_view = cx.new(|cx| ModelsView::new(window, cx));
+    let models_view = cx.new(|cx| DockerPage::new("Models", window, cx));
 
     let cluster_view = cx.new(|cx| {
       let tabs = vec![
@@ -731,17 +731,14 @@ impl DocksideApp {
                                 crate::services::set_view(CurrentView::Machines, cx);
                             })),
                     );
-                    // AI Models view: krunkit + colima model. macOS Apple Silicon only.
-                    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-                    let menu = menu.child(
+                    menu.child(
                         SidebarMenuItem::new("Models")
                             .icon(IconName::Bot)
                             .active(current_view == CurrentView::Models)
                             .on_click(cx.listener(|_this, _ev, _window, cx| {
                                 crate::services::set_view(CurrentView::Models, cx);
                             })),
-                    );
-                    menu
+                    )
                 }),
             )
             .child(
@@ -1089,6 +1086,9 @@ impl Render for DocksideApp {
           }
           CurrentView::Machines => {
             crate::ui::machines::open_create_dialog(window, cx);
+          }
+          CurrentView::Models => {
+            crate::ui::models::open_get_model_dialog(window, cx);
           }
           CurrentView::Deployments => {
             dialogs::open_create_deployment_dialog(window, cx);

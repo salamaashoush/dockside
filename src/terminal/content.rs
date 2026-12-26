@@ -28,6 +28,7 @@ pub enum TerminalSessionType {
     container: Option<String>,
     shell: Option<String>,
   },
+  #[cfg(test)]
   /// Run an arbitrary command (e.g. `colima model serve …`).
   Custom { program: String, args: Vec<String> },
 }
@@ -61,6 +62,7 @@ impl TerminalSessionType {
     }
   }
 
+  #[cfg(test)]
   pub fn custom_command(program: String, args: Vec<String>) -> Self {
     Self::Custom { program, args }
   }
@@ -141,6 +143,7 @@ impl TerminalSessionType {
         }
         ("kubectl", args)
       }
+      #[cfg(test)]
       Self::Custom { program, args } => (program.as_str(), args.clone()),
     }
   }

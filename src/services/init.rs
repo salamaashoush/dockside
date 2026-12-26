@@ -128,6 +128,7 @@ pub fn load_initial_data(cx: &mut App) {
         cx.emit(StateChanged::Loading);
       });
       super::refresh_machines(cx);
+      super::refresh_models(cx);
       if is_connected {
         super::refresh_containers(cx);
         super::refresh_images(cx);

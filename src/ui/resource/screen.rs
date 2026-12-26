@@ -80,7 +80,7 @@ impl<R: Resource> ResourceScreen<R> {
       filter,
       split: cx.new(|_| ResizableState::default()),
       selected: None,
-      tab: DetailTab::Info,
+      tab: R::TABS[0],
       panes: HashMap::new(),
       is_visible: false,
       _subscriptions: subscriptions,
@@ -176,7 +176,7 @@ impl<R: Resource> ResourceScreen<R> {
 
   /// Forget the panes of a resource nobody is looking at, keeping edits.
   fn leave(&mut self, cx: &App) {
-    self.tab = DetailTab::Info;
+    self.tab = R::TABS[0];
     self.panes.retain(|_, pane| (pane.is_dirty)(cx));
   }
 
@@ -334,13 +334,15 @@ impl<R: Resource> ResourceScreen<R> {
       LoadState::NotLoaded | LoadState::Loading => render_loading(R::NOUN.many, cx).into_any_element(),
       // Rows already on screen are worth more than an error page.
       LoadState::Error(err) if total == 0 => R::render_failure(&err, cx),
-      _ if total == 0 => message(
-        Icon::new(R::ICON),
-        format!("No {}", R::NOUN.many),
-        format!("New {} appear here as soon as they exist.", R::NOUN.many),
-        cx,
-      )
-      .into_any_element(),
+      _ if total == 0 => R::render_empty(cx).unwrap_or_else(|| {
+        message(
+          Icon::new(R::ICON),
+          format!("No {}", R::NOUN.many),
+          format!("New {} appear here as soon as they exist.", R::NOUN.many),
+          cx,
+        )
+        .into_any_element()
+      }),
       _ if shown == 0 => message(
         Icon::new(AppIcon::Search),
         "No matches",
@@ -418,7 +420,7 @@ impl<R: Resource> ResourceScreen<R> {
 
     let available = row.tabs();
     if !available.contains(&self.tab) {
-      self.tab = DetailTab::Info;
+      self.tab = available[0];
     }
     let selected_ix = available.iter().position(|tab| *tab == self.tab).unwrap_or(0);
     let tabs = TabBar::new("detail-tabs")

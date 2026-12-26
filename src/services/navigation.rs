@@ -45,9 +45,6 @@ pub fn restore_last_view(cx: &mut App) {
   if view.is_kubernetes() && !settings.kubernetes_enabled {
     return;
   }
-  if view == CurrentView::Models && !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    return;
-  }
   docker_state(cx).update(cx, |state, cx| {
     state.set_view(view);
     cx.emit(StateChanged::ViewChanged);

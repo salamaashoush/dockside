@@ -300,6 +300,10 @@ pub trait Resource: Clone + 'static {
   fn render_failure(error: &str, cx: &App) -> AnyElement {
     render_error(Self::NOUN.many, error, |_, _, cx| Self::refresh(cx), cx).into_any_element()
   }
+  /// What to show when there are none, if there is more to say than that.
+  fn render_empty(_cx: &App) -> Option<AnyElement> {
+    None
+  }
   /// Called regularly while the screen is visible, for measurements that no
   /// event announces.
   fn poll(_cx: &mut App) {}

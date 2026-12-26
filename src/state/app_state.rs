@@ -31,10 +31,6 @@ pub enum CurrentView {
   Storage,
   Machines,
   Prune,
-  /// AI Models — only constructed on macOS aarch64 (sidebar + palette
-  /// gated), but variant is always defined so match arms compile on
-  /// every platform.
-  #[cfg_attr(not(all(target_os = "macos", target_arch = "aarch64")), allow(dead_code))]
   Models,
   ActivityMonitor,
   Settings,
