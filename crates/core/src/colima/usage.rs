@@ -88,7 +88,7 @@ impl UsageReader {
 #[allow(clippy::cast_precision_loss, reason = "a percentage for display")]
 fn percent(before: (u64, u64), now: (u64, u64)) -> Option<f64> {
   let (busy, total) = (now.0.saturating_sub(before.0), now.1.saturating_sub(before.1));
-  (total > 0).then(|| busy as f64 / total as f64 * 100.)
+  (total > 0).then_some(busy as f64 / total as f64 * 100.)
 }
 
 #[cfg(test)]

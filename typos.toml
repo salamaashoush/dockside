@@ -34,6 +34,10 @@ EKS = "EKS"
 GKE = "GKE"
 # Historical CHANGELOG line refers to a past commit's exact wording.
 unparseable = "unparseable"
+# How BuildKit spells it in its output.
+vertexes = "vertexes"
+# How some programs spell their log levels.
+eror = "eror"
 
 [type.rust]
 extend-ignore-identifiers-re = [

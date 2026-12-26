@@ -385,8 +385,8 @@ mod tests {
     let mut answer = Answer::default();
     let now = Instant::now();
     answer.add(now, Ok(ChatPart::Thought("hm".into())));
-    answer.add(now, Ok(ChatPart::Text("Hel".into())));
-    answer.add(now, Ok(ChatPart::Text("lo".into())));
+    answer.add(now, Ok(ChatPart::Text("He".into())));
+    answer.add(now, Ok(ChatPart::Text("llo".into())));
     answer.add(now, Err(anyhow::anyhow!("gone")));
     assert_eq!((&*answer.thought, &*answer.text), ("hm", "Hello"));
     assert_eq!(answer.problem.as_deref(), Some("gone"));

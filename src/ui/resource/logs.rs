@@ -611,11 +611,8 @@ impl LogsPane {
         div()
           .flex_1()
           .min_w_0()
-          .when_else(
-            self.wraps,
-            Styled::whitespace_normal,
-            |el| el.whitespace_nowrap().overflow_hidden(),
-          )
+          .when(self.wraps, Styled::whitespace_normal)
+          .when(!self.wraps, |el| el.whitespace_nowrap().overflow_hidden())
           // Only what is on the screen can be asked where its letters are.
           .on_prepaint(move |_, _, _| {
             layouts.borrow_mut().insert(id, layout.clone());

@@ -23,12 +23,12 @@ impl Global for GlobalTokio {}
 
 impl GlobalTokio {
   fn new() -> Self {
+    // Keep footprint small since we have two executors
     let runtime = tokio::runtime::Builder::new_multi_thread()
-            // Keep footprint small since we have two executors
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("Failed to initialize Tokio runtime");
+      .worker_threads(2)
+      .enable_all()
+      .build()
+      .expect("Failed to initialize Tokio runtime");
 
     Self { runtime }
   }

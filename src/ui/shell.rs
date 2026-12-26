@@ -75,6 +75,8 @@ impl DialogShell {
           .label(*label)
           .on_click(move |_, window, cx| run(window, cx))
       };
+      let confirm = self.confirm.as_ref();
+      let confirm = confirm.map(|confirm| button("confirm", confirm).primary());
       let dismiss = if self.confirm.is_some() { "Cancel" } else { "Close" };
       dialog
         .title(self.title.clone())
@@ -96,7 +98,7 @@ impl DialogShell {
                 .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .children(self.other.as_ref().map(|other| button("other", other).outline()))
-            .children(self.confirm.as_ref().map(|confirm| button("confirm", confirm).primary())),
+            .children(confirm),
         )
     });
   }

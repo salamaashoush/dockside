@@ -111,7 +111,7 @@ pub fn set_up_model_runner(cx: &mut App) {
         .values()
         .fold((0, 0), |sum, layer| (sum.0 + layer.0, sum.1 + layer.1));
       #[allow(clippy::cast_precision_loss, reason = "a fraction of a progress bar")]
-      let fraction = (total > 0).then(|| done as f32 / total as f32);
+      let fraction = (total > 0).then_some(done as f32 / total as f32);
       cx.update(|cx| set_task_progress(cx, task_id, fraction, event.status));
     }
   })

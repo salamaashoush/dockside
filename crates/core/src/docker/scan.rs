@@ -286,6 +286,19 @@ pub fn parse_hadolint_json(stdout: &str) -> Result<LintReport> {
   Ok(report)
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "PascalCase")]
+struct TrivyVuln {
+  #[serde(rename = "VulnerabilityID")]
+  vulnerability_id: Option<String>,
+  pkg_name: Option<String>,
+  installed_version: Option<String>,
+  fixed_version: Option<String>,
+  severity: Option<String>,
+  title: Option<String>,
+  primary_url: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -339,17 +352,4 @@ mod tests {
   fn parse_invalid_json_errors() {
     assert!(parse_hadolint_json("not json").is_err());
   }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "PascalCase")]
-struct TrivyVuln {
-  #[serde(rename = "VulnerabilityID")]
-  vulnerability_id: Option<String>,
-  pkg_name: Option<String>,
-  installed_version: Option<String>,
-  fixed_version: Option<String>,
-  severity: Option<String>,
-  title: Option<String>,
-  primary_url: Option<String>,
 }

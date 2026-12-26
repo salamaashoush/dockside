@@ -298,7 +298,7 @@ impl Download {
       .values()
       .fold((0, 0), |(done, total), part| (done + part.0, total + part.1));
     #[allow(clippy::cast_precision_loss, reason = "a fraction of a progress bar")]
-    let fraction = (total > 0).then(|| done as f32 / total as f32);
+    let fraction = (total > 0).then_some(done as f32 / total as f32);
     let status = if total > 0 {
       let bytes = bytesize::ByteSize;
       format!("{} of {}", bytes(done), bytes(total))
