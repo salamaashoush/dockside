@@ -20,6 +20,7 @@ pub enum CurrentView {
   Services,
   Ingresses,
   Forwards,
+  Releases,
   Deployments,
   StatefulSets,
   DaemonSets,
@@ -54,6 +55,7 @@ impl CurrentView {
         | Self::Services
         | Self::Ingresses
         | Self::Forwards
+        | Self::Releases
         | Self::Deployments
         | Self::StatefulSets
         | Self::DaemonSets
@@ -102,6 +104,7 @@ mod tests {
       CurrentView::Services,
       CurrentView::Ingresses,
       CurrentView::Forwards,
+      CurrentView::Releases,
       CurrentView::Deployments,
       CurrentView::StatefulSets,
       CurrentView::DaemonSets,
@@ -117,6 +120,6 @@ mod tests {
       CurrentView::ActivityMonitor,
       CurrentView::Settings,
     ];
-    assert_eq!(views.len(), 28);
+    assert_eq!(views.len(), 29);
   }
 }

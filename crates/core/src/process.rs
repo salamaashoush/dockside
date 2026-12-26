@@ -98,6 +98,12 @@ pub fn kubectl_cmd() -> Command {
   create_cmd(path)
 }
 
+/// Create a Command for helm, finding the binary in common paths
+pub fn helm_cmd() -> Command {
+  let path = find_binary("helm").unwrap_or_else(|| PathBuf::from("helm"));
+  create_cmd(path)
+}
+
 /// Run a command, passing on each line it prints as it prints it. Fails when
 /// the command does, with the last thing it printed.
 pub async fn stream_command(

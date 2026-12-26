@@ -6,8 +6,8 @@ use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, notification::Notifica
 use gpui_kit::{AnyView, App, Context, FocusHandle, Focusable, Global, Render, SharedString, Window, div, prelude::*};
 
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
-  NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, HelmRelease, IngressInfo, JobInfo,
+  KubeContextInfo, NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 
 use crate::keybindings::{
@@ -111,6 +111,7 @@ fn build_page(view: CurrentView, name: &'static str, window: &mut Window, cx: &m
       ],
       cx,
     ),
+    View::Releases => cluster_page(vec![tab::<HelmRelease>("Helm", View::Releases)], cx),
     View::Storage | View::Pvcs => cluster_page(vec![tab::<PvcInfo>("Volume claims", View::Pvcs)], cx),
     View::Dashboard => cx.new(DashboardView::new).into(),
   }

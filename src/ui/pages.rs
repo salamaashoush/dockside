@@ -116,6 +116,7 @@ pub fn all() -> Vec<Page> {
     Page::new(View::Config, "Config", AppIcon::Config, Sidebar(KUBERNETES)).tabs(&[View::ConfigMaps, View::Secrets]),
     Page::new(View::ConfigMaps, "Config maps", AppIcon::Config, Tab),
     Page::new(View::Secrets, "Secrets", AppIcon::Config, Tab),
+    Page::new(View::Releases, "Helm", AppIcon::Compose, Sidebar(KUBERNETES)),
     Page::new(View::Storage, "Storage", AppIcon::Volume, Sidebar(KUBERNETES)).tabs(&[View::Pvcs]),
     Page::new(View::Pvcs, "Volume claims", AppIcon::Volume, Tab),
     Page::new(View::Machines, "Machines", AppIcon::Machine, Sidebar(RUNTIMES)).action(GoToMachines),

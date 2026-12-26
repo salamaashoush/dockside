@@ -9,8 +9,8 @@ use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 use dockside_core::colima::{ColimaConfig, ColimaVm, Machine, MachineId, VmOsInfo};
 use dockside_core::docker::{ContainerInfo, DiskUsageSummary, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
-  NamespaceInfo, NodeInfo, PodInfo, PortForward, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, HelmRelease, IngressInfo, JobInfo,
+  KubeContextInfo, NamespaceInfo, NodeInfo, PodInfo, PortForward, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 use dockside_core::models::{ModelInfo, ModelRunner, RunnerKind};
 
@@ -100,6 +100,8 @@ pub enum Selection {
   }, // Kubeconfig context name
   /// A port forward, by number.
   Forward(u64),
+  /// A Helm release, as `namespace/name`.
+  Release(String),
   Event(String),      // Event ID
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
@@ -187,6 +189,8 @@ pub enum StateChanged {
   EventsUpdated,
   /// A port forward began, ended or is used differently.
   ForwardsUpdated,
+  /// Helm releases were listed again.
+  ReleasesUpdated,
 }
 
 /// A port of something in a cluster that this computer listens for.
@@ -264,6 +268,8 @@ pub struct DockerState {
   pub pod_metrics: HashMap<String, (f64, u64)>,
   pub events: Vec<EventInfo>,
   pub forwards: Vec<Forward>,
+  pub releases: Vec<HelmRelease>,
+  pub releases_state: LoadState,
   /// Names to choose from, even where listing namespaces isn't allowed.
   pub namespaces: Vec<String>,
   pub namespace_list: Vec<NamespaceInfo>,
@@ -362,6 +368,8 @@ impl DockerState {
       pod_metrics: HashMap::new(),
       events: Vec::new(),
       forwards: Vec::new(),
+      releases: Vec::new(),
+      releases_state: LoadState::NotLoaded,
       namespaces: vec!["default".to_string()],
       namespace_list: Vec::new(),
       selected_namespace: "all".to_string(),
@@ -579,6 +587,8 @@ impl DockerState {
     self.node_metrics.clear();
     self.pod_metrics.clear();
     self.events.clear();
+    self.releases.clear();
+    self.releases_state = LoadState::NotLoaded;
     self.namespaces = vec!["default".to_string()];
     self.namespace_list.clear();
 

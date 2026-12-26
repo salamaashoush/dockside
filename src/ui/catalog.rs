@@ -4,8 +4,8 @@
 use dockside_core::colima::Machine;
 use dockside_core::docker::{ComposeProject, ContainerInfo, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, KubeContextInfo, NamespaceInfo,
-  NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, HelmRelease, IngressInfo, JobInfo, KubeContextInfo,
+  NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 use dockside_core::models::ModelInfo;
 use gpui_kit::{App, SharedString, Window};
@@ -115,6 +115,7 @@ pub fn kinds(cx: &App) -> Vec<Kind> {
       kind::<ServiceInfo>(View::Services),
       kind::<IngressInfo>(View::Ingresses),
       kind::<Forward>(View::Forwards),
+      kind::<HelmRelease>(View::Releases),
       kind::<ConfigMapInfo>(View::ConfigMaps),
       kind::<SecretInfo>(View::Secrets),
       kind::<PvcInfo>(View::Pvcs),

@@ -15,6 +15,7 @@ mod node_tags;
 mod nodes;
 mod pods;
 mod related;
+mod releases;
 mod scale_dialog;
 
 use std::rc::Rc;

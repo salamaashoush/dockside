@@ -107,6 +107,10 @@ pub enum Destructive {
   DrainNode {
     name: String,
   },
+  UninstallRelease {
+    namespace: String,
+    name: String,
+  },
   RemoveKubeContext {
     name: String,
   },
@@ -217,6 +221,11 @@ impl Destructive {
         "Everything in it is deleted too: workloads, services, secrets and volume claims.".into(),
         "Delete",
       ),
+      Self::UninstallRelease { name, .. } => (
+        format!("Uninstall “{name}”?"),
+        "Everything it put into the cluster is deleted, and its history with it.".into(),
+        "Uninstall",
+      ),
       Self::DrainNode { name } => (
         format!("Drain node “{name}”?"),
         "Its pods move to other nodes, and nothing new is scheduled there until you uncordon it. Pods that nothing would recreate stay.".into(),
@@ -288,6 +297,7 @@ impl Destructive {
       Self::RestartForKubernetes { machine } => services::enable_kubernetes(&machine, cx),
       Self::ForceDeletePod { name, namespace } => services::force_delete_pod(name, namespace, cx),
       Self::DeleteNamespace { name } => services::delete_namespace(name, cx),
+      Self::UninstallRelease { namespace, name } => services::uninstall(namespace, name, cx),
       Self::DrainNode { name } => services::drain_node(&name, cx),
       Self::RemoveKubeContext { name } => services::remove_kube_context(name, cx),
       Self::ResetKubernetes { machine } => services::reset_kubernetes(&machine, cx),

@@ -18,7 +18,10 @@ pub fn refresh_kind(kind: K8sKind, cx: &mut App) {
     K8sKind::Service => refresh_objects::<ServiceInfo>(cx),
     K8sKind::Ingress => refresh_objects::<IngressInfo>(cx),
     K8sKind::Pvc => refresh_objects::<PvcInfo>(cx),
-    K8sKind::Secret => refresh_objects::<SecretInfo>(cx),
+    K8sKind::Secret => {
+      refresh_objects::<SecretInfo>(cx);
+      super::helm::refresh_known_releases(cx);
+    }
     K8sKind::ConfigMap => refresh_objects::<ConfigMapInfo>(cx),
   }
 }

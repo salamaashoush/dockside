@@ -102,6 +102,7 @@ fn count_of(view: CurrentView, state: &DockerState) -> Option<usize> {
     View::CronJobs => (state.cronjobs.len(), &state.cronjobs_state),
     View::Services => (state.services.len(), &state.services_state),
     View::Ingresses => (state.ingresses.len(), &state.ingresses_state),
+    View::Releases => (state.releases.len(), &state.releases_state),
     View::Forwards => return Some(state.forwards.len()),
     View::ConfigMaps => (state.configmaps.len(), &state.configmaps_state),
     View::Secrets => (state.secrets.len(), &state.secrets_state),

@@ -662,6 +662,7 @@ fn tools() -> Vec<(&'static str, Vec<Setting>)> {
     vec![
       tool!("docker", "For Compose, builds and terminals in containers.", "docker"),
       tool!("kubectl", "For terminals in pods.", "kubectl"),
+      tool!("helm", "Rolls back and uninstalls Helm releases.", "helm"),
       tool!("colima", "For machines.", "colima"),
       tool!("trivy", "Finds vulnerabilities in images.", "trivy"),
       tool!("hadolint", "Checks Dockerfiles as you write them.", "hadolint"),

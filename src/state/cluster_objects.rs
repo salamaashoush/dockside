@@ -30,6 +30,10 @@ pub enum DetailTab {
   Layers,
   Vulnerabilities,
   Yaml,
+  /// What a Helm release was given.
+  Values,
+  /// What a Helm release put into the cluster.
+  Manifest,
   Events,
   Chat,
   Api,
@@ -56,6 +60,8 @@ impl DetailTab {
       Self::Layers => "Layers",
       Self::Vulnerabilities => "Vulnerabilities",
       Self::Yaml => "YAML",
+      Self::Values => "Values",
+      Self::Manifest => "Manifest",
       Self::Events => "Events",
       Self::Chat => "Chat",
       Self::Api => "API",
