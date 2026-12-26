@@ -2,6 +2,7 @@
 
 pub mod cluster;
 pub mod contexts;
+mod forwards;
 mod namespaces;
 mod objects;
 mod refresh;
@@ -10,6 +11,7 @@ mod workloads;
 
 pub use cluster::*;
 pub use contexts::*;
+pub use forwards::*;
 pub use namespaces::*;
 pub use objects::*;
 pub use refresh::*;

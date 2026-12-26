@@ -3,9 +3,10 @@ use std::rc::Rc;
 use dockside_core::kubernetes::{PodInfo, PodPhase};
 use gpui_kit::{App, SharedString, Window};
 
+use super::forwards::forward_action;
 use super::{ObjectScreen, age_column, name_column, namespace_column, status_column};
 use crate::assets::AppIcon;
-use crate::services;
+use crate::services::{self, LogSource};
 use crate::state::{DetailTab, ObjectRef, docker_state};
 use crate::terminal::TerminalSessionType;
 use crate::ui::components::Tone;
@@ -128,6 +129,7 @@ impl ObjectScreen for PodInfo {
         services::restart_pod(name.clone(), namespace.clone(), cx);
       })
       .prominent(),
+      forward_action(&object),
     ];
     if !super::is_system(&object) {
       let (name, namespace) = (self.name.clone(), self.namespace.clone());
@@ -155,8 +157,12 @@ impl ObjectScreen for PodInfo {
     match tab {
       DetailTab::Logs => {
         let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
-          let container = request.source.map(|source| source.to_string());
-          services::follow_pod_logs(&object, container, request.timestamps, request.previous, stream, cx)
+          let source = LogSource::Pod {
+            name: object.name.clone(),
+            container: request.source.map(|source| source.to_string()),
+            previous: request.previous,
+          };
+          services::follow_logs(source, object.namespace.clone(), request.timestamps, stream, cx)
         });
         Some(LogsPane::open(sources, self.restarts > 0, start, cx))
       }

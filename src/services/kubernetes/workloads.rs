@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use dockside_core::kubernetes::{CreateDeploymentOptions, CreateServiceOptions, K8sKind, KubeClient, PodLogOptions};
+use dockside_core::kubernetes::{
+  CreateDeploymentOptions, CreateServiceOptions, K8sKind, KubeClient, PodLogOptions, PodSelector,
+};
 use gpui_kit::{App, Task};
 
 use super::refresh_kind;
@@ -139,12 +141,24 @@ pub fn describe_pod(object: &ObjectRef, cx: &mut App) -> Task<anyhow::Result<Str
   cx.spawn(async move |_| work.await.unwrap_or_else(|e| Err(e.into())))
 }
 
-/// Follow a pod's logs into `stream` until the returned task is dropped.
-pub fn follow_pod_logs(
-  object: &ObjectRef,
-  container: Option<String>,
+/// Whose logs to follow.
+#[derive(Clone)]
+pub enum LogSource {
+  Pod {
+    name: String,
+    container: Option<String>,
+    /// The run before the last restart.
+    previous: bool,
+  },
+  /// All pods this selects, as one.
+  Pods(PodSelector),
+}
+
+/// Follow logs into `stream` until the returned task is dropped.
+pub fn follow_logs(
+  source: LogSource,
+  namespace: String,
   timestamps: bool,
-  previous: bool,
   stream: Arc<LogStream>,
   cx: &mut App,
 ) -> Task<()> {
@@ -152,13 +166,11 @@ pub fn follow_pod_logs(
   if crate::services::is_demo() {
     crate::demo::write_logs(&stream);
   }
-  let ObjectRef { name, namespace, .. } = object.clone();
   let tail = settings_state(cx).read(cx).settings.max_log_lines;
   let options = PodLogOptions {
-    container,
     tail_lines: i64::try_from(tail).ok(),
     timestamps,
-    previous,
+    ..PodLogOptions::default()
   };
   let feedback = Arc::clone(&stream);
   let follow = with_cluster(cx, move |client| async move {
@@ -168,7 +180,28 @@ pub fn follow_pod_logs(
         stream.feed_bytes(line);
       }
     };
-    let (result, ()) = tokio::join!(client.stream_pod_logs(&name, &namespace, &options, sender), write);
+    let follow = async {
+      match source {
+        LogSource::Pod {
+          name,
+          container,
+          previous,
+        } => {
+          let options = PodLogOptions {
+            container,
+            previous,
+            ..options
+          };
+          client.stream_pod_logs(&name, &namespace, &options, sender).await
+        }
+        LogSource::Pods(selector) => {
+          client
+            .stream_workload_logs(&namespace, &selector, &options, sender)
+            .await
+        }
+      }
+    };
+    let (result, ()) = tokio::join!(follow, write);
     result
   });
   cx.spawn(async move |_| {

@@ -1,21 +1,30 @@
+use std::rc::Rc;
+
 use dockside_core::kubernetes::{
-  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, PvcInfo, SecretInfo, ServiceInfo,
-  StatefulSetInfo,
+  ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, PodSelector, PvcInfo, SecretInfo,
+  ServiceInfo, StatefulSetInfo,
 };
 use gpui_kit::{App, SharedString, Window};
 
 use super::data::DataPane;
+use super::forwards::forward_action;
 use super::related::{RelatedPane, jobs_of, pods_mounting, pods_of};
 use super::scale_dialog::open_scale_dialog;
 use super::{ObjectScreen, age_column, name_column, namespace_column, status_column};
 use crate::assets::AppIcon;
-use crate::services;
-use crate::state::{DetailTab, ObjectRef};
+use crate::services::{self, LogSource};
+use crate::state::{DetailTab, ObjectRef, StoredObject};
 use crate::ui::components::Tone;
 use crate::ui::dialogs;
-use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Section};
+use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, LogRequest, LogsPane, Noun, Pane, Section};
 
-const WORKLOAD_TABS: &[DetailTab] = &[DetailTab::Info, DetailTab::Pods, DetailTab::Yaml, DetailTab::Events];
+const WORKLOAD_TABS: &[DetailTab] = &[
+  DetailTab::Info,
+  DetailTab::Pods,
+  DetailTab::Logs,
+  DetailTab::Yaml,
+  DetailTab::Events,
+];
 const PLAIN_TABS: &[DetailTab] = &[DetailTab::Info, DetailTab::Yaml, DetailTab::Events];
 const DATA_TABS: &[DetailTab] = &[DetailTab::Info, DetailTab::Data, DetailTab::Yaml, DetailTab::Events];
 
@@ -40,7 +49,7 @@ fn ready_status(ready: i32, desired: i32) -> (SharedString, Tone) {
 /// Actions shared by everything that runs a set of pods. `replicas` is `None`
 /// for workloads whose size follows the cluster.
 fn workload_actions(object: ObjectRef, replicas: Option<i32>) -> Vec<Action> {
-  let mut actions = Vec::new();
+  let mut actions = vec![forward_action(&object)];
   if let Some(replicas) = replicas {
     let object = object.clone();
     actions.push(
@@ -61,6 +70,19 @@ fn workload_actions(object: ObjectRef, replicas: Option<i32>) -> Vec<Action> {
     .prominent(),
   );
   actions
+}
+
+/// The pods of a workload, or what they write.
+fn workload_pane<T: StoredObject>(object: &T, selector: fn(&T) -> &PodSelector, tab: DetailTab, cx: &mut App) -> Pane {
+  if tab != DetailTab::Logs {
+    return RelatedPane::open("pods", pods_of(object.clone(), selector), cx);
+  }
+  let source = LogSource::Pods(selector(object).clone());
+  let namespace = object.namespace().to_string();
+  let start = Rc::new(move |request: LogRequest, stream, cx: &mut App| {
+    services::follow_logs(source.clone(), namespace.clone(), request.timestamps, stream, cx)
+  });
+  LogsPane::open(Vec::new(), false, start, cx)
 }
 
 fn lines(values: &[String]) -> Vec<SharedString> {
@@ -123,12 +145,8 @@ impl ObjectScreen for DeploymentInfo {
     actions
   }
 
-  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(RelatedPane::open(
-      "pods",
-      pods_of(self.clone(), |deployment| &deployment.selector),
-      cx,
-    ))
+  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |deployment| &deployment.selector, tab, cx))
   }
 }
 
@@ -186,12 +204,12 @@ impl ObjectScreen for ServiceInfo {
     vec![Section::List("Ports", ports), Section::List("Selector", selector)]
   }
 
-  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(RelatedPane::open(
-      "pods",
-      pods_of(self.clone(), |service| &service.pods),
-      cx,
-    ))
+  fn actions(&self) -> Vec<Action> {
+    vec![forward_action(&ObjectRef::of(self)).prominent()]
+  }
+
+  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |service| &service.pods, tab, cx))
   }
 }
 
@@ -244,12 +262,8 @@ impl ObjectScreen for StatefulSetInfo {
     workload_actions(ObjectRef::of(self), Some(self.replicas))
   }
 
-  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(RelatedPane::open(
-      "pods",
-      pods_of(self.clone(), |set| &set.selector),
-      cx,
-    ))
+  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |set| &set.selector, tab, cx))
   }
 }
 
@@ -292,12 +306,8 @@ impl ObjectScreen for DaemonSetInfo {
     workload_actions(ObjectRef::of(self), None)
   }
 
-  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(RelatedPane::open(
-      "pods",
-      pods_of(self.clone(), |set| &set.selector),
-      cx,
-    ))
+  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |set| &set.selector, tab, cx))
   }
 }
 
@@ -355,12 +365,8 @@ impl ObjectScreen for JobInfo {
     )]
   }
 
-  fn pane(&self, _: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
-    Some(RelatedPane::open(
-      "pods",
-      pods_of(self.clone(), |job| &job.selector),
-      cx,
-    ))
+  fn pane(&self, tab: DetailTab, _window: &mut Window, cx: &mut App) -> Option<Pane> {
+    Some(workload_pane(self, |job| &job.selector, tab, cx))
   }
 }
 

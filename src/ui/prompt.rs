@@ -8,7 +8,7 @@ use crate::ui::components::text_field;
 
 pub struct Field {
   label: &'static str,
-  hint: Option<&'static str>,
+  hint: Option<SharedString>,
   input: Entity<InputState>,
 }
 
@@ -22,9 +22,18 @@ impl Field {
     }
   }
 
+  /// What an empty field stands for.
   #[must_use]
-  pub fn hint(mut self, hint: &'static str) -> Self {
-    self.hint = Some(hint);
+  pub fn placeholder(self, placeholder: &'static str, window: &mut Window, cx: &mut App) -> Self {
+    self
+      .input
+      .update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+    self
+  }
+
+  #[must_use]
+  pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
+    self.hint = Some(hint.into());
     self
   }
 }
@@ -41,7 +50,7 @@ impl Fields {
 impl Render for Fields {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     self.0.iter().fold(v_flex().gap_4(), |form, field| {
-      form.child(text_field(field.label, &field.input, field.hint, cx))
+      form.child(text_field(field.label, &field.input, field.hint.as_deref(), cx))
     })
   }
 }

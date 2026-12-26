@@ -105,10 +105,14 @@ pub fn all() -> Vec<Page> {
     Page::new(View::DaemonSets, "Daemon sets", AppIcon::Deployment, Tab),
     Page::new(View::Jobs, "Jobs", AppIcon::Pod, Tab),
     Page::new(View::CronJobs, "Cron jobs", AppIcon::Pod, Tab),
-    Page::new(View::Networking, "Networking", AppIcon::Service, Sidebar(KUBERNETES))
-      .tabs(&[View::Services, View::Ingresses]),
+    Page::new(View::Networking, "Networking", AppIcon::Service, Sidebar(KUBERNETES)).tabs(&[
+      View::Services,
+      View::Ingresses,
+      View::Forwards,
+    ]),
     Page::new(View::Services, "Services", AppIcon::Service, Tab).action(GoToServices),
     Page::new(View::Ingresses, "Ingresses", AppIcon::Service, Tab),
+    Page::new(View::Forwards, "Port forwards", AppIcon::Service, Tab),
     Page::new(View::Config, "Config", AppIcon::Config, Sidebar(KUBERNETES)).tabs(&[View::ConfigMaps, View::Secrets]),
     Page::new(View::ConfigMaps, "Config maps", AppIcon::Config, Tab),
     Page::new(View::Secrets, "Secrets", AppIcon::Config, Tab),

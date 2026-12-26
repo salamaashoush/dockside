@@ -74,6 +74,10 @@ impl PodSelector {
     Self((!labels.is_empty()).then(|| labels.clone().into_iter().collect()))
   }
 
+  pub(super) fn as_selector(&self) -> Option<&Selector> {
+    self.0.as_ref().filter(|selector| !selector.selects_all())
+  }
+
   /// A workload without a selector owns no pods, unlike an empty Kubernetes
   /// selector, which matches everything.
   pub fn selects(&self, labels: &HashMap<String, String>) -> bool {

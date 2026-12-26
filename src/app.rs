@@ -14,7 +14,7 @@ use crate::keybindings::{
 };
 use crate::menus::About;
 use crate::services::{self, DispatcherEvent, dispatcher};
-use crate::state::{CurrentView, DetailTab, StateChanged, docker_state, settings_state};
+use crate::state::{CurrentView, DetailTab, Forward, StateChanged, docker_state, settings_state};
 use crate::ui::dashboard::DashboardView;
 use crate::ui::docker::DockerPage;
 use crate::ui::k8s::{ClusterGroup, GroupTab};
@@ -93,10 +93,11 @@ fn build_page(view: CurrentView, name: &'static str, window: &mut Window, cx: &m
       ],
       cx,
     ),
-    View::Networking | View::Services | View::Ingresses => cluster_page(
+    View::Networking | View::Services | View::Ingresses | View::Forwards => cluster_page(
       vec![
         tab::<ServiceInfo>("Services", View::Services),
         tab::<IngressInfo>("Ingresses", View::Ingresses),
+        tab::<Forward>("Port forwards", View::Forwards),
       ],
       cx,
     ),

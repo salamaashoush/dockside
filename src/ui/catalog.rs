@@ -13,7 +13,7 @@ use gpui_kit::{App, SharedString, Window};
 use super::resource::{Action, Create, Noun, Resource};
 use crate::assets::AppIcon;
 use crate::services;
-use crate::state::{CurrentView, DetailTab, LoadState, StateChanged, docker_state, settings_state};
+use crate::state::{CurrentView, DetailTab, Forward, LoadState, StateChanged, docker_state, settings_state};
 
 /// One resource, as the finder lists it.
 pub struct Row {
@@ -114,6 +114,7 @@ pub fn kinds(cx: &App) -> Vec<Kind> {
       kind::<CronJobInfo>(View::CronJobs),
       kind::<ServiceInfo>(View::Services),
       kind::<IngressInfo>(View::Ingresses),
+      kind::<Forward>(View::Forwards),
       kind::<ConfigMapInfo>(View::ConfigMaps),
       kind::<SecretInfo>(View::Secrets),
       kind::<PvcInfo>(View::Pvcs),

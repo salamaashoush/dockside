@@ -1,6 +1,8 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 
 use super::DetailTab;
+use super::ObjectRef;
 use dockside_core::kubernetes::K8sKind;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 
@@ -8,7 +10,7 @@ use dockside_core::colima::{ColimaConfig, ColimaVm, Machine, MachineId, VmOsInfo
 use dockside_core::docker::{ContainerInfo, DiskUsageSummary, ImageInfo, NetworkInfo, VolumeInfo};
 use dockside_core::kubernetes::{
   ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, EventInfo, IngressInfo, JobInfo, KubeContextInfo,
-  NamespaceInfo, NodeInfo, PodInfo, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
+  NamespaceInfo, NodeInfo, PodInfo, PortForward, PvcInfo, SecretInfo, ServiceInfo, StatefulSetInfo,
 };
 use dockside_core::models::{ModelInfo, ModelRunner, RunnerKind};
 
@@ -96,6 +98,8 @@ pub enum Selection {
     runner: RunnerKind,
     name: String,
   }, // Kubeconfig context name
+  /// A port forward, by number.
+  Forward(u64),
   Event(String),      // Event ID
   Machine(MachineId), // Machine identifier (Host or Colima VM)
 }
@@ -181,6 +185,20 @@ pub enum StateChanged {
   NodeMetricsUpdated,
   PodMetricsUpdated,
   EventsUpdated,
+  /// A port forward began, ended or is used differently.
+  ForwardsUpdated,
+}
+
+/// A port of something in a cluster that this computer listens for.
+#[derive(Clone, Debug)]
+pub struct Forward {
+  pub id: u64,
+  pub object: ObjectRef,
+  /// Switching to another cluster doesn't end it.
+  pub cluster: String,
+  pub port: u16,
+  /// Ends when the last copy of it goes.
+  pub connection: Arc<PortForward>,
 }
 
 /// Represents the load state of a resource
@@ -245,6 +263,7 @@ pub struct DockerState {
   /// `namespace/name` -> (cpu millicores, mem bytes) from metrics-server.
   pub pod_metrics: HashMap<String, (f64, u64)>,
   pub events: Vec<EventInfo>,
+  pub forwards: Vec<Forward>,
   /// Names to choose from, even where listing namespaces isn't allowed.
   pub namespaces: Vec<String>,
   pub namespace_list: Vec<NamespaceInfo>,
@@ -340,6 +359,7 @@ impl DockerState {
       node_metrics: HashMap::new(),
       pod_metrics: HashMap::new(),
       events: Vec::new(),
+      forwards: Vec::new(),
       namespaces: vec!["default".to_string()],
       namespace_list: Vec::new(),
       selected_namespace: "all".to_string(),

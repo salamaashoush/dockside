@@ -7,6 +7,7 @@ pub mod create_deployment;
 pub mod create_service;
 mod data;
 mod events;
+mod forwards;
 mod group;
 mod join_dialog;
 mod kinds;

@@ -2,11 +2,13 @@ mod client;
 mod diagnostics;
 mod distro;
 mod drain;
+mod forward;
 mod kubeconfig;
 mod object;
 mod session;
 mod types;
 mod watch;
+mod workload_logs;
 
 pub use client::{
   ContainerPortConfig, CreateDeploymentOptions, CreateServiceOptions, KubeClient, PodLogOptions, ServicePortConfig,
@@ -15,6 +17,7 @@ pub use client::{
 pub use diagnostics::{K8sStatus, kubeconfig_setup_hint, kubectl_install_hint};
 pub use distro::{Distro, JoinGuide, join_guide};
 pub use drain::DrainOutcome;
+pub use forward::{ForwardTarget, NamedPort, PortForward};
 pub use kubeconfig::{AuthMethod, Kubeconfigs, NewCluster};
 pub use object::{Age, ClusterObject, PodSelector};
 pub use session::{ClusterPool, ClusterSession};
