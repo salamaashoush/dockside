@@ -45,7 +45,7 @@ Built with [GPUI](https://gpui.rs) for a fast, native experience on **macOS (App
   - macOS: [Colima](https://github.com/abiosoft/colima) (managed in-app)
   - Linux: native `dockerd` (or Colima)
 - `docker` CLI on PATH
-- Optional: `kubectl` for terminals in pods, `helm` to roll back and uninstall releases, the `buildx` plugin for build history, `trivy` and `hadolint` for checks. **Check setup** in the app shows what is missing
+- Optional: `kubectl` for terminals in pods, `helm` to roll back and uninstall releases, the `buildx` plugin for build history, `trivy` and `hadolint` for checks. **Settings, Tools** shows which were found
 
 ## Installation
 
