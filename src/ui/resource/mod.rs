@@ -7,6 +7,7 @@
 
 mod detail;
 mod files;
+mod info;
 mod panes;
 mod rows;
 mod screen;
@@ -21,8 +22,9 @@ use std::time::Duration;
 use gpui_kit::component::Icon;
 use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 
-pub use detail::{Fact, Section, message, pane_scroll, section_title};
+pub use detail::{message, pane_scroll, section_title};
 pub use files::{FileSource, FilesPane};
+pub use info::{Fact, Item, Section};
 pub(super) use panes::pane_toolbar;
 pub use panes::{LogRequest, LogsPane, ShellPane, StartShell, TextPane};
 pub use rows::RowTable;

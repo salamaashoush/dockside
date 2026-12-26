@@ -42,8 +42,7 @@ impl YamlPane {
   pub fn open(source: YamlSource, window: &mut Window, cx: &mut App) -> Pane {
     let view = cx.new(|cx| {
       let editor = cx.new(|cx| {
-        EditorState::new(window, cx)
-          .language("yaml")
+        crate::ui::components::code_editor("yaml", window, cx)
           .line_number(true)
           .searchable(true)
           .soft_wrap(false)

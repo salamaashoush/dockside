@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use dockside_core::docker::{ComposeProject, ContainerInfo, extract_compose_projects};
+use dockside_core::docker::{COMPOSE_PROJECT_LABEL, ComposeProject, ContainerInfo, extract_compose_projects};
 use gpui_kit::component::{
   ActiveTheme, IconName, Sizable,
   button::{Button, ButtonVariants},
@@ -17,8 +17,8 @@ use crate::ui::components::{Tone, link_chip, meta_chip, status_dot};
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, LogRequest, LogsPane, Noun, Pane, Resource, Section, TextPane,
-  pane_scroll,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Item, LogRequest, LogsPane, Noun, Pane, Resource, Section,
+  TextPane, pane_scroll,
 };
 
 fn find(name: &str, cx: &App) -> Option<ComposeProject> {
@@ -117,17 +117,29 @@ impl Resource for ComposeProject {
     })
   }
 
-  fn sections(&self, _cx: &App) -> Vec<Section> {
+  fn sections(&self, cx: &App) -> Vec<Section> {
+    let folder = self.working_dir.clone().map(std::path::PathBuf::from);
+    let place = Fact::optional("Folder", self.working_dir.clone());
+    let place = match folder.filter(|folder| folder.is_dir()) {
+      Some(folder) => place.opens(move |cx| cx.reveal_path(&folder)),
+      None => place,
+    };
+    let files = self.config_files.iter().map(|file| {
+      let item = Item::new(AppIcon::Files, file.clone());
+      let path = std::path::PathBuf::from(file);
+      if path.is_file() {
+        item.opens(move |cx| cx.open_with_system(&path))
+      } else {
+        item.badge("Not on this computer", Tone::Neutral)
+      }
+    });
+    let members = super::container_items(cx, |container| {
+      container.labels.get(COMPOSE_PROJECT_LABEL) == Some(&self.name)
+    });
     vec![
-      Section::Facts(vec![
-        Fact::new("Containers", self.status_display()),
-        Fact::optional("Folder", self.working_dir.clone()),
-      ]),
-      Section::List("Services", service_names(self)),
-      Section::List(
-        "Files",
-        self.config_files.iter().map(|file| file.clone().into()).collect(),
-      ),
+      Section::Facts(vec![Fact::new("Containers", self.status_display()), place]),
+      Section::Items("Containers", members),
+      Section::Items("Files", files.collect()),
     ]
   }
 

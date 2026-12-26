@@ -8,7 +8,7 @@ use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, ObjectRef, docker_state};
 use crate::ui::components::{Tone, status_dot};
-use crate::ui::resource::{Pane, message, pane_scroll};
+use crate::ui::resource::{Item, Pane, message, pane_scroll};
 
 /// A line in a [`RelatedPane`] that opens the object it names.
 pub(super) struct RelatedRow {
@@ -135,14 +135,19 @@ pub(super) fn jobs_of(cron_job: &CronJobInfo) -> impl Fn(&App) -> Vec<RelatedRow
   }
 }
 
-pub(super) fn pods_mounting(claim: &PvcInfo, cx: &App) -> Vec<SharedString> {
-  docker_state(cx)
-    .read(cx)
-    .pods
-    .iter()
-    .filter(|pod| pod.namespace == claim.namespace && pod.pvc_claims.contains(&claim.name))
-    .map(|pod| pod.name.clone().into())
-    .collect()
+pub(super) fn pods_mounting(claim: &PvcInfo, cx: &App) -> Vec<Item> {
+  let pods = docker_state(cx).read(cx).pods.iter();
+  let mounting = pods.filter(|pod| pod.namespace == claim.namespace && pod.pvc_claims.contains(&claim.name));
+  mounting.map(pod_item).collect()
+}
+
+/// A pod that leads to its details.
+fn pod_item(pod: &PodInfo) -> Item {
+  let (label, tone) = ObjectScreen::status(pod).unwrap_or_default();
+  let object = ObjectRef::of(pod);
+  Item::new(AppIcon::Pod, pod.name.clone())
+    .badge(label, tone)
+    .opens(move |cx| services::open_object(&object, DetailTab::Info, cx))
 }
 
 /// Recent events the cluster recorded about one object.

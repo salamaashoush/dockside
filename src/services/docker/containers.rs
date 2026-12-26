@@ -316,8 +316,10 @@ pub fn inspect_container_extras(id: String, cx: &mut App) {
   cx.spawn(async move |cx| match extras.await {
     Ok(extras) => cx.update(|cx| {
       docker_state(cx).update(cx, |state, cx| {
-        state.container_extras.insert(id, extras);
-        cx.emit(StateChanged::ContainerDetailsUpdated);
+        if state.container_extras.get(&id) != Some(&extras) {
+          state.container_extras.insert(id, extras);
+          cx.emit(StateChanged::ContainerDetailsUpdated);
+        }
       });
     }),
     Err(err) => tracing::debug!("Failed to inspect container {id}: {err:#}"),

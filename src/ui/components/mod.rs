@@ -1,3 +1,4 @@
+mod code;
 mod context_selector;
 mod form;
 mod install_hint;
@@ -10,6 +11,7 @@ mod process_view;
 mod sparkline;
 mod spinning_icon;
 
+pub use code::code_editor;
 pub use context_selector::render_context_selector;
 pub use form::{choice_field, form_field, form_row, form_rows, switch_field, text_field};
 pub use install_hint::render_install_hint;

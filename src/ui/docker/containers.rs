@@ -2,12 +2,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dockside_core::docker::{
-  COMPOSE_PROJECT_LABEL, ContainerInfo, ContainerState, ContainerStats, StatsRate, StatsSampler, format_bytes,
-  format_rate,
+  COMPOSE_PROJECT_LABEL, ContainerExtras, ContainerHealth, ContainerInfo, ContainerState, ContainerStats,
+  HealthLogEntry, StatsRate, StatsSampler, format_bytes, format_rate, readable_output,
 };
 use dockside_core::files::FileEntry;
+use dockside_core::time::format_span;
 use gpui_kit::component::{ActiveTheme, Icon, IconName};
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Task, Window, div, prelude::*};
+
+use jiff::Timestamp;
 
 use super::{container_dialogs, copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
@@ -17,8 +20,8 @@ use crate::terminal::TerminalSessionType;
 use crate::ui::components::{ProcessView, Tone, render_loading};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, LogRequest, LogsPane, Noun, Pane,
-  Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, Item, LogRequest, LogsPane, Noun,
+  Pane, Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
 };
 
 fn container_tone(state: ContainerState) -> Tone {
@@ -74,6 +77,234 @@ pub(crate) fn published_ports(container: &ContainerInfo) -> Vec<(u16, u16, bool)
   ports.sort_unstable();
   ports.dedup();
   ports
+}
+
+/// Docker writes year 1 for "never".
+fn moment(at: Option<&String>) -> Option<Timestamp> {
+  let at = at.and_then(|at| dockside_core::time::parse(at));
+  at.filter(|at| at.as_second() > 0)
+}
+
+fn tiles(container: &ContainerInfo, extras: &ContainerExtras, cx: &App) -> Vec<(&'static str, SharedString, Tone)> {
+  let mut tiles = Vec::new();
+  if container.state.is_running() {
+    let usage = docker_state(cx).read(cx).container_usage.get(&container.id).copied();
+    let cpu = usage.and_then(|usage| usage.cpu_percent);
+    let memory = usage.map(|usage| format_bytes(usage.memory));
+    let network = usage.and_then(|usage| usage.network);
+    let up = moment(extras.started_at.as_ref()).map(|at| format_span(at, Timestamp::now()));
+    let or_dash = |text: Option<String>| SharedString::from(text.unwrap_or_else(|| "–".into()));
+    tiles.extend([
+      ("CPU", or_dash(cpu.map(|cpu| format!("{cpu:.1}%"))), Tone::Neutral),
+      ("Memory", or_dash(memory), Tone::Neutral),
+      ("Network", or_dash(network.map(format_rate)), Tone::Neutral),
+      ("Up for", or_dash(up), Tone::Neutral),
+    ]);
+  } else if let Some(code) = extras.exit_code {
+    let tone = if code == 0 { Tone::Neutral } else { Tone::Danger };
+    tiles.push(("Exit code", code.to_string().into(), tone));
+  }
+  if let Some(count) = extras.restart_count.filter(|count| *count > 0) {
+    tiles.push(("Restarts", count.to_string().into(), Tone::Warning));
+  }
+  tiles
+}
+
+/// How the container is, what the latest check said, and the checks that
+/// failed.
+fn checks(health: Option<&ContainerHealth>) -> Vec<Item> {
+  let Some(health) = health else {
+    return Vec::new();
+  };
+  let describe = |check: &HealthLogEntry| {
+    let (start, end) = (moment(check.start.as_ref()), moment(check.end.as_ref()));
+    let took = start
+      .zip(end)
+      .map(|(start, end)| end.as_millisecond() - start.as_millisecond());
+    let parts = [
+      start.map(dockside_core::time::format_local),
+      took.map(|took| format!("took {took} ms")),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+  };
+  let has_passed = |check: &HealthLogEntry| check.exit_code == Some(0);
+  let (state, tone) = match health.status.as_str() {
+    "healthy" => ("Healthy", Tone::Success),
+    "unhealthy" => ("Unhealthy", Tone::Danger),
+    _ => ("Not known yet", Tone::Info),
+  };
+  let mut summary = Item::of_tone(tone, state).history(
+    health
+      .log
+      .iter()
+      .map(|check| if has_passed(check) { Tone::Success } else { Tone::Danger }),
+  );
+  if let Some(streak) = health.failing_streak.filter(|streak| *streak > 0) {
+    summary = summary.badge(format!("Failed {streak} in a row"), Tone::Danger);
+  }
+  if let Some(last) = health.log.last() {
+    summary = summary.detail(format!("Checked {}", describe(last)));
+    if has_passed(last) {
+      summary = summary.more(readable_output(&last.output), false);
+    }
+  }
+  let failures = health
+    .log
+    .iter()
+    .rev()
+    .filter(|check| !has_passed(check))
+    .take(3)
+    .enumerate();
+  let failures = failures.map(|(ix, check)| {
+    let code = check.exit_code.map(|code| format!(" with exit code {code}"));
+    Item::of_tone(Tone::Danger, format!("Failed{}", code.unwrap_or_default()))
+      .detail(describe(check))
+      .more(readable_output(&check.output), ix == 0)
+  });
+  std::iter::once(summary).chain(failures).collect()
+}
+
+fn facts(container: &ContainerInfo, extras: &ContainerExtras, cx: &App) -> Vec<Fact> {
+  let time = |at: Option<Timestamp>| at.map(dockside_core::time::format_local);
+  let image = container.image_id.clone();
+  let mut facts = vec![
+    Fact::new("Image", container.image.clone()).opens(move |cx| services::open_image(&image, cx)),
+    Fact::new("ID", container.short_id().to_string()),
+    Fact::new("Status", container.status.clone()),
+    Fact::optional("Command", container.command.clone()),
+  ];
+  if let Some(url) = services::container_url(cx, &container.id) {
+    facts.push(Fact::new("Domain", url.clone()).opens(move |cx| cx.open_url(&url)));
+  }
+  let user = extras.user.clone().map(|user| Fact::new("User", user));
+  let folder = extras
+    .working_dir
+    .clone()
+    .map(|dir| Fact::new("Working directory", dir));
+  facts.extend(user.into_iter().chain(folder));
+  facts.extend([
+    Fact::optional("Created", time(container.created)),
+    Fact::optional("Started", time(moment(extras.started_at.as_ref()))),
+  ]);
+  if !container.state.is_running() {
+    facts.push(Fact::optional("Finished", time(moment(extras.finished_at.as_ref()))));
+  }
+  if let Some(policy) = extras.restart_policy.as_deref() {
+    let policy = match policy {
+      "always" => "Always",
+      "unless-stopped" => "Unless stopped by hand",
+      "on-failure" => "When it fails",
+      _ => "Never",
+    };
+    facts.push(Fact::new("Restart policy", policy));
+  }
+  if let Some(bytes) = extras.memory_limit {
+    facts.push(Fact::new("Memory limit", format_bytes(bytes)));
+  }
+  if let Some(cpus) = extras.cpu_limit {
+    #[allow(clippy::cast_precision_loss, reason = "nobody has that many cores")]
+    let cpus = cpus as f64 / 1e9;
+    facts.push(Fact::new("CPU limit", format!("{cpus} cores")));
+  }
+  if let Some(command) = extras.health.as_ref().and_then(|health| health.command.clone()) {
+    facts.push(Fact::new("Health check", command));
+  }
+  if extras.is_privileged {
+    facts.push(Fact::new("Privileged", "It can do anything on the machine it runs on"));
+  }
+  facts
+}
+
+fn project(container: &ContainerInfo) -> Vec<Item> {
+  let label = |name: &str| container.labels.get(name).cloned();
+  let Some(name) = label(COMPOSE_PROJECT_LABEL) else {
+    return Vec::new();
+  };
+  let service = label("com.docker.compose.service");
+  let opened = name.clone();
+  let item = Item::new(AppIcon::Compose, name)
+    .detail(service.map(|service| format!("Service {service}")).unwrap_or_default())
+    .opens(move |cx| services::open_project(opened.clone(), cx));
+  vec![item]
+}
+
+fn ports(container: &ContainerInfo) -> Vec<Item> {
+  let mut ports: Vec<_> = container
+    .ports
+    .iter()
+    .map(|port| (port.private_port, port.public_port, port.protocol.to_lowercase()))
+    .collect();
+  ports.sort();
+  ports.dedup();
+  let item = |(private, public, protocol): (u16, Option<u16>, String)| match public {
+    Some(public) => {
+      let item = Item::new(AppIcon::Network, format!("localhost:{public}"))
+        .detail(format!("Port {private} in the container"))
+        .badge(protocol.to_uppercase(), Tone::Neutral);
+      if protocol == "tcp" {
+        item.opens(move |cx| cx.open_url(&format!("http://localhost:{public}")))
+      } else {
+        item
+      }
+    }
+    None => Item::new(AppIcon::Network, format!("Port {private}"))
+      .detail("Only reachable from other containers")
+      .badge(protocol.to_uppercase(), Tone::Neutral),
+  };
+  ports.into_iter().map(item).collect()
+}
+
+fn networks(container: &ContainerInfo, extras: &ContainerExtras) -> Vec<Item> {
+  let networks = container.networks_used.iter().map(|name| {
+    let details = extras.networks.iter().find(|network| network.name == *name);
+    let address = details.and_then(|network| network.address.clone());
+    let names = details.map(|network| {
+      let names = network
+        .aliases
+        .iter()
+        .filter(|alias| !container.id.starts_with(alias.as_str()));
+      names.cloned().collect::<Vec<_>>().join(", ")
+    });
+    let known_as = names
+      .filter(|names| !names.is_empty())
+      .map(|names| format!("known as {names}"));
+    let detail: Vec<String> = address.into_iter().chain(known_as).collect();
+    let opened = name.clone();
+    Item::new(AppIcon::Network, name.clone())
+      .detail(detail.join(", "))
+      .opens(move |cx| services::open_network(&opened, cx))
+  });
+  networks.collect()
+}
+
+fn mounts(extras: &ContainerExtras) -> Vec<Item> {
+  let mounts = extras.mounts.iter().map(|mount| {
+    let at = format!("At {}", mount.destination);
+    let item = match (mount.kind.as_str(), &mount.name) {
+      ("volume", Some(name)) => {
+        let (opened, title) = (name.clone(), super::volumes::short_name(name));
+        Item::new(AppIcon::Volume, title).opens(move |cx| services::open_volume(opened.clone(), cx))
+      }
+      ("bind", _) => {
+        let item = Item::new(AppIcon::Files, mount.source.clone());
+        let folder = std::path::PathBuf::from(&mount.source);
+        // What is mounted may be on another machine.
+        if folder.exists() {
+          item.opens(move |cx| cx.reveal_path(&folder))
+        } else {
+          item
+        }
+      }
+      (kind, _) => Item::new(AppIcon::Files, kind.to_string()),
+    };
+    let item = item.detail(at);
+    if mount.rw {
+      item
+    } else {
+      item.badge("Read-only", Tone::Neutral)
+    }
+  });
+  mounts.collect()
 }
 
 /// Asks something about the container with this id and name.
@@ -160,77 +391,22 @@ impl Resource for ContainerInfo {
   }
 
   fn sections(&self, cx: &App) -> Vec<Section> {
-    let extras = docker_state(cx)
-      .read(cx)
-      .container_extras
-      .get(&self.id)
-      .cloned()
-      .unwrap_or_default();
-    // Docker writes year 1 for "never".
-    let time = |at: Option<String>| {
-      at.as_deref()
-        .and_then(dockside_core::time::parse)
-        .filter(|at| at.as_second() > 0)
-        .map(dockside_core::time::format_local)
-    };
-    let mut facts = vec![
-      Fact::new("ID", self.short_id().to_string()),
-      Fact::new("Image", self.image.clone()),
-      Fact::new("Status", self.status.clone()),
-      Fact::optional("Command", self.command.clone()),
-      Fact::optional("Created", self.created.map(dockside_core::time::format_local)),
-      Fact::optional("Started", time(extras.started_at)),
-    ];
-    if !self.state.is_running() {
-      facts.push(Fact::optional("Finished", time(extras.finished_at)));
-      facts.push(Fact::optional(
-        "Exit code",
-        extras.exit_code.map(|code| code.to_string()),
-      ));
-    }
-    if let Some(count) = extras.restart_count.filter(|count| *count > 0) {
-      facts.push(Fact::new("Restarts", count.to_string()));
-    }
-    if let Some(url) = services::container_url(cx, &self.id) {
-      facts.push(Fact::new("Domain", url));
-    }
-
-    let mut sections = vec![Section::Facts(facts)];
-    if let Some(health) = extras.health {
-      let streak = health
-        .failing_streak
-        .filter(|count| *count > 0)
-        .map(|count| format!(", failed {count} times in a row"))
-        .unwrap_or_default();
-      let mut lines = vec![format!("{}{streak}", health.status).into()];
-      lines.extend(health.log.iter().rev().take(5).map(|check| {
-        let outcome = if check.exit_code == Some(0) { "passed" } else { "failed" };
-        format!("{outcome}: {}", check.output.trim()).into()
-      }));
-      sections.push(Section::List("Health", lines));
-    }
-    let mounts = extras.mounts.iter().map(|mount| {
-      let source = mount.name.as_ref().unwrap_or(&mount.source);
-      let access = if mount.rw { "" } else { " (read-only)" };
-      format!("{} {source} at {}{access}", mount.kind, mount.destination).into()
-    });
-    let ports = self.ports.iter().map(|port| match port.public_port {
-      Some(public) => format!("{public} to {}/{}", port.private_port, port.protocol).into(),
-      None => format!("{}/{} (not published)", port.private_port, port.protocol).into(),
-    });
-    let mut ports: Vec<SharedString> = ports.collect();
-    ports.sort();
-    ports.dedup();
-    sections.extend([
-      Section::List("Ports", ports),
-      Section::List("Mounts", mounts.collect()),
-      Section::List(
-        "Networks",
-        self.networks_used.iter().map(|name| name.clone().into()).collect(),
+    let extras = docker_state(cx).read(cx).container_extras.get(&self.id);
+    let extras = extras.cloned().unwrap_or_default();
+    vec![
+      Section::Tiles("", tiles(self, &extras, cx)),
+      Section::Items("Health", checks(extras.health.as_ref())),
+      Section::Facts(facts(self, &extras, cx)),
+      Section::Items("Part of", project(self)),
+      Section::Items("Ports", ports(self)),
+      Section::Items("Networks", networks(self, &extras)),
+      Section::Items("Mounts", mounts(&extras)),
+      Section::pairs(
+        "Environment",
+        extras.environment.iter().map(|(name, value)| (name, value)),
       ),
       Section::labels(&self.labels),
-    ]);
-    sections
+    ]
   }
 
   fn actions(&self, cx: &App) -> Vec<Action> {
@@ -387,6 +563,9 @@ impl Resource for ContainerInfo {
 
   fn poll(cx: &mut App) {
     services::refresh_container_usage(cx);
+    if let Some(id) = Self::selected_id(cx) {
+      services::inspect_container_extras(id.to_string(), cx);
+    }
   }
 
   fn poll_interval(_: &App) -> Duration {

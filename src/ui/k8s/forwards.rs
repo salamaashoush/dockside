@@ -118,7 +118,10 @@ impl Resource for Forward {
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
     vec![Section::Facts(vec![
-      Fact::new("Address", url(self.connection.address())),
+      {
+        let address = url(self.connection.address());
+        Fact::new("Address", address.clone()).opens(move |cx| cx.open_url(&address))
+      },
       Fact::new(
         "Leads to",
         format!("port {} of {} {}", self.port, self.object.kind.noun(), self.object.name),

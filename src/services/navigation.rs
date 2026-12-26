@@ -98,6 +98,42 @@ pub fn set_selection(selection: Selection, cx: &mut App) {
   });
 }
 
+/// Show something of Docker's, whatever view is open now.
+fn show(view: CurrentView, selection: Selection, cx: &mut App) {
+  docker_state(cx).update(cx, |state, cx| {
+    state.set_view(view);
+    state.set_selection(selection);
+    cx.emit(StateChanged::ViewChanged);
+    cx.emit(StateChanged::SelectionChanged);
+  });
+}
+
+pub fn open_image(id: &str, cx: &mut App) {
+  let images = &docker_state(cx).read(cx).images;
+  if let Some(image) = images.iter().find(|image| image.id == id).cloned() {
+    show(CurrentView::Images, Selection::Image(image), cx);
+  }
+}
+
+pub fn open_volume(name: String, cx: &mut App) {
+  show(CurrentView::Volumes, Selection::Volume(name), cx);
+}
+
+pub fn open_network(name: &str, cx: &mut App) {
+  let networks = &docker_state(cx).read(cx).networks;
+  if let Some(id) = networks
+    .iter()
+    .find(|network| network.name == name)
+    .map(|n| n.id.clone())
+  {
+    show(CurrentView::Networks, Selection::Network(id), cx);
+  }
+}
+
+pub fn open_project(name: String, cx: &mut App) {
+  show(CurrentView::Compose, Selection::Project(name), cx);
+}
+
 /// Show one Kubernetes object, whatever view is open now.
 pub fn open_object(object: &ObjectRef, tab: DetailTab, cx: &mut App) {
   docker_state(cx).update(cx, |state, cx| {

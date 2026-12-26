@@ -39,7 +39,7 @@ driver = ["gpui-kit/driver"]
 
 [dependencies]
 dockside-core = { path = "crates/core" }
-gpui-kit = "1.1"
+gpui-kit = { version = "1.1", features = ["syntect"] }
 
 anyhow = "1"
 base64 = "0.23"

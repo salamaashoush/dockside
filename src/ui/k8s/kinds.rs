@@ -15,7 +15,7 @@ use crate::assets::AppIcon;
 use crate::services::{self, LogSource};
 use crate::state::{DetailTab, ObjectRef, StoredObject};
 use crate::ui::components::Tone;
-use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, LogRequest, LogsPane, Noun, Pane, Section};
+use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, Item, LogRequest, LogsPane, Noun, Pane, Section};
 
 const WORKLOAD_TABS: &[DetailTab] = &[
   DetailTab::Info,
@@ -84,8 +84,21 @@ fn workload_pane<T: StoredObject>(object: &T, selector: fn(&T) -> &PodSelector, 
   LogsPane::open(Vec::new(), false, start, cx)
 }
 
-fn lines(values: &[String]) -> Vec<SharedString> {
-  values.iter().map(|value| value.clone().into()).collect()
+fn items(icon: AppIcon, values: &[String]) -> Vec<Item> {
+  values.iter().map(|value| Item::new(icon, value.clone())).collect()
+}
+
+/// Names a browser can open, unless they stand for several.
+fn hosts(names: &[String]) -> Vec<Item> {
+  let host = |name: &String| {
+    let item = Item::new(AppIcon::Network, name.clone());
+    if name.contains('*') {
+      return item;
+    }
+    let url = format!("http://{name}");
+    item.opens(move |cx| cx.open_url(&url))
+  };
+  names.iter().map(host).collect()
 }
 
 impl ObjectScreen for DeploymentInfo {
@@ -118,7 +131,7 @@ impl ObjectScreen for DeploymentInfo {
   fn sections(&self, _cx: &App) -> Vec<Section> {
     let tone = ready_status(self.ready_replicas, self.replicas).1;
     vec![
-      Section::Counts(
+      Section::counts(
         "Replicas",
         vec![
           ("Ready", self.ready_replicas.into(), tone),
@@ -127,7 +140,7 @@ impl ObjectScreen for DeploymentInfo {
           ("Desired", self.replicas.into(), Tone::Neutral),
         ],
       ),
-      Section::List("Images", lines(&self.images)),
+      Section::Items("Images", items(AppIcon::Image, &self.images)),
     ]
   }
 
@@ -186,21 +199,24 @@ impl ObjectScreen for ServiceInfo {
   }
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
-    let ports = self
-      .ports
-      .iter()
-      .map(|port| {
-        let name = port.name.as_ref().map(|name| format!("{name}  ")).unwrap_or_default();
-        let node = port
-          .node_port
-          .map(|node| format!(", node port {node}"))
-          .unwrap_or_default();
-        format!("{name}{} → {}/{}{node}", port.port, port.target_port, port.protocol).into()
-      })
-      .collect();
-    let mut selector: Vec<SharedString> = self.selector.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
-    selector.sort();
-    vec![Section::List("Ports", ports), Section::List("Selector", selector)]
+    let ports = self.ports.iter().map(|port| {
+      let node = port.node_port.map(|node| format!(", and {node} on every node"));
+      Item::new(
+        AppIcon::Network,
+        port.name.clone().unwrap_or_else(|| format!("Port {}", port.port)),
+      )
+      .detail(format!(
+        "{} leads to {} in the pods{}",
+        port.port,
+        port.target_port,
+        node.unwrap_or_default()
+      ))
+      .badge(port.protocol.clone(), Tone::Neutral)
+    });
+    vec![
+      Section::Items("Ports", ports.collect()),
+      Section::pairs("Selects pods with", &self.selector),
+    ]
   }
 
   fn actions(&self) -> Vec<Action> {
@@ -246,14 +262,14 @@ impl ObjectScreen for StatefulSetInfo {
   fn sections(&self, _cx: &App) -> Vec<Section> {
     let tone = ready_status(self.ready_replicas, self.replicas).1;
     vec![
-      Section::Counts(
+      Section::counts(
         "Replicas",
         vec![
           ("Ready", self.ready_replicas.into(), tone),
           ("Desired", self.replicas.into(), Tone::Neutral),
         ],
       ),
-      Section::List("Images", lines(&self.images)),
+      Section::Items("Images", items(AppIcon::Image, &self.images)),
     ]
   }
 
@@ -289,7 +305,7 @@ impl ObjectScreen for DaemonSetInfo {
   fn sections(&self, _cx: &App) -> Vec<Section> {
     let tone = ready_status(self.ready, self.desired).1;
     vec![
-      Section::Counts(
+      Section::counts(
         "Pods on nodes",
         vec![
           ("Ready", self.ready.into(), tone),
@@ -297,7 +313,7 @@ impl ObjectScreen for DaemonSetInfo {
           ("Desired", self.desired.into(), Tone::Neutral),
         ],
       ),
-      Section::List("Images", lines(&self.images)),
+      Section::Items("Images", items(AppIcon::Image, &self.images)),
     ]
   }
 
@@ -354,7 +370,7 @@ impl ObjectScreen for JobInfo {
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
     let failed = if self.failed > 0 { Tone::Danger } else { Tone::Neutral };
-    vec![Section::Counts(
+    vec![Section::counts(
       "Runs",
       vec![
         ("Succeeded", self.succeeded.into(), Tone::Neutral),
@@ -475,8 +491,8 @@ impl ObjectScreen for IngressInfo {
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
     vec![
-      Section::List("Hosts", lines(&self.hosts)),
-      Section::List("Addresses", lines(&self.addresses)),
+      Section::Items("Hosts", hosts(&self.hosts)),
+      Section::Items("Addresses", items(AppIcon::Network, &self.addresses)),
     ]
   }
 }
@@ -526,7 +542,7 @@ impl ObjectScreen for PvcInfo {
   }
 
   fn sections(&self, cx: &App) -> Vec<Section> {
-    vec![Section::List("Mounted by", pods_mounting(self, cx))]
+    vec![Section::Items("Mounted by", pods_mounting(self, cx))]
   }
 }
 
@@ -568,7 +584,7 @@ impl ObjectScreen for SecretInfo {
   }
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
-    vec![Section::List("Keys", lines(&self.keys))]
+    vec![Section::Items("Keys", items(AppIcon::Config, &self.keys))]
   }
 
   fn pane(&self, _: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
@@ -599,7 +615,7 @@ impl ObjectScreen for ConfigMapInfo {
   }
 
   fn sections(&self, _cx: &App) -> Vec<Section> {
-    vec![Section::List("Keys", lines(&self.keys))]
+    vec![Section::Items("Keys", items(AppIcon::Config, &self.keys))]
   }
 
   fn pane(&self, _: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {

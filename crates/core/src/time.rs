@@ -35,6 +35,23 @@ pub fn format_age(at: Timestamp, now: Timestamp) -> String {
   format!("{count} {unit}{plural} ago")
 }
 
+/// Time between two moments, such as `3d 4h`.
+pub fn format_span(from: Timestamp, to: Timestamp) -> String {
+  let seconds = (to.as_second() - from.as_second()).max(0);
+  let units = [
+    (seconds / 86_400, "d"),
+    (seconds / 3600 % 24, "h"),
+    (seconds / 60 % 60, "m"),
+    (seconds % 60, "s"),
+  ];
+  let parts = units.iter().skip_while(|(count, _)| *count == 0).take(2);
+  let parts: Vec<String> = parts
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, unit)| format!("{count}{unit}"))
+    .collect();
+  if parts.is_empty() { "0s".into() } else { parts.join(" ") }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -44,6 +61,16 @@ mod tests {
     let utc = parse("2026-10-08T21:39:00.123456789Z").unwrap();
     assert_eq!(utc, parse("2026-10-08T23:39:00.123456789+02:00").unwrap());
     assert_eq!(parse(""), None);
+  }
+
+  #[test]
+  fn spans_name_the_two_largest_units() {
+    let span = |seconds| format_span(from_unix(0).unwrap(), from_unix(seconds).unwrap());
+    assert_eq!(span(0), "0s");
+    assert_eq!(span(125), "2m 5s");
+    assert_eq!(span(3600), "1h");
+    assert_eq!(span(86_400 + 59), "1d");
+    assert_eq!(span(3 * 86_400 + 4 * 3600 + 7), "3d 4h");
   }
 
   #[test]

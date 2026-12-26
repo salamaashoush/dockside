@@ -202,7 +202,7 @@ impl ContainerInfo {
 }
 
 /// Extras pulled from a full container inspect — surfaced on the Info tab.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerExtras {
   pub restart_count: Option<i64>,
   pub exit_code: Option<i64>,
@@ -210,16 +210,36 @@ pub struct ContainerExtras {
   pub finished_at: Option<String>,
   pub health: Option<ContainerHealth>,
   pub mounts: Vec<MountInfo>,
+  pub networks: Vec<ContainerNetwork>,
+  pub environment: Vec<(String, String)>,
+  pub working_dir: Option<String>,
+  pub user: Option<String>,
+  pub restart_policy: Option<String>,
+  /// In bytes, if there is a limit.
+  pub memory_limit: Option<u64>,
+  /// In billionths of a core, if there is a limit.
+  pub cpu_limit: Option<i64>,
+  pub is_privileged: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerNetwork {
+  pub name: String,
+  pub address: Option<String>,
+  /// Names others on the network can use.
+  pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContainerHealth {
   pub status: String,
   pub failing_streak: Option<i64>,
   pub log: Vec<HealthLogEntry>,
+  /// What each check runs.
+  pub command: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HealthLogEntry {
   pub start: Option<String>,
   pub end: Option<String>,
@@ -227,7 +247,7 @@ pub struct HealthLogEntry {
   pub output: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MountInfo {
   /// "bind" / "volume" / "tmpfs" etc.
   pub kind: String,
@@ -736,6 +756,28 @@ impl DockerClient {
     let started_at = state.started_at;
     let finished_at = state.finished_at;
 
+    let config = info.config.unwrap_or_default();
+    let limits = info.host_config.unwrap_or_default();
+    let check = config.healthcheck.and_then(|check| check.test).map(|words| {
+      let words = words.iter().map(String::as_str);
+      words
+        .filter(|word| !matches!(*word, "CMD" | "CMD-SHELL"))
+        .collect::<Vec<_>>()
+        .join(" ")
+    });
+    let mut networks: Vec<ContainerNetwork> = info
+      .network_settings
+      .and_then(|settings| settings.networks)
+      .unwrap_or_default()
+      .into_iter()
+      .map(|(name, endpoint)| ContainerNetwork {
+        name,
+        address: endpoint.ip_address.filter(|ip| !ip.is_empty()),
+        aliases: endpoint.dns_names.or(endpoint.aliases).unwrap_or_default(),
+      })
+      .collect();
+    networks.sort_by(|a, b| a.name.cmp(&b.name));
+
     let health = state.health.map(|h| {
       let status = h.status.map_or_else(String::new, |s| s.to_string());
       let failing_streak = h.failing_streak;
@@ -754,6 +796,7 @@ impl DockerClient {
         status,
         failing_streak,
         log,
+        command: check,
       }
     });
 
@@ -778,6 +821,27 @@ impl DockerClient {
       finished_at,
       health,
       mounts,
+      networks,
+      environment: config
+        .env
+        .unwrap_or_default()
+        .iter()
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect(),
+      working_dir: config.working_dir.filter(|dir| !dir.is_empty()),
+      user: config.user.filter(|user| !user.is_empty()),
+      restart_policy: limits
+        .restart_policy
+        .and_then(|policy| policy.name)
+        .map(|name| name.to_string())
+        .filter(|name| !name.is_empty()),
+      memory_limit: limits
+        .memory
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .filter(|bytes| *bytes > 0),
+      cpu_limit: limits.nano_cpus.filter(|cpus| *cpus > 0),
+      is_privileged: limits.privileged.unwrap_or_default(),
     })
   }
 

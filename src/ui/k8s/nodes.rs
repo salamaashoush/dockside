@@ -13,7 +13,7 @@ use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, d
 use crate::ui::components::{Tone, render_k8s_error};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, YamlPane, YamlSource,
+  Action, Cell, ColumnSpec, Create, Fact, Item, Noun, Pane, Resource, Section, YamlPane, YamlSource,
 };
 
 /// Used and total, with how full that is in tenths of a percent.
@@ -138,12 +138,25 @@ impl Resource for NodeInfo {
 
   fn sections(&self, cx: &App) -> Vec<Section> {
     let (cpu, mem) = node_usage(self, cx).unzip();
-    let conditions = self
-      .conditions
-      .iter()
-      .map(|condition| format!("{}: {}  {}", condition.type_, condition.status, condition.message).into())
-      .collect();
+    let conditions = self.conditions.iter().map(|condition| {
+      // Every condition but this one names a problem.
+      let is_fine = (condition.type_ == "Ready") == (condition.status == "True");
+      let tone = if is_fine { Tone::Success } else { Tone::Danger };
+      Item::of_tone(tone, condition.type_.clone())
+        .detail(condition.message.clone())
+        .badge(condition.status.clone(), tone)
+    });
+    let part = |usage: Option<Usage>, all: String| usage.map_or(all, |usage| usage.text);
+    let tiles = vec![
+      (
+        "CPU",
+        part(cpu, format!("{} cores", self.cpu_capacity)).into(),
+        Tone::Neutral,
+      ),
+      ("Memory", part(mem, memory(&self.mem_capacity)).into(), Tone::Neutral),
+    ];
     vec![
+      Section::Tiles("", tiles),
       Section::Facts(vec![
         Fact::new("Roles", roles(self)),
         Fact::new(
@@ -153,14 +166,6 @@ impl Resource for NodeInfo {
           } else {
             "Accepted"
           },
-        ),
-        Fact::new(
-          "CPU",
-          cpu.map_or_else(|| format!("{} cores", self.cpu_capacity), |usage| usage.text),
-        ),
-        Fact::new(
-          "Memory",
-          mem.map_or_else(|| memory(&self.mem_capacity), |usage| usage.text),
         ),
         Fact::new(
           "For pods",
@@ -178,7 +183,7 @@ impl Resource for NodeInfo {
         Fact::optional("Pod addresses", self.pod_cidr.clone()),
         Fact::new("Age", self.age.to_string()),
       ]),
-      Section::List("Conditions", conditions),
+      Section::Items("Conditions", conditions.collect()),
     ]
   }
 

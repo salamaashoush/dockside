@@ -14,7 +14,7 @@ use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, d
 use crate::ui::components::{Tone, status_dot};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, delete_ticked, message,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Item, Noun, Pane, Resource, Section, delete_ticked, message,
   pane_scroll, pane_toolbar,
 };
 
@@ -68,7 +68,7 @@ impl Resource for NetworkInfo {
     None
   }
 
-  fn sections(&self, _cx: &App) -> Vec<Section> {
+  fn sections(&self, cx: &App) -> Vec<Section> {
     let yes_no = |value: bool| if value { "Yes" } else { "No" };
     let mut facts = vec![
       Fact::new("ID", self.short_id().to_string()),
@@ -85,20 +85,17 @@ impl Resource for NetworkInfo {
       ));
     }
     let mut sections = vec![Section::Facts(facts)];
-    let addresses: Vec<SharedString> = self
-      .ipam
-      .iter()
-      .flat_map(|ipam| &ipam.config)
-      .flat_map(|config| {
-        [
-          ("subnet", &config.subnet),
-          ("gateway", &config.gateway),
-          ("range", &config.ip_range),
-        ]
-      })
-      .filter_map(|(label, value)| Some(format!("{label} {}", value.as_ref()?).into()))
-      .collect();
-    sections.push(Section::List("Addresses", addresses));
+    let ranges = self.ipam.iter().flat_map(|ipam| &ipam.config).map(|config| {
+      let detail = [("Gateway", &config.gateway), ("Handed out from", &config.ip_range)];
+      let detail: Vec<String> = detail
+        .into_iter()
+        .filter_map(|(label, value)| Some(format!("{label} {}", value.as_ref()?)))
+        .collect();
+      Item::new(AppIcon::Network, config.subnet.clone().unwrap_or_default()).detail(detail.join(", "))
+    });
+    sections.push(Section::Items("Addresses", ranges.collect()));
+    let members = super::container_items(cx, |container| self.containers.contains_key(&container.id));
+    sections.push(Section::Items("Containers", members));
     sections.push(Section::pairs("Options", &self.options));
     sections.push(Section::labels(&self.labels));
     sections

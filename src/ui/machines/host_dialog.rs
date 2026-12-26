@@ -263,11 +263,7 @@ impl HostDialog {
       }));
       inputs.insert(field.path, input);
     }
-    let editor = cx.new(|cx| {
-      EditorState::new(window, cx)
-        .language("json")
-        .default_value(config.to_text())
-    });
+    let editor = cx.new(|cx| crate::ui::components::code_editor("json", window, cx).default_value(config.to_text()));
     Self {
       file,
       config,

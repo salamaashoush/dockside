@@ -1008,8 +1008,7 @@ impl MachineDialog {
 
 fn script_editor(text: &str, window: &mut Window, cx: &mut App) -> Entity<EditorState> {
   cx.new(|cx| {
-    EditorState::new(window, cx)
-      .language("bash")
+    crate::ui::components::code_editor("bash", window, cx)
       .placeholder("apt-get install -y jq")
       .default_value(text.to_string())
   })

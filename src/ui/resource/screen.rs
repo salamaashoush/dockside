@@ -16,7 +16,7 @@ use gpui_kit::{
   Subscription, Task, Window, div, prelude::*, px, rems,
 };
 
-use super::detail::render_sections;
+use super::info::render_sections;
 use super::table::{ResourceTable, action_menu, render_status};
 use super::{Pane, Resource, message};
 use crate::assets::AppIcon;
@@ -438,7 +438,7 @@ impl<R: Resource> ResourceScreen<R> {
       }));
 
     let body = if self.tab == DetailTab::Info {
-      render_sections(row.sections(cx), cx).into_any_element()
+      render_sections(&row.id(), row.sections(cx), window, cx).into_any_element()
     } else {
       let key = (row.id(), self.tab);
       if !self.panes.contains_key(&key)

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use dockside_core::kubernetes::{PodInfo, PodPhase};
+use dockside_core::kubernetes::{K8sKind, PodInfo, PodPhase};
 use gpui_kit::{App, SharedString, Window};
 
 use super::forwards::forward_action;
@@ -12,7 +12,7 @@ use crate::terminal::TerminalSessionType;
 use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Fact, LogRequest, LogsPane, Noun, Pane, Section, ShellPane, StartShell, TextPane,
+  Action, Cell, ColumnSpec, Fact, Item, LogRequest, LogsPane, Noun, Pane, Section, ShellPane, StartShell, TextPane,
 };
 
 pub(super) fn pod_tone(pod: &PodInfo) -> Tone {
@@ -36,6 +36,18 @@ pub(super) fn format_cpu(millicores: f64) -> String {
 /// CPU in millicores and memory in bytes, when the cluster measures them.
 fn usage(pod: &PodInfo, cx: &App) -> Option<(f64, u64)> {
   docker_state(cx).read(cx).pod_usage(&pod.namespace, &pod.name)
+}
+
+fn claims(pod: &PodInfo) -> Vec<Item> {
+  let claim = |name: &String| {
+    let object = ObjectRef {
+      kind: K8sKind::Pvc,
+      name: name.clone(),
+      namespace: pod.namespace.clone(),
+    };
+    Item::new(AppIcon::Volume, name.clone()).opens(move |cx| services::open_object(&object, DetailTab::Info, cx))
+  };
+  pod.pvc_claims.iter().map(claim).collect()
 }
 
 impl ObjectScreen for PodInfo {
@@ -88,31 +100,50 @@ impl ObjectScreen for PodInfo {
 
   fn facts(&self) -> Vec<Fact> {
     vec![
-      Fact::new("Ready", self.ready.clone()),
-      Fact::new("Restarts", self.restarts.to_string()),
-      Fact::optional("Node", self.node.clone()),
+      match self.node.clone() {
+        Some(node) => Fact::new("Node", node.clone()).opens(move |cx| services::open_node(&node, cx)),
+        None => Fact::optional("Node", None::<String>),
+      },
       Fact::optional("IP", self.ip.clone()),
     ]
   }
 
   fn sections(&self, cx: &App) -> Vec<Section> {
-    let mut sections = Vec::new();
+    let restarts = if self.restarts > 0 {
+      Tone::Warning
+    } else {
+      Tone::Neutral
+    };
+    let mut tiles = vec![
+      ("Ready", self.ready.clone().into(), Tone::Neutral),
+      ("Restarts", self.restarts.to_string().into(), restarts),
+    ];
     if let Some((cpu, memory)) = usage(self, cx) {
-      sections.push(Section::Facts(vec![
-        Fact::new("CPU", format_cpu(cpu)),
-        Fact::new("Memory", bytesize::ByteSize(memory).to_string()),
-      ]));
+      tiles.extend([
+        ("CPU", format_cpu(cpu).into(), Tone::Neutral),
+        ("Memory", bytesize::ByteSize(memory).to_string().into(), Tone::Neutral),
+      ]);
     }
     let containers = self.containers.iter().map(|container| {
-      let state = if container.ready { "ready" } else { "not ready" };
-      format!(
-        "{}  {}  ({state}, {} restarts)",
-        container.name, container.image, container.restart_count
-      )
-      .into()
+      let (state, tone) = if container.ready {
+        ("Ready", Tone::Success)
+      } else {
+        ("Not ready", Tone::Danger)
+      };
+      let item = Item::new(AppIcon::Container, container.name.clone())
+        .detail(container.image.clone())
+        .badge(state, tone);
+      match container.restart_count {
+        0 => item,
+        1 => item.badge("1 restart", Tone::Warning),
+        count => item.badge(format!("{count} restarts"), Tone::Warning),
+      }
     });
-    sections.push(Section::List("Containers", containers.collect()));
-    sections
+    vec![
+      Section::Tiles("", tiles),
+      Section::Items("Containers", containers.collect()),
+      Section::Items("Volumes", claims(self)),
+    ]
   }
 
   fn actions(&self) -> Vec<Action> {
@@ -183,7 +214,7 @@ impl ObjectScreen for PodInfo {
         Some(ShellPane::open(sources, start, cx))
       }
       DetailTab::Describe => Some(TextPane::open(
-        "text",
+        "yaml",
         move |cx| services::describe_pod(&object, cx),
         window,
         cx,

@@ -114,8 +114,7 @@ impl FilesPane {
   fn show_file(&mut self, path: String, window: &mut Window, cx: &mut Context<'_, Self>) {
     let language = detect_language_from_path(&path);
     let editor = cx.new(|cx| {
-      EditorState::new(window, cx)
-        .language(language)
+      crate::ui::components::code_editor(language, window, cx)
         .line_number(true)
         .searchable(true)
         .soft_wrap(false)

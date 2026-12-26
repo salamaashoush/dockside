@@ -341,7 +341,7 @@ fn edit_template(window: &mut Window, cx: &mut App) {
       return;
     }
   };
-  let editor = cx.new(|cx| EditorState::new(window, cx).language("yaml").default_value(template));
+  let editor = cx.new(|cx| crate::ui::components::code_editor("yaml", window, cx).default_value(template));
   let edited = editor.clone();
   let content = cx.new(|_| TemplateEditor { editor });
   DialogShell::new("Template for new machines")

@@ -24,8 +24,8 @@ use crate::terminal::TerminalSessionType;
 use crate::ui::components::{ProcessView, Tone};
 use crate::ui::destructive::Destructive;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, LogRequest, LogsPane, Noun, Pane, Resource, Section,
-  ShellPane, StartShell, YamlPane, YamlSource,
+  Action, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, Item, LogRequest, LogsPane, Noun, Pane, Resource,
+  Section, ShellPane, StartShell, YamlPane, YamlSource,
 };
 use crate::ui::shell::DialogShell;
 
@@ -124,7 +124,7 @@ fn open_dialog(
 fn host_sections(host: &DockerHostInfo) -> Vec<Section> {
   let count = |label, n: u64, tone| (label, i64::try_from(n).unwrap_or(i64::MAX), tone);
   vec![
-    Section::Counts(
+    Section::counts(
       "Containers",
       vec![
         count("Running", host.containers_running, Tone::Success),
@@ -177,40 +177,38 @@ fn vm_sections(vm: &ColimaVm, cx: &App) -> Vec<Section> {
   };
   if vm.kubernetes {
     let kubernetes = &config.kubernetes;
-    sections.push(Section::List(
+    let options = kubernetes.k3s_args.join(" ");
+    sections.push(Section::Items(
       "Kubernetes",
-      std::iter::once(kubernetes.version.clone())
-        .chain(kubernetes.k3s_args.iter().cloned())
-        .filter(|line| !line.is_empty())
-        .map(SharedString::from)
-        .collect(),
+      vec![Item::new(AppIcon::Kubernetes, kubernetes.version.clone()).detail(options)],
     ));
   }
   let mount = |mount: &MountConfig| {
-    let access = if mount.writable { "writable" } else { "read-only" };
-    SharedString::from(format!("{} ({access})", mount.location))
+    let access = if mount.writable { "Writable" } else { "Read-only" };
+    Item::new(AppIcon::Files, mount.location.clone()).badge(access, Tone::Neutral)
   };
   let mounts = if config.mounts.is_empty() {
-    vec!["Your home folder (writable)".into()]
+    vec![Item::new(AppIcon::Files, "Your home folder").badge("Writable", Tone::Neutral)]
   } else {
     config.mounts.iter().map(mount).collect()
   };
+  let servers = config.network.dns.iter();
+  let scripts = config.provision.iter().map(|script| {
+    Item::new(AppIcon::Terminal, summary(&script.script))
+      .badge(script.mode.to_string(), Tone::Neutral)
+      .more(script.script.clone(), false)
+  });
   sections.extend([
-    Section::List("Shared folders", mounts),
+    Section::Items("Shared folders", mounts),
     Section::pairs("Environment", &config.env),
-    Section::List(
+    Section::Items(
       "DNS servers",
-      config.network.dns.iter().cloned().map(SharedString::from).collect(),
-    ),
-    Section::pairs("DNS names", &config.network.dns_hosts),
-    Section::List(
-      "Provision scripts",
-      config
-        .provision
-        .iter()
-        .map(|script| format!("{}: {}", script.mode, summary(&script.script)).into())
+      servers
+        .map(|server| Item::new(AppIcon::Network, server.clone()))
         .collect(),
     ),
+    Section::pairs("DNS names", &config.network.dns_hosts),
+    Section::Items("Provision scripts", scripts.collect()),
   ]);
   sections
 }
@@ -435,27 +433,21 @@ impl Resource for Machine {
   }
 
   fn sections(&self, cx: &App) -> Vec<Section> {
-    let label = |cell: Cell| cell.label();
-    let (status, _) = describe_status(self, cx);
-    let mut facts = vec![
-      Fact::new("Status", status),
-      Fact::new("Runs", runs(self)),
-      Fact::new("CPUs", self.cpus().to_string()),
-      Fact::new("Memory", label(gigabytes(self.memory()))),
+    let size = |bytes| gigabytes(bytes).label();
+    let mut tiles = vec![
+      ("CPUs", self.cpus().to_string().into(), Tone::Neutral),
+      ("Memory", size(self.memory()), Tone::Neutral),
     ];
-    match self {
-      Self::Host(host) => {
-        let mut sections = vec![Section::Facts(facts)];
-        sections.extend(host_sections(host));
-        sections
-      }
+    let mut sections = match self {
+      Self::Host(host) => host_sections(host),
       Self::Colima(vm) => {
-        facts.push(Fact::new("Disk", label(gigabytes(vm.disk))));
-        let mut sections = vec![Section::Facts(facts)];
-        sections.extend(vm_sections(vm, cx));
-        sections
+        tiles.push(("Disk", size(vm.disk), Tone::Neutral));
+        vm_sections(vm, cx)
       }
-    }
+    };
+    tiles.push(("Runs", runs(self).into(), Tone::Neutral));
+    sections.insert(0, Section::Tiles("", tiles));
+    sections
   }
 
   fn actions(&self, cx: &App) -> Vec<Action> {

@@ -32,6 +32,15 @@ pub(crate) fn is_anonymous(name: &str) -> bool {
   name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// The name, or what stands for it when it is only digits.
+pub(super) fn short_name(name: &str) -> String {
+  if is_anonymous(name) {
+    format!("{} (anonymous)", &name[..12])
+  } else {
+    name.to_string()
+  }
+}
+
 impl Resource for VolumeInfo {
   const NOUN: Noun = Noun {
     one: "volume",
@@ -62,8 +71,7 @@ impl Resource for VolumeInfo {
 
   fn cell(&self, column: &'static str, cx: &App) -> Cell {
     match column {
-      "name" if is_anonymous(&self.name) => Cell::Name(format!("{} (anonymous)", &self.name[..12]).into()),
-      "name" => Cell::Name(self.name.clone().into()),
+      "name" => Cell::Name(short_name(&self.name).into()),
       "status" => {
         // The engine's own count includes the container that reads files here.
         let (label, tone) = if used_by(self, cx).is_empty() {
@@ -97,7 +105,10 @@ impl Resource for VolumeInfo {
         Fact::new("Scope", self.scope.to_lowercase()),
         Fact::new("Mount point", self.mountpoint.clone()),
       ]),
-      Section::List("Used by", used_by(self, cx)),
+      Section::Items(
+        "Used by",
+        super::container_items(cx, |container| container.volumes_used.contains(&self.name)),
+      ),
       Section::labels(&self.labels),
     ]
   }

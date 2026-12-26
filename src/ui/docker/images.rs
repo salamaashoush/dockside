@@ -10,8 +10,8 @@ use crate::ui::components::{Tone, render_install_hint, render_loading};
 use crate::ui::destructive::Destructive;
 use crate::ui::dialogs;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, RowTable, Section, delete_ticked, message,
-  pane_toolbar,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Item, Noun, Pane, Resource, RowTable, Section, delete_ticked,
+  message, pane_toolbar,
 };
 
 /// Containers made from the image, running or not.
@@ -153,14 +153,20 @@ impl Resource for ImageInfo {
       environment = details
         .config_env
         .into_iter()
-        .map(|(name, value)| format!("{name}={value}").into())
+        .map(|(name, value)| (name.into(), value.into()))
         .collect();
     }
     vec![
       Section::Facts(facts),
-      Section::List("Tags", tags(self).map(|tag| tag.clone().into()).collect()),
-      Section::List("Used by", used_by(self, cx)),
-      Section::List("Environment", environment),
+      Section::Items(
+        "Tags",
+        tags(self).map(|tag| Item::new(AppIcon::Image, tag.clone())).collect(),
+      ),
+      Section::Items(
+        "Used by",
+        super::container_items(cx, |container| container.image_id == self.id),
+      ),
+      Section::Pairs("Environment", environment),
       Section::labels(&self.labels),
     ]
   }

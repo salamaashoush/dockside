@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{
@@ -336,9 +337,8 @@ impl TextPane {
   ) -> Pane {
     Pane::new(cx.new(|cx| {
       let editor = cx.new(|cx| {
-        EditorState::new(window, cx)
-          .language(language)
-          .line_number(false)
+        crate::ui::components::code_editor(language, window, cx)
+          .line_number(true)
           .searchable(true)
           .indent_guides(false)
           .soft_wrap(false)
@@ -394,14 +394,33 @@ impl Render for TextPane {
     v_flex()
       .size_full()
       .child(
-        pane_toolbar(cx).justify_end().child(
-          Button::new("reload")
-            .icon(Icon::new(AppIcon::Refresh))
-            .ghost()
-            .small()
-            .tooltip("Reload")
-            .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-        ),
+        pane_toolbar(cx)
+          .justify_end()
+          .child(
+            Button::new("find")
+              .icon(Icon::new(AppIcon::Search))
+              .ghost()
+              .small()
+              .tooltip("Find")
+              .on_click(cx.listener(|this, _, _, cx| {
+                this.editor.update(cx, |editor, cx| editor.open_search(false, cx));
+              })),
+          )
+          .child({
+            let editor = self.editor.clone();
+            Clipboard::new("copy")
+              .small()
+              .tooltip("Copy all")
+              .value_fn(move |_, cx| editor.read(cx).value())
+          })
+          .child(
+            Button::new("reload")
+              .icon(Icon::new(AppIcon::Refresh))
+              .ghost()
+              .small()
+              .tooltip("Reload")
+              .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+          ),
       )
       .child(div().flex_1().min_h_0().child(body))
   }

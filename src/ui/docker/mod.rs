@@ -13,6 +13,7 @@ pub mod registry;
 mod volume_dialogs;
 pub(crate) mod volumes;
 
+use dockside_core::docker::ContainerInfo;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button};
 use gpui_kit::{
@@ -23,7 +24,7 @@ use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{CurrentView, FavoriteRef, StateChanged, docker_state};
 use crate::ui::components::{Tone, header_title, render_page_header, status_dot};
-use crate::ui::resource::{Action, Resource, ResourceScreen};
+use crate::ui::resource::{Action, Item, Resource, ResourceScreen};
 
 pub struct DockerPage<R: Resource> {
   title: &'static str,
@@ -128,6 +129,29 @@ pub(crate) fn engine_selector(cx: &App) -> impl IntoElement + use<> {
           }))
       }),
   )
+}
+
+/// The containers `is_related` picks, each leading to its details.
+fn container_items(cx: &App, is_related: impl Fn(&ContainerInfo) -> bool) -> Vec<Item> {
+  let containers = &docker_state(cx).read(cx).containers;
+  let mut related: Vec<&ContainerInfo> = containers.iter().filter(|container| is_related(container)).collect();
+  related.sort_by(|a, b| a.name.cmp(&b.name));
+  let item = |container: &ContainerInfo| {
+    let (status, tone) = containers::container_status(container);
+    let id = container.id.clone();
+    // Kubernetes puts all it knows into the names of its containers.
+    let label = |name: &str| container.labels.get(name).cloned();
+    let of_pod = label("io.kubernetes.container.name").zip(label("io.kubernetes.pod.name"));
+    let (name, detail) = match of_pod {
+      Some((name, pod)) => (name, format!("In pod {pod}")),
+      None => (container.name.clone(), container.image.clone()),
+    };
+    Item::new(AppIcon::Container, name)
+      .detail(detail)
+      .badge(status, tone)
+      .opens(move |cx| services::open_container(&id, cx))
+  };
+  related.into_iter().map(item).collect()
 }
 
 fn copy_action(label: &'static str, text: String) -> Action {
