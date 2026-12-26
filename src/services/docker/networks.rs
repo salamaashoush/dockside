@@ -1,6 +1,7 @@
 //! Network operations
 
 use crate::services::finish_operation;
+use dockside_core::docker::NetworkCreateConfig;
 use gpui_kit::App;
 
 use crate::services::{start_task, with_docker};
@@ -15,15 +16,14 @@ pub fn refresh_networks(cx: &mut App) {
   );
 }
 
-pub fn create_network(name: String, enable_ipv6: bool, subnet: Option<String>, cx: &mut App) {
+pub fn create_network(config: NetworkCreateConfig, cx: &mut App) {
+  let name = config.name.clone();
   let task_id = start_task(cx, format!("Creating network {name}..."));
   let failure = format!("Failed to create network {name}");
 
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.create_network(&name, enable_ipv6, subnet.as_deref()).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.create_network(config).await });
 
-  finish_operation(cx, task_id, tokio_task, "Network created", failure, |_, cx| {
+  finish_operation(cx, task_id, tokio_task, "Network created", failure, |(), cx| {
     refresh_networks(cx);
   });
 }

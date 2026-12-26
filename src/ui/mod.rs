@@ -7,6 +7,7 @@ pub mod destructive;
 pub mod dialogs;
 pub mod docker;
 pub mod finder;
+pub mod form;
 pub mod k8s;
 pub mod machines;
 pub mod models;

@@ -169,7 +169,7 @@ impl Resource for ImageInfo {
     let mut actions = vec![
       Action::new("Run…", IconName::Play, {
         let image = reference(self);
-        move |window, cx| dialogs::open_create_container_dialog_for(&image, window, cx)
+        move |window, cx| super::create::open_container(&image, window, cx)
       })
       .prominent(),
       scan_action(self),

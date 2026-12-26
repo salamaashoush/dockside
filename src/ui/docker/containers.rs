@@ -16,7 +16,6 @@ use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, d
 use crate::terminal::TerminalSessionType;
 use crate::ui::components::{ProcessView, Tone, render_loading};
 use crate::ui::destructive::Destructive;
-use crate::ui::dialogs;
 use crate::ui::resource::{
   Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, LogRequest, LogsPane, Noun, Pane,
   Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
@@ -107,7 +106,7 @@ impl Resource for ContainerInfo {
   ];
   const CREATE: Option<Create> = Some(Create {
     label: "Run container…",
-    open: dialogs::open_create_container_dialog,
+    open: |window, cx| super::create::open_container("", window, cx),
   });
 
   fn id(&self) -> SharedString {

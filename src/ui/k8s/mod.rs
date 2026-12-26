@@ -3,8 +3,7 @@
 
 mod cluster_form;
 mod clusters;
-pub mod create_deployment;
-pub mod create_service;
+mod create;
 mod data;
 mod events;
 mod forwards;

@@ -121,7 +121,9 @@ pub struct ContainerCreateConfig {
   pub restart_policy: Option<String>,
   pub flags: ContainerFlags,
   pub env_vars: Vec<(String, String)>,
-  pub ports: Vec<(String, String, String)>, // (host_port, container_port, protocol)
+  /// Port here, port in the container and protocol. The first may begin with
+  /// the address to listen on, and may be empty for any port.
+  pub ports: Vec<(String, String, String)>,
   pub volumes: Vec<(String, String, bool)>, // (host_path, container_path, read_only)
   pub network: Option<String>,
   pub hostname: Option<String>,
@@ -175,6 +177,22 @@ pub struct ContainerInfo {
   /// native Docker this is host-routable via `docker0`; on Docker Desktop
   /// / Colima it is not.
   pub bridge_ip: Option<std::net::IpAddr>,
+}
+
+/// What to listen on for each port of a container, which can have several.
+fn port_bindings(ports: &[(String, String, String)]) -> HashMap<String, Option<Vec<bollard::models::PortBinding>>> {
+  let mut bindings: HashMap<String, Option<Vec<bollard::models::PortBinding>>> = HashMap::new();
+  for (host, container, protocol) in ports {
+    let (address, port) = host.rsplit_once(':').unwrap_or(("", host));
+    let address = address.trim_matches(['[', ']']);
+    let binding = bollard::models::PortBinding {
+      host_ip: (!address.is_empty()).then(|| address.to_string()),
+      host_port: Some(port.to_string()),
+    };
+    let of_port = bindings.entry(format!("{container}/{protocol}")).or_default();
+    of_port.get_or_insert_default().push(binding);
+  }
+  bindings
 }
 
 impl ContainerInfo {
@@ -498,15 +516,7 @@ impl DockerClient {
 
     // Port bindings
     if !cfg.ports.is_empty() {
-      let mut port_bindings: HashMap<String, Option<Vec<bollard::models::PortBinding>>> = HashMap::new();
-      for (host_port, container_port, protocol) in &cfg.ports {
-        let key = format!("{container_port}/{protocol}");
-        let binding = bollard::models::PortBinding {
-          host_ip: Some("0.0.0.0".to_string()),
-          host_port: Some(host_port.clone()),
-        };
-        port_bindings.insert(key, Some(vec![binding]));
-      }
+      let port_bindings = port_bindings(&cfg.ports);
       host_config.port_bindings = Some(port_bindings);
     }
 
@@ -619,8 +629,8 @@ impl DockerClient {
     };
 
     // Create options
-    let options = cfg.name.as_ref().map(|n| CreateContainerOptions {
-      name: Some(n.clone()),
+    let options = Some(CreateContainerOptions {
+      name: cfg.name.clone(),
       platform: cfg.platform.clone().unwrap_or_default(),
     });
 
@@ -1298,5 +1308,25 @@ mod tests {
       bridge_ip: None,
     };
     assert_eq!(container.short_id(), "123456789012");
+  }
+
+  #[test]
+  fn a_port_can_be_published_more_than_once() {
+    let port = |host: &str| (host.to_string(), "80".to_string(), "tcp".to_string());
+    let bindings = port_bindings(&[port("8080"), port("127.0.0.1:9090"), port("[::1]:9091"), port("")]);
+    let bindings = bindings["80/tcp"].as_ref().unwrap();
+    let found: Vec<_> = bindings
+      .iter()
+      .map(|binding| (binding.host_ip.as_deref(), binding.host_port.as_deref().unwrap()))
+      .collect();
+    assert_eq!(
+      found,
+      [
+        (None, "8080"),
+        (Some("127.0.0.1"), "9090"),
+        (Some("::1"), "9091"),
+        (None, "")
+      ]
+    );
   }
 }

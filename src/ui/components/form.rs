@@ -85,18 +85,6 @@ pub fn switch_field(
     })))
 }
 
-/// A section heading used to group related fields within a dialog.
-pub fn form_section(title: impl Into<String>, cx: &App) -> impl IntoElement {
-  let colors = cx.theme().colors;
-  div()
-    .w_full()
-    .pt(px(4.))
-    .text_sm()
-    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-    .text_color(colors.foreground)
-    .child(title.into())
-}
-
 /// One line: what it is on the left, what to do about it on the right.
 pub fn form_row(label: &'static str, hint: &'static str, control: AnyElement, cx: &App) -> Div {
   v_flex().px_3().py_2p5().gap_1().child(

@@ -1,5 +1,6 @@
 //! Volume operations
 
+use dockside_core::docker::VolumeCreateConfig;
 use std::collections::HashMap;
 
 use crate::services::finish_operation;
@@ -10,13 +11,12 @@ use crate::state::{StateChanged, docker_state};
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
-pub fn create_volume(name: String, driver: String, labels: Vec<(String, String)>, cx: &mut App) {
+pub fn create_volume(config: VolumeCreateConfig, cx: &mut App) {
+  let name = config.name.clone();
   let task_id = start_task(cx, format!("Creating volume {name}..."));
   let failure = format!("Failed to create volume {name}");
 
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.create_volume_with_opts(&name, &driver, labels).await
-  });
+  let tokio_task = with_docker(cx, move |docker| async move { docker.create_volume(config).await });
 
   finish_operation(cx, task_id, tokio_task, "Volume created", failure, |_, cx| {
     refresh_volumes(cx);

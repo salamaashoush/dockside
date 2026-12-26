@@ -4,9 +4,7 @@
 pub mod build_image;
 mod container_dialogs;
 pub(crate) mod containers;
-pub mod create_container;
-pub mod create_network;
-pub mod create_volume;
+mod create;
 pub(crate) mod images;
 pub mod lint_report;
 mod networks;

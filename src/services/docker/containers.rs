@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Task};
 
-use crate::services::{ask_docker, end_task, finish_operation, start_task, with_docker};
+use crate::services::{ask_docker, end_task, finish_operation, finish_operation_with, start_task, with_docker};
 use crate::state::{ContainerUsage, StateChanged, UsageTotal, docker_state, settings_state};
 use crate::terminal::LogStream;
-use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
+use dockside_core::docker::ContainerCreateConfig;
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
@@ -353,75 +353,26 @@ pub fn follow_container_logs(id: &str, timestamps: bool, stream: Arc<LogStream>,
   })
 }
 
-pub fn create_container(options: crate::ui::docker::create_container::CreateContainerOptions, cx: &mut App) {
-  let image_name = options.image.clone();
-  let start_after = options.start_after_create;
-  let task_id = start_task(cx, format!("Creating container from {image_name}..."));
-
-  let tokio_task = with_docker(cx, move |docker| async move {
-    // Ensure image exists locally, pull if necessary
-    docker
-      .ensure_image(&options.image, options.platform.as_docker_arg())
-      .await?;
-
-    // Parse command and entrypoint if provided
-    let command: Option<Vec<String>> = options
-      .command
-      .as_ref()
-      .map(|c| c.split_whitespace().map(String::from).collect());
-    let entrypoint: Option<Vec<String>> = options
-      .entrypoint
-      .as_ref()
-      .map(|e| e.split_whitespace().map(String::from).collect());
-
-    let config = ContainerCreateConfig {
-      image: options.image,
-      name: options.name,
-      platform: options.platform.as_docker_arg().map(String::from),
-      command,
-      entrypoint,
-      working_dir: options.workdir,
-      restart_policy: options.restart_policy.as_docker_arg().map(String::from),
-      flags: ContainerFlags {
-        auto_remove: options.remove_after_stop,
-        privileged: options.privileged,
-        read_only: options.read_only,
-        init: options.docker_init,
-      },
-      env_vars: options.env_vars,
-      ports: options.ports,
-      volumes: options.volumes,
-      network: options.network,
-      hostname: options.hostname,
-      labels: options.labels,
-      cpus: options.cpus,
-      memory_bytes: options.memory_bytes,
-      memory_swap_bytes: options.memory_swap_bytes,
-      pids_limit: options.pids_limit,
-      healthcheck_cmd: options.healthcheck_cmd,
-      healthcheck_interval_ns: options.healthcheck_interval_ns,
-      healthcheck_timeout_ns: options.healthcheck_timeout_ns,
-      healthcheck_start_period_ns: options.healthcheck_start_period_ns,
-      healthcheck_retries: options.healthcheck_retries,
-    };
-
-    let container_id = docker.create_container(config).await?;
-
-    // Start the container if requested
-    if start_after {
-      docker.start_container(&container_id).await?;
+pub fn create_container(config: ContainerCreateConfig, start: bool, cx: &mut App) {
+  let image = config.image.clone();
+  let task = start_task(cx, format!("Creating a container from {image}"));
+  let work = with_docker(cx, move |docker| async move {
+    docker.ensure_image(&config.image, config.platform.as_deref()).await?;
+    let id = docker.create_container(config).await?;
+    if start {
+      docker.start_container(&id).await?;
     }
-
-    Ok::<_, anyhow::Error>(())
+    Ok(())
   });
-
-  finish_operation(
+  let done = if start { "Running" } else { "Created a container from" };
+  finish_operation_with(
     cx,
-    task_id,
-    tokio_task,
-    format!("Container created from {image_name}"),
-    "Failed to create container",
-    |(), cx| refresh_containers(cx),
+    task,
+    work,
+    format!("{done} {image}"),
+    format!("Couldn't run {image}"),
+    // One that couldn't start is there all the same.
+    |_, cx| refresh_containers(cx),
   );
 }
 

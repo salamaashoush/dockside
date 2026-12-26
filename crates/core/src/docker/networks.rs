@@ -57,6 +57,18 @@ impl NetworkInfo {
   }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct NetworkCreateConfig {
+  pub name: String,
+  pub driver: String,
+  /// Nothing on it can reach the outside.
+  pub internal: bool,
+  pub enable_ipv6: bool,
+  pub subnet: Option<String>,
+  pub gateway: Option<String>,
+  pub labels: Vec<(String, String)>,
+}
+
 impl DockerClient {
   pub async fn list_networks(&self) -> Result<Vec<NetworkInfo>> {
     let docker = self.client()?;
@@ -168,49 +180,26 @@ impl DockerClient {
     Ok(())
   }
 
-  pub async fn create_network(&self, name: &str, enable_ipv6: bool, subnet: Option<&str>) -> Result<NetworkInfo> {
-    let docker = self.client()?;
-
-    let ipam = subnet.map(|subnet| bollard::models::Ipam {
-      driver: Some("default".to_string()),
+  pub async fn create_network(&self, config: NetworkCreateConfig) -> Result<()> {
+    let ipam = config.subnet.map(|subnet| bollard::models::Ipam {
       config: Some(vec![bollard::models::IpamConfig {
-        subnet: Some(subnet.to_string()),
+        subnet: Some(subnet),
+        gateway: config.gateway,
         ..Default::default()
       }]),
-      options: None,
+      ..Default::default()
     });
-
-    let config = bollard::models::NetworkCreateRequest {
-      name: name.to_string(),
-      driver: Some("bridge".to_string()),
-      enable_ipv6: Some(enable_ipv6),
+    let request = bollard::models::NetworkCreateRequest {
+      name: config.name,
+      driver: Some(config.driver).filter(|driver| !driver.is_empty()),
+      internal: Some(config.internal),
+      enable_ipv6: Some(config.enable_ipv6),
+      labels: Some(config.labels.into_iter().collect()),
       ipam,
       ..Default::default()
     };
-
-    let response = docker.create_network(config).await?;
-    let id = response.id;
-
-    Ok(NetworkInfo {
-      id,
-      name: name.to_string(),
-      driver: "bridge".to_string(),
-      scope: "local".to_string(),
-      internal: false,
-      enable_ipv6,
-      created: Some(Timestamp::now()),
-      labels: HashMap::new(),
-      options: HashMap::new(),
-      ipam: subnet.map(|s| IpamInfo {
-        driver: Some("default".to_string()),
-        config: vec![IpamConfig {
-          subnet: Some(s.to_string()),
-          gateway: None,
-          ip_range: None,
-        }],
-      }),
-      containers: HashMap::new(),
-    })
+    self.client()?.create_network(request).await?;
+    Ok(())
   }
 }
 

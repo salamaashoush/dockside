@@ -10,18 +10,12 @@ use super::prompt::{Field, ask_optional};
 use super::shell::DialogShell;
 use crate::services;
 use crate::terminal::{LogStream, TerminalView};
-use crate::ui::components::{KvCreateDialog, KvResourceKind};
 use crate::ui::docker::build_image::BuildImageDialog;
-use crate::ui::docker::create_container::CreateContainerDialog;
-use crate::ui::docker::create_network::CreateNetworkDialog;
-use crate::ui::docker::create_volume::CreateVolumeDialog;
 use crate::ui::docker::lint_report::LintReportDialog;
 use crate::ui::docker::pull_image::PullImageDialog;
 use crate::ui::docker::push_image::PushImageDialog;
 use crate::ui::docker::registry::RegistryBrowserDialog;
 use crate::ui::docker::tag_image::TagImageDialog;
-use crate::ui::k8s::create_deployment::CreateDeploymentDialog;
-use crate::ui::k8s::create_service::CreateServiceDialog;
 
 pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
   let form = cx.new(PullImageDialog::new);
@@ -211,121 +205,6 @@ pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, c
       }
     })
     .enter_confirms()
-    .show(form, window, cx);
-}
-
-pub fn open_create_container_dialog(window: &mut Window, cx: &mut App) {
-  open_create_container_dialog_for("", window, cx);
-}
-
-/// The same dialog with the image filled in.
-pub fn open_create_container_dialog_for(image: &str, window: &mut Window, cx: &mut App) {
-  let form = cx.new(|cx| CreateContainerDialog::new(image.to_string(), cx));
-  let create = |starts: bool| {
-    let form = form.clone();
-    move |window: &mut Window, cx: &mut App| {
-      let options = form.read(cx).get_options(cx, starts);
-      if !options.image.is_empty() {
-        window.close_dialog(cx);
-        services::create_container(options, cx);
-      }
-    }
-  };
-  DialogShell::new("New container")
-    .width(640.)
-    .other("Create only", create(false))
-    .confirm("Run", create(true))
-    .show(form.clone(), window, cx);
-}
-
-pub fn open_create_volume_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(CreateVolumeDialog::new);
-  let filled_in = form.clone();
-  DialogShell::new("New volume")
-    .confirm("Create", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.name.is_empty() {
-        window.close_dialog(cx);
-        services::create_volume(
-          options.name,
-          options.driver.as_docker_arg().to_string(),
-          options.labels,
-          cx,
-        );
-      }
-    })
-    .show(form, window, cx);
-}
-
-pub fn open_create_network_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(CreateNetworkDialog::new);
-  let filled_in = form.clone();
-  DialogShell::new("New network")
-    .confirm("Create", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.name.is_empty() {
-        window.close_dialog(cx);
-        services::create_network(options.name, options.enable_ipv6, options.subnet, cx);
-      }
-    })
-    .enter_confirms()
-    .show(form, window, cx);
-}
-
-pub fn open_create_deployment_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(CreateDeploymentDialog::new);
-  let filled_in = form.clone();
-  DialogShell::new("New deployment")
-    .width(560.)
-    .confirm("Create", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.name.is_empty() && !options.image.is_empty() {
-        window.close_dialog(cx);
-        services::create_deployment(options, cx);
-      }
-    })
-    .show(form, window, cx);
-}
-
-pub fn open_create_service_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(CreateServiceDialog::new);
-  let filled_in = form.clone();
-  DialogShell::new("New service")
-    .width(560.)
-    .confirm("Create", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.name.is_empty() && !options.ports.is_empty() {
-        window.close_dialog(cx);
-        services::create_service(options, cx);
-      }
-    })
-    .show(form, window, cx);
-}
-
-pub fn open_create_secret_dialog(window: &mut Window, cx: &mut App) {
-  open_kv_create_dialog(KvResourceKind::Secret, "New secret", window, cx);
-}
-
-pub fn open_create_configmap_dialog(window: &mut Window, cx: &mut App) {
-  open_kv_create_dialog(KvResourceKind::ConfigMap, "New config map", window, cx);
-}
-
-fn open_kv_create_dialog(kind: KvResourceKind, title: &'static str, window: &mut Window, cx: &mut App) {
-  let namespace = crate::state::docker_state(cx).read(cx).selected_namespace.clone();
-  let form = cx.new(|cx| KvCreateDialog::new(kind, namespace, cx));
-  let filled_in = form.clone();
-  DialogShell::new(title)
-    .width(580.)
-    .confirm("Create", move |window, cx| {
-      let Some((kind, name, namespace, entries)) = filled_in.read(cx).values(cx) else {
-        return;
-      };
-      window.close_dialog(cx);
-      match kind {
-        KvResourceKind::Secret => services::create_secret(name, namespace, entries, cx),
-        KvResourceKind::ConfigMap => services::create_configmap(name, namespace, entries, cx),
-      }
-    })
     .show(form, window, cx);
 }
 

@@ -49,7 +49,7 @@ impl Resource for VolumeInfo {
   const TABS: &'static [DetailTab] = &[DetailTab::Info, DetailTab::Files];
   const CREATE: Option<Create> = Some(Create {
     label: "Create volume…",
-    open: crate::ui::dialogs::open_create_volume_dialog,
+    open: super::create::open_volume,
   });
 
   fn id(&self) -> SharedString {

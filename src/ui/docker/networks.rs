@@ -39,7 +39,7 @@ impl Resource for NetworkInfo {
   const TABS: &'static [DetailTab] = &[DetailTab::Info, DetailTab::Containers];
   const CREATE: Option<Create> = Some(Create {
     label: "Create network…",
-    open: crate::ui::dialogs::open_create_network_dialog,
+    open: super::create::open_network,
   });
 
   fn id(&self) -> SharedString {

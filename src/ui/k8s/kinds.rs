@@ -15,7 +15,6 @@ use crate::assets::AppIcon;
 use crate::services::{self, LogSource};
 use crate::state::{DetailTab, ObjectRef, StoredObject};
 use crate::ui::components::Tone;
-use crate::ui::dialogs;
 use crate::ui::resource::{Action, Cell, ColumnSpec, Create, Fact, LogRequest, LogsPane, Noun, Pane, Section};
 
 const WORKLOAD_TABS: &[DetailTab] = &[
@@ -99,7 +98,7 @@ impl ObjectScreen for DeploymentInfo {
   const TABS: &'static [DetailTab] = WORKLOAD_TABS;
   const CREATE: Option<Create> = Some(Create {
     label: "Create deployment…",
-    open: |window, cx| dialogs::open_create_deployment_dialog(window, cx),
+    open: super::create::open_deployment,
   });
 
   fn status(&self) -> Option<(SharedString, Tone)> {
@@ -167,7 +166,7 @@ impl ObjectScreen for ServiceInfo {
   const TABS: &'static [DetailTab] = WORKLOAD_TABS;
   const CREATE: Option<Create> = Some(Create {
     label: "Create service…",
-    open: |window, cx| dialogs::open_create_service_dialog(window, cx),
+    open: super::create::open_service,
   });
 
   fn cell(&self, column: &'static str, _cx: &App) -> Cell {
@@ -554,7 +553,7 @@ impl ObjectScreen for SecretInfo {
   const TABS: &'static [DetailTab] = DATA_TABS;
   const CREATE: Option<Create> = Some(Create {
     label: "Create secret…",
-    open: |window, cx| dialogs::open_create_secret_dialog(window, cx),
+    open: super::create::open_secret,
   });
 
   fn cell(&self, column: &'static str, _cx: &App) -> Cell {
@@ -592,7 +591,7 @@ impl ObjectScreen for ConfigMapInfo {
   const TABS: &'static [DetailTab] = DATA_TABS;
   const CREATE: Option<Create> = Some(Create {
     label: "Create config map…",
-    open: |window, cx| dialogs::open_create_configmap_dialog(window, cx),
+    open: super::create::open_config_map,
   });
 
   fn cell(&self, _: &'static str, _cx: &App) -> Cell {

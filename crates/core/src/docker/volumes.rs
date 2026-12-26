@@ -49,6 +49,17 @@ impl VolumeInfo {
   }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct VolumeCreateConfig {
+  /// Made up by the engine when empty.
+  pub name: String,
+  /// The engine's own when empty.
+  pub driver: String,
+  pub labels: Vec<(String, String)>,
+  /// Meant for the driver.
+  pub options: Vec<(String, String)>,
+}
+
 impl DockerClient {
   pub async fn list_volumes(&self) -> Result<Vec<VolumeInfo>> {
     let docker = self.client()?;
@@ -92,19 +103,13 @@ impl DockerClient {
     Ok(())
   }
 
-  pub async fn create_volume_with_opts(
-    &self,
-    name: &str,
-    driver: &str,
-    labels: Vec<(String, String)>,
-  ) -> Result<VolumeInfo> {
+  pub async fn create_volume(&self, config: VolumeCreateConfig) -> Result<VolumeInfo> {
     let docker = self.client()?;
-    let labels_map: HashMap<String, String> = labels.into_iter().collect();
-
     let config = bollard::models::VolumeCreateRequest {
-      name: Some(name.to_string()),
-      driver: Some(driver.to_string()),
-      labels: Some(labels_map),
+      name: Some(config.name).filter(|name| !name.is_empty()),
+      driver: Some(config.driver).filter(|driver| !driver.is_empty()),
+      driver_opts: Some(config.options.into_iter().collect()),
+      labels: Some(config.labels.into_iter().collect()),
       ..Default::default()
     };
 
@@ -406,7 +411,12 @@ impl DockerClient {
     if self.client()?.inspect_volume(target).await.is_ok() {
       bail!("A volume named {target} already exists");
     }
-    let created = self.create_volume_with_opts(target, "local", Vec::new()).await?;
+    let created = self
+      .create_volume(VolumeCreateConfig {
+        name: target.to_string(),
+        ..VolumeCreateConfig::default()
+      })
+      .await?;
     let binds = vec![format!("{source}:/from:ro"), format!("{target}:/to")];
     if let Err(err) = self.run_helper(binds, &["cp", "-a", "/from/.", "/to/"]).await {
       self.remove_volume(target, true).await.ok();
