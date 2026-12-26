@@ -291,6 +291,23 @@ pub fn inspect_container_extras(id: String, cx: &mut App) {
 }
 
 /// Write a container's logs into `chunks` until the returned task is dropped.
+/// Several write at once, so less of each one's past is worth reading.
+pub(crate) const PAST_OF_EACH: usize = 100;
+
+/// Write what all containers write into `chunks` until the returned task is
+/// dropped.
+pub fn follow_all_containers(chunks: Sender<LogChunk>, cx: &mut App) -> Task<anyhow::Result<()>> {
+  #[cfg(feature = "driver")]
+  if crate::services::is_demo() {
+    return crate::demo::write_logs(&chunks);
+  }
+  let tail = settings_state(cx).read(cx).settings.max_log_lines.min(PAST_OF_EACH);
+  ask_docker(
+    cx,
+    move |docker| async move { docker.stream_all_logs(tail, chunks).await },
+  )
+}
+
 pub fn follow_container_logs(id: &str, chunks: Sender<LogChunk>, cx: &mut App) -> Task<anyhow::Result<()>> {
   #[cfg(feature = "driver")]
   if crate::services::is_demo() {

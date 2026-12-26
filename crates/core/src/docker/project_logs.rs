@@ -1,4 +1,4 @@
-//! What all containers of a Compose project write, as one log.
+//! What several containers write, as one log.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use tokio::sync::mpsc::{Sender, channel};
 use tokio::task::JoinSet;
 
 use super::{COMPOSE_PROJECT_LABEL, ContainerInfo, DockerClient};
-use crate::logs::LogChunk;
+use crate::logs::{LogChunk, MOST_WRITERS, too_many_writers};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(3);
 
@@ -38,23 +38,49 @@ impl DockerClient {
     tail: usize,
     chunks: Sender<LogChunk>,
   ) -> Result<()> {
+    let is_wanted = |container: &ContainerInfo| {
+      let is = |label: &str, value: &str| container.labels.get(label).is_some_and(|label| label == value);
+      is(COMPOSE_PROJECT_LABEL, project) && service.is_none_or(|service| is("com.docker.compose.service", service))
+    };
+    self.stream_logs_of(is_wanted, source_of, tail, chunks).await
+  }
+
+  /// Follow every container that runs, now or later, except those of a
+  /// cluster, which has names of its own for them.
+  pub async fn stream_all_logs(&self, tail: usize, chunks: Sender<LogChunk>) -> Result<()> {
+    let is_wanted = |container: &ContainerInfo| container.state.is_running() && !container.is_kubernetes();
+    let name = |container: &ContainerInfo, _: &[ContainerInfo]| container.name.as_str().into();
+    self.stream_logs_of(is_wanted, name, tail, chunks).await
+  }
+
+  async fn stream_logs_of(
+    &self,
+    is_wanted: impl Fn(&ContainerInfo) -> bool,
+    name: impl Fn(&ContainerInfo, &[ContainerInfo]) -> Arc<str>,
+    tail: usize,
+    chunks: Sender<LogChunk>,
+  ) -> Result<()> {
     // When what is known of a container ends. None while it is followed.
     let mut known: HashMap<String, Option<String>> = HashMap::new();
     let mut following = JoinSet::new();
+    let mut has_told = false;
     loop {
       let mut containers = self.list_containers(true).await?;
-      containers.retain(|container| {
-        let is = |label: &str, value: &str| container.labels.get(label).is_some_and(|label| label == value);
-        is(COMPOSE_PROJECT_LABEL, project) && service.is_none_or(|service| is("com.docker.compose.service", service))
-      });
+      containers.retain(&is_wanted);
       for container in &containers {
         let since = match known.get(&container.id) {
           Some(Some(ended)) if container.state.is_running() => Some(ended.clone()),
           Some(_) => continue,
           None => None,
         };
+        if following.len() >= MOST_WRITERS {
+          if !std::mem::replace(&mut has_told, true) {
+            chunks.send(too_many_writers()).await.ok();
+          }
+          break;
+        }
         known.insert(container.id.clone(), None);
-        let source = source_of(container, &containers);
+        let source = name(container, &containers);
         let (docker, id, chunks) = (self.clone(), container.id.clone(), chunks.clone());
         following.spawn(async move {
           let (sender, mut written) = channel::<LogChunk>(64);

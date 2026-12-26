@@ -38,6 +38,7 @@ pub enum CurrentView {
   CleanUp,
   Models,
   ActivityMonitor,
+  Logs,
   Settings,
 }
 
@@ -120,8 +121,9 @@ mod tests {
       CurrentView::CleanUp,
       CurrentView::Models,
       CurrentView::ActivityMonitor,
+      CurrentView::Logs,
       CurrentView::Settings,
     ];
-    assert_eq!(views.len(), 30);
+    assert_eq!(views.len(), 31);
   }
 }

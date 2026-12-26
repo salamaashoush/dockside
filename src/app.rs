@@ -58,6 +58,7 @@ fn build_page(view: CurrentView, name: &'static str, window: &mut Window, cx: &m
       let page = cx.new(|cx| DockerPage::<activity::Consumer>::new(name, window, cx).above(activity::above));
       page.into()
     }
+    View::Logs => cx.new(crate::ui::logs_page::LogsPage::new).into(),
     View::CleanUp => {
       let page = cx.new(|cx| DockerPage::<clean_up::Leftover>::new(name, window, cx).above(clean_up::above));
       page.into()

@@ -1,6 +1,6 @@
-//! What all pods of a workload write, as one log.
+//! What several pods write, as one log.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use kube::api::ListParams;
 use tokio::sync::mpsc::{Sender, channel};
 use tokio::task::JoinSet;
 
-use crate::logs::LogChunk;
+use crate::logs::{LogChunk, MOST_WRITERS, too_many_writers};
 
 use super::{KubeClient, PodLogOptions, PodSelector};
 
@@ -20,6 +20,7 @@ const LOOK_AGAIN: Duration = Duration::from_secs(3);
 /// One run of one container.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Source {
+  namespace: String,
   pod: String,
   container: String,
   restarts: i32,
@@ -28,6 +29,7 @@ struct Source {
 /// The containers of `pod` that have started.
 fn sources(pod: &Pod) -> Vec<Source> {
   let name = pod.metadata.name.clone().unwrap_or_default();
+  let namespace = pod.metadata.namespace.clone().unwrap_or_default();
   let statuses = pod
     .status
     .iter()
@@ -38,6 +40,7 @@ fn sources(pod: &Pod) -> Vec<Source> {
   });
   started
     .map(|status| Source {
+      namespace: namespace.clone(),
       pod: name.clone(),
       container: status.name.clone(),
       restarts: status.restart_count,
@@ -65,17 +68,56 @@ impl KubeClient {
     };
     let pods: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
     let params = ListParams::default().labels_from(selector);
+    self.stream_logs_of(pods, params, short_name, options, lines).await
+  }
+
+  /// Follow every pod of a namespace, or of all of them.
+  pub async fn stream_all_pod_logs(
+    &self,
+    namespace: Option<&str>,
+    options: &PodLogOptions,
+    lines: Sender<LogChunk>,
+  ) -> Result<()> {
+    let pods: Api<Pod> = match namespace {
+      Some(namespace) => Api::namespaced(self.client.clone(), namespace),
+      None => Api::all(self.client.clone()),
+    };
+    self
+      .stream_logs_of(pods, ListParams::default(), |pod| pod, options, lines)
+      .await
+  }
+
+  async fn stream_logs_of(
+    &self,
+    pods: Api<Pod>,
+    params: ListParams,
+    name_of: fn(&str) -> &str,
+    options: &PodLogOptions,
+    lines: Sender<LogChunk>,
+  ) -> Result<()> {
     let mut known = HashSet::new();
     let mut following = JoinSet::new();
     let mut is_first = true;
+    let mut has_told = false;
     loop {
       let mut found: Vec<Source> = pods.list(&params).await?.items.iter().flat_map(sources).collect();
-      found.retain(|source| known.insert(source.clone()));
-      let has_sidecars = known
-        .iter()
-        .any(|a| known.iter().any(|b| a.pod == b.pod && a.container != b.container));
+      let mut containers: HashMap<(String, String), HashSet<String>> = HashMap::new();
+      for source in &found {
+        let pod = (source.namespace.clone(), source.pod.clone());
+        containers.entry(pod).or_default().insert(source.container.clone());
+      }
+      let has_sidecars = containers.values().any(|containers| containers.len() > 1);
+      found.retain(|source| !known.contains(source));
+      let room = MOST_WRITERS.saturating_sub(following.len());
+      if found.len() > room {
+        found.truncate(room);
+        if !std::mem::replace(&mut has_told, true) {
+          lines.send(too_many_writers()).await.ok();
+        }
+      }
+      known.extend(found.iter().cloned());
       for source in found {
-        let name = short_name(&source.pod);
+        let name = name_of(&source.pod);
         let label: Arc<str> = if has_sidecars {
           format!("{name} {}", source.container).into()
         } else {
@@ -87,7 +129,7 @@ impl KubeClient {
           tail_lines: options.tail_lines.filter(|_| is_first),
           ..options.clone()
         };
-        let (client, namespace, lines) = (self.clone(), namespace.to_string(), lines.clone());
+        let (client, lines) = (self.clone(), lines.clone());
         following.spawn(async move {
           let (sender, mut written) = channel::<LogChunk>(64);
           let pass_on = async {
@@ -97,7 +139,7 @@ impl KubeClient {
               }
             }
           };
-          let follow = client.stream_pod_logs(&source.pod, &namespace, &options, sender);
+          let follow = client.stream_pod_logs(&source.pod, &source.namespace, &options, sender);
           tokio::join!(follow, pass_on)
         });
       }

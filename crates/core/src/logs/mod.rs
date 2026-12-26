@@ -11,6 +11,18 @@ pub use ansi::{AnsiColor, AnsiStyle};
 pub use line::{Level, LogLine, Mark};
 pub use reader::LogReader;
 
+/// More at once are a connection each, and more than anyone reads.
+pub(crate) const MOST_WRITERS: usize = 60;
+
+/// Says that there are more.
+pub(crate) fn too_many_writers() -> LogChunk {
+  LogChunk::new(format!(
+    "{} WARN Only {MOST_WRITERS} are followed at once. Open the others by themselves.\n",
+    jiff::Timestamp::now()
+  ))
+  .from_source(&"Dockside".into())
+}
+
 /// Something that was written, which needn't end where a line does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogChunk {

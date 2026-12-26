@@ -85,11 +85,15 @@ struct Filter {
   /// In lower case.
   text: String,
   level: Option<Level>,
+  /// Only what these wrote. Everyone's when empty.
+  writers: HashSet<Arc<str>>,
 }
 
 impl Filter {
   fn matches(&self, line: &LogLine) -> bool {
+    let is_wanted = |writer: &Arc<str>| self.writers.contains(writer);
     self.level.is_none_or(|level| line.level >= Some(level))
+      && (self.writers.is_empty() || line.source.as_ref().is_some_and(is_wanted))
       && (self.text.is_empty() || !find(&line.text, &self.text).is_empty() || !find(&line.raw, &self.text).is_empty())
   }
 }
@@ -245,6 +249,7 @@ impl LogsPane {
   fn restart(&mut self, cx: &mut Context<'_, Self>) {
     self.clear(cx);
     self.writers.clear();
+    self.filter.writers.clear();
     self.ending = None;
     self.started = Instant::now();
     let (sender, chunks) = tokio::sync::mpsc::channel(256);
@@ -705,6 +710,7 @@ impl LogsPane {
     pane_toolbar(cx)
       .gap_2()
       .children(picker)
+      .children((self.writers.len() > 1).then(|| self.render_writers(cx)))
       .child(
         div().flex_1().min_w_0().child(
           Input::new(&self.input)
@@ -724,6 +730,54 @@ impl LogsPane {
           .on_click(cx.listener(|this, _, _, cx| this.clear(cx))),
       )
       .child(self.render_menu(cx))
+  }
+
+  /// Chooses whose lines to show, of those who wrote any.
+  fn render_writers(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
+    let chosen: Vec<_> = self.filter.writers.iter().collect();
+    let label = match chosen[..] {
+      [] => "Everyone".into(),
+      [one] => SharedString::from(Arc::clone(one)),
+      _ => format!("{} of {}", chosen.len(), self.writers.len()).into(),
+    };
+    let view = cx.entity();
+    Button::new("writers")
+      .label(label)
+      .outline()
+      .small()
+      .dropdown_caret(true)
+      .tooltip("Whose lines to show")
+      .dropdown_menu(move |menu, _, cx| {
+        let this = view.read(cx);
+        let mut writers = this.writers.clone();
+        writers.sort();
+        let chosen = this.filter.writers.clone();
+        let everyone = view.clone();
+        let menu = menu
+          .scrollable(true)
+          .item(
+            PopupMenuItem::new("Everyone")
+              .checked(chosen.is_empty())
+              .on_click(move |_, _, cx| {
+                everyone.update(cx, |this, cx| {
+                  this.filter.writers.clear();
+                  this.show_matches(cx);
+                });
+              }),
+          );
+        writers.into_iter().fold(menu.separator(), |menu, writer| {
+          let (view, is_chosen) = (view.clone(), chosen.contains(&writer));
+          let item = PopupMenuItem::new(SharedString::from(Arc::clone(&writer))).checked(is_chosen);
+          menu.item(item.on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| {
+              if !this.filter.writers.remove(&writer) {
+                this.filter.writers.insert(Arc::clone(&writer));
+              }
+              this.show_matches(cx);
+            });
+          }))
+        })
+      })
   }
 
   fn render_menu(&self, cx: &mut Context<'_, Self>) -> impl IntoElement + use<> {
@@ -1029,11 +1083,29 @@ mod tests {
     let filter = Filter {
       text: "db".into(),
       level: Some(Level::Warn),
+      ..Filter::default()
     };
     assert!(filter.matches(&line("ERROR DB gone")));
     assert!(!filter.matches(&line("INFO db fine")));
     assert!(!filter.matches(&line("db")));
     assert!(!filter.matches(&line("ERROR gone")));
+  }
+
+  #[test]
+  fn filters_keep_the_lines_of_who_was_chosen() {
+    let line = |writer: Option<&str>| {
+      let mut line = LogLine::parse("hello", None);
+      line.source = writer.map(Into::into);
+      line
+    };
+    let filter = Filter {
+      writers: HashSet::from(["web".into(), "db".into()]),
+      ..Filter::default()
+    };
+    assert!(filter.matches(&line(Some("db"))));
+    assert!(!filter.matches(&line(Some("cache"))));
+    assert!(!filter.matches(&line(None)));
+    assert!(Filter::default().matches(&line(None)));
   }
 
   #[test]

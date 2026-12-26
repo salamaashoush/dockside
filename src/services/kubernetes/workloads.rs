@@ -193,6 +193,25 @@ pub fn follow_logs(
   cx.spawn(async move |_| work.await.unwrap_or_else(|err| Err(err.into())))
 }
 
+/// Write what all pods of the selected namespace write into `chunks` until the
+/// returned task is dropped.
+pub fn follow_all_pods(chunks: Sender<LogChunk>, cx: &mut App) -> Task<anyhow::Result<()>> {
+  #[cfg(feature = "driver")]
+  if crate::services::is_demo() {
+    return crate::demo::write_logs(&chunks);
+  }
+  let tail = settings_state(cx).read(cx).settings.max_log_lines;
+  let options = PodLogOptions {
+    tail_lines: i64::try_from(tail.min(crate::services::PAST_OF_EACH)).ok(),
+    ..PodLogOptions::default()
+  };
+  let namespace = crate::services::selected_namespace(cx);
+  let work = with_cluster(cx, move |client| async move {
+    client.stream_all_pod_logs(namespace.as_deref(), &options, chunks).await
+  });
+  cx.spawn(async move |_| work.await.unwrap_or_else(|err| Err(err.into())))
+}
+
 /// Ask the metrics server for CPU and memory per pod. Clusters without one
 /// simply have no numbers.
 pub fn refresh_pod_metrics(cx: &mut App) {

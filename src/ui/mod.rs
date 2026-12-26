@@ -11,6 +11,7 @@ mod files;
 pub mod finder;
 pub mod form;
 pub mod k8s;
+pub mod logs_page;
 pub mod machines;
 pub mod models;
 pub mod pages;

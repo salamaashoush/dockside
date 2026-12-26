@@ -77,6 +77,7 @@ pub fn all() -> Vec<Page> {
       Sidebar(OVERVIEW),
     ),
     Page::new(View::ActivityMonitor, "Activity", AppIcon::Activity, Sidebar(OVERVIEW)).action(GoToActivityMonitor),
+    Page::new(View::Logs, "Logs", AppIcon::Logs, Sidebar(OVERVIEW)),
     Page::new(View::CleanUp, "Clean up", AppIcon::Trash, Sidebar(OVERVIEW)),
     Page::new(View::Containers, "Containers", AppIcon::Container, Sidebar(DOCKER)).action(GoToContainers),
     Page::new(View::Compose, "Compose", AppIcon::Compose, Sidebar(DOCKER)).action(GoToCompose),
