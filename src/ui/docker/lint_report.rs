@@ -1,207 +1,159 @@
-//! Hadolint result viewer.
-//!
-//! Plain non-interactive view that takes a `LintReport` and renders
-//! severity badges + a per-finding table mirroring the Vulnerabilities
-//! tab on the image detail panel.
+//! What hadolint found in a Dockerfile, next to the lines it is about.
 
+use dockside_core::docker::{LintFinding, LintReport};
 use gpui_kit::component::{
-  Icon, Sizable,
+  ActiveTheme, Sizable,
   button::{Button, ButtonVariants},
   h_flex,
   scroll::ScrollableElement,
-  theme::ActiveTheme,
   v_flex,
 };
-use gpui_kit::{App, Context, FocusHandle, Focusable, Hsla, Render, Styled, Window, div, prelude::*, px};
+use gpui_kit::{App, Context, Render, Window, div, prelude::*, rems};
 
-use crate::assets::AppIcon;
-use dockside_core::docker::LintReport;
+use crate::ui::components::{Tone, status_dot};
+use crate::ui::shell::DialogShell;
 
-pub struct LintReportDialog {
-  focus_handle: FocusHandle,
-  dockerfile: String,
-  report: LintReport,
+struct Findings {
+  /// With the line each is about.
+  findings: Vec<(LintFinding, String)>,
 }
 
-impl LintReportDialog {
-  pub fn new(dockerfile: String, report: LintReport, cx: &mut Context<'_, Self>) -> Self {
-    let focus_handle = cx.focus_handle();
-    Self {
-      focus_handle,
-      dockerfile,
-      report,
-    }
-  }
-}
-
-impl Focusable for LintReportDialog {
-  fn focus_handle(&self, _cx: &App) -> FocusHandle {
-    self.focus_handle.clone()
-  }
-}
-
-fn level_color(level: &str, colors: &gpui_kit::component::theme::ThemeColor) -> Hsla {
+fn tone(level: &str) -> Tone {
   match level {
-    "error" => colors.danger,
-    "warning" => colors.warning,
-    "info" => colors.link,
-    _ => colors.muted_foreground,
+    "error" => Tone::Danger,
+    "warning" => Tone::Warning,
+    _ => Tone::Info,
   }
 }
 
-fn severity_badge(
-  label: &'static str,
-  count: usize,
-  color: Hsla,
-  colors: &gpui_kit::component::theme::ThemeColor,
-) -> gpui_kit::Div {
-  v_flex()
-    .px(px(10.))
-    .py(px(6.))
-    .gap(px(2.))
-    .rounded(px(6.))
-    .bg(if count > 0 { color.opacity(0.15) } else { colors.muted })
-    .child(
-      div()
-        .text_xs()
-        .text_color(if count > 0 { color } else { colors.muted_foreground })
-        .child(label),
-    )
-    .child(
-      div()
-        .text_lg()
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-        .text_color(colors.foreground)
-        .child(count.to_string()),
-    )
+/// Where a rule is explained. Those of shell scripts come from `ShellCheck`.
+fn explanation(code: &str) -> Option<String> {
+  if code.starts_with("DL") {
+    Some(format!("https://github.com/hadolint/hadolint/wiki/{code}"))
+  } else if code.starts_with("SC") {
+    Some(format!("https://www.shellcheck.net/wiki/{code}"))
+  } else {
+    None
+  }
 }
 
-impl Render for LintReportDialog {
-  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let colors = &cx.theme().colors;
-    let report = &self.report;
-
-    let counts = h_flex()
-      .gap(px(12.))
-      .px(px(16.))
-      .py(px(12.))
-      .border_b_1()
-      .border_color(colors.border)
-      .child(severity_badge("ERROR", report.error, colors.danger, colors))
-      .child(severity_badge("WARNING", report.warning, colors.warning, colors))
-      .child(severity_badge("INFO", report.info, colors.link, colors))
-      .child(severity_badge("STYLE", report.style, colors.muted_foreground, colors));
-
-    let header = h_flex()
-      .w_full()
-      .px(px(12.))
-      .py(px(8.))
-      .gap(px(8.))
-      .border_b_1()
-      .border_color(colors.border)
-      .bg(colors.muted)
-      .child(
-        div()
-          .w(px(60.))
-          .text_xs()
-          .text_color(colors.muted_foreground)
-          .child("LINE"),
-      )
-      .child(
-        div()
-          .w(px(80.))
-          .text_xs()
-          .text_color(colors.muted_foreground)
-          .child("LEVEL"),
-      )
-      .child(
-        div()
-          .w(px(80.))
-          .text_xs()
-          .text_color(colors.muted_foreground)
-          .child("RULE"),
-      )
-      .child(
-        div()
-          .flex_1()
-          .text_xs()
-          .text_color(colors.muted_foreground)
-          .child("MESSAGE"),
-      )
-      .child(div().w(px(40.)).text_xs().text_color(colors.muted_foreground).child(""));
-
-    let rows = report.findings.iter().enumerate().map(|(i, f)| {
-      let zebra = if i % 2 == 0 {
-        colors.background
-      } else {
-        colors.muted.opacity(0.4)
-      };
-      let lvl = level_color(&f.level, colors);
-      let copy_text = format!("{}: {} (line {}) {}", f.code, f.level, f.line, f.message);
-      h_flex()
-        .w_full()
-        .px(px(12.))
-        .py(px(6.))
-        .gap(px(8.))
-        .bg(zebra)
-        .child(
-          div()
-            .w(px(60.))
-            .text_xs()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_color(colors.foreground)
-            .child(f.line.to_string()),
-        )
-        .child(div().w(px(80.)).text_xs().text_color(lvl).child(f.level.clone()))
-        .child(
-          div()
-            .w(px(80.))
-            .text_xs()
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_color(colors.foreground)
-            .child(f.code.clone()),
-        )
-        .child(
-          div()
-            .flex_1()
-            .text_xs()
-            .text_color(colors.foreground)
-            .child(f.message.clone()),
-        )
-        .child(
-          Button::new(("copy-finding", i))
-            .icon(Icon::new(AppIcon::Copy))
-            .ghost()
-            .small()
-            .on_click(move |_ev, _window, cx| {
-              cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_text.clone()));
-            }),
-        )
-    });
-
-    let body = if report.findings.is_empty() {
-      v_flex().w_full().p(px(24.)).items_center().child(
-        div()
-          .text_sm()
-          .text_color(colors.success)
-          .child(format!("No issues found in {}", self.dockerfile)),
-      )
-    } else {
-      v_flex().w_full().child(counts).child(header).children(rows)
+impl Findings {
+  fn new(report: LintReport, dockerfile: &str) -> Self {
+    let lines: Vec<&str> = dockerfile.lines().collect();
+    let line_of = |finding: &LintFinding| {
+      let ix = (finding.line as usize).checked_sub(1)?;
+      lines.get(ix).map(|line| line.trim().to_string())
     };
+    let mut findings: Vec<_> = report
+      .findings
+      .into_iter()
+      .map(|finding| (line_of(&finding).unwrap_or_default(), finding))
+      .map(|(line, finding)| (finding, line))
+      .collect();
+    findings.sort_by_key(|(finding, _)| finding.line);
+    Self { findings }
+  }
+}
 
-    v_flex()
-      .w_full()
-      .max_h(px(560.))
+fn render_finding(ix: usize, finding: &LintFinding, line: &str, cx: &App) -> impl IntoElement + use<> {
+  let theme = cx.theme();
+  let explanation = explanation(&finding.code);
+  let code = finding.code.clone();
+  h_flex()
+    .items_start()
+    .gap_3()
+    .py_3()
+    .border_b_1()
+    .border_color(theme.border)
+    .child(div().pt_1p5().child(status_dot(tone(&finding.level), cx)))
+    .child(
+      v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1p5()
+        .child(div().text_sm().child(finding.message.clone()))
+        .when(!line.is_empty(), |el| {
+          el.child(
+            h_flex()
+              .gap_3()
+              .px_2()
+              .py_1()
+              .rounded(theme.radius)
+              .bg(theme.muted)
+              .font_family(theme.mono_font_family.clone())
+              .text_xs()
+              .child(
+                div()
+                  .flex_shrink_0()
+                  .text_color(theme.muted_foreground)
+                  .child(finding.line.to_string()),
+              )
+              .child(div().min_w_0().truncate().child(line.to_string())),
+          )
+        }),
+    )
+    .child(match explanation {
+      Some(url) => Button::new(("rule", ix))
+        .label(code)
+        .link()
+        .small()
+        .tooltip("Read about this rule")
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .into_any_element(),
+      None => div()
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(code)
+        .into_any_element(),
+    })
+}
+
+impl Render for Findings {
+  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    let rows = self.findings.iter().enumerate();
+    let rows = rows.map(|(ix, (finding, line))| render_finding(ix, finding, line, cx));
+    div()
+      .max_h(rems(32.))
       .overflow_y_scrollbar()
-      .child(
-        div()
-          .px(px(16.))
-          .py(px(8.))
-          .text_xs()
-          .text_color(colors.muted_foreground)
-          .child(format!("Hadolint report for {}", self.dockerfile)),
-      )
-      .child(body)
+      .child(v_flex().pr_3().children(rows))
+  }
+}
+
+pub fn open_lint_report(path: &std::path::Path, report: LintReport, window: &mut Window, cx: &mut App) {
+  let dockerfile = std::fs::read_to_string(path).unwrap_or_default();
+  let findings = cx.new(|_| Findings::new(report, &dockerfile));
+  let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+  DialogShell::new(format!("Hints for {name}"))
+    .width(720.)
+    .show(findings, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn findings_come_with_their_lines_in_order() {
+    let finding = |line| LintFinding {
+      line,
+      column: 1,
+      code: String::new(),
+      level: String::new(),
+      message: String::new(),
+    };
+    let report = LintReport {
+      findings: vec![finding(2), finding(9), finding(1)],
+      ..Default::default()
+    };
+    let shown = Findings::new(report, "FROM alpine\n  RUN true\n").findings;
+    let lines: Vec<_> = shown.iter().map(|(_, line)| line.as_str()).collect();
+    assert_eq!(lines, ["FROM alpine", "RUN true", ""]);
+  }
+
+  #[test]
+  fn rules_are_explained_where_they_come_from() {
+    assert!(explanation("DL3008").unwrap().contains("hadolint"));
+    assert!(explanation("SC2086").unwrap().contains("shellcheck"));
+    assert_eq!(explanation("other"), None);
   }
 }

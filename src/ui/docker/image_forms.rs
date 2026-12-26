@@ -13,6 +13,7 @@ use crate::state::settings_state;
 use crate::terminal::LogStream;
 use crate::ui::components::{Tone, render_install_hint, status_dot};
 use crate::ui::dialogs;
+use crate::ui::docker::lint_report::open_lint_report;
 use crate::ui::form::{Column, Field, FormDialog, Page, Reader, Value, Values};
 
 const TYPED: Duration = Duration::from_millis(750);
@@ -47,18 +48,6 @@ fn platform_field(cx: &App) -> Field {
     .like("This computer's")
     .value(chosen)
     .suggest(["linux/amd64", "linux/arm64", "linux/arm/v7"])
-}
-
-pub fn open_pull(window: &mut Window, cx: &mut App) {
-  let fields = vec![Field::text("image", "Image").like("nginx:alpine"), platform_field(cx)];
-  let read = |read: &mut Reader<'_>| (read.required("image"), read.optional("platform"));
-  let pages = vec![Page::new("Image", vec![("Image", fields)])];
-  FormDialog::new("Pull an image", "Pull", pages).open(
-    read,
-    |(image, platform), _, _, cx| services::pull_image(image, platform, cx),
-    window,
-    cx,
-  );
 }
 
 pub fn open_tag(source: String, window: &mut Window, cx: &mut App) {
@@ -273,11 +262,7 @@ impl Render for Lint {
         .child(format!("Couldn't check the Dockerfile: {why}")),
       Some(Ok(report)) => {
         let (text, tone) = describe(report);
-        let file = self
-          .file
-          .as_ref()
-          .map(|file| file.display().to_string())
-          .unwrap_or_default();
+        let file = self.file.clone().unwrap_or_default();
         let shown = report.clone();
         h_flex()
           .gap_2()
@@ -291,7 +276,7 @@ impl Render for Lint {
                 .outline()
                 .small()
                 .on_click(move |_, window, cx| {
-                  dialogs::open_lint_report_dialog(file.clone(), shown.clone(), window, cx);
+                  open_lint_report(&file, shown.clone(), window, cx);
                 }),
             )
           })

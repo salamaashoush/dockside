@@ -2,7 +2,7 @@ use dockside_core::docker::{ERR_TRIVY_NOT_INSTALLED, ImageInfo, ScanSummary, tri
 use gpui_kit::component::{Icon, IconName, Sizable, button::Button, v_flex};
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Window, div, prelude::*};
 
-use super::{copy_action, created_cell, image_forms, pin_action};
+use super::{copy_action, created_cell, get_image, image_forms, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, ImageScan, LoadState, Selection, StateChanged, docker_state};
@@ -81,7 +81,7 @@ impl Resource for ImageInfo {
   const TABS: &'static [DetailTab] = &[DetailTab::Info, DetailTab::Layers, DetailTab::Vulnerabilities];
   const CREATE: Option<Create> = Some(Create {
     label: "Pull image…",
-    open: image_forms::open_pull,
+    open: get_image::open_get_image,
   });
 
   fn id(&self) -> SharedString {
@@ -220,11 +220,6 @@ impl Resource for ImageInfo {
 
   fn collection_actions() -> Vec<Action> {
     vec![
-      Action::new(
-        "Search Docker Hub…",
-        AppIcon::Search,
-        dialogs::open_registry_browser_dialog,
-      ),
       Action::new("Build…", IconName::Frame, image_forms::open_build),
       Action::new("Load from file…", IconName::Inbox, dialogs::prompt_load_image_tarball),
       Action::new("Scan all", IconName::Eye, |_, cx| services::scan_all_images(cx)),

@@ -584,14 +584,10 @@ impl Render for Form {
       form_rows(title, rows.collect(), cx)
     });
     let note = self.note.as_ref().map(|note| note.view.clone());
-    let content = v_flex().gap_5().children(groups).children(note);
+    let content = v_flex().gap_5().children(groups);
     if self.pages.len() == 1 {
-      return v_flex()
-        .id("form")
-        .max_h(rems(34.))
-        .overflow_y_scrollbar()
-        .child(content)
-        .into_any_element();
+      let fields = div().id("form").max_h(rems(34.)).overflow_y_scrollbar().child(content);
+      return v_flex().gap_4().child(fields).children(note).into_any_element();
     }
     let tabs = TabBar::new("form-pages")
       .underline()
@@ -605,6 +601,7 @@ impl Render for Form {
       .gap_4()
       .child(tabs)
       .child(div().id("form").h(rems(28.)).overflow_y_scrollbar().child(content))
+      .children(note)
       .into_any_element()
   }
 }

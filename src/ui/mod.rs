@@ -1,3 +1,4 @@
+pub mod about;
 pub mod activity;
 pub mod catalog;
 pub mod clean_up;

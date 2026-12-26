@@ -184,7 +184,8 @@ fn commands(cx: &App) -> Vec<Entry> {
     "Command",
     super::setup_dialog::open,
   );
-  commands.extend([refresh, shortcuts, setup]);
+  let about = Entry::new(IconName::Info, "About Dockside", "Command", super::about::open_about);
+  commands.extend([refresh, shortcuts, setup, about]);
   commands
 }
 

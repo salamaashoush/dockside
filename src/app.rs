@@ -23,7 +23,7 @@ use crate::ui::k8s::{ClusterGroup, GroupTab};
 use crate::ui::pages::{self, Place};
 use crate::ui::resource::{Resource, ResourceScreen};
 use crate::ui::settings::SettingsView;
-use crate::ui::{activity, catalog, clean_up, dialogs, finder, setup_dialog, shortcuts, sidebar, task_bar};
+use crate::ui::{about, activity, catalog, clean_up, finder, setup_dialog, shortcuts, sidebar, task_bar};
 
 /// Where the keys work when nothing else has the focus.
 pub struct MainFocus(pub FocusHandle);
@@ -198,7 +198,7 @@ impl Render for DocksideApp {
       .size_full()
       .overflow_hidden()
       .bg(cx.theme().background)
-      .on_action(|_: &About, window, cx| dialogs::open_about_dialog(window, cx))
+      .on_action(|_: &About, window, cx| about::open_about(window, cx))
       .on_action(|_: &Refresh, _, cx| services::load_initial_data(cx))
       .on_action(|_: &ShowKeyboardShortcuts, window, cx| shortcuts::open(window, cx))
       .on_action(|_: &OpenFinder, window, cx| finder::open(window, cx))

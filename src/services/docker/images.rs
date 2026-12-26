@@ -1,6 +1,7 @@
 //! Image operations
 
 use crate::services::finish_operation;
+use dockside_core::docker::RegistrySearchResult;
 use gpui_kit::{App, Task};
 
 use crate::services::{ask_docker, end_task, start_task, with_docker};
@@ -287,6 +288,12 @@ pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
       refresh_images(cx);
     },
   );
+}
+
+/// Ask Docker Hub.
+pub fn search_images(term: String, cx: &mut App) -> Task<anyhow::Result<Vec<RegistrySearchResult>>> {
+  let work = with_docker(cx, move |docker| async move { docker.search_images(&term, 50).await });
+  cx.spawn(async move |_| work.await.unwrap_or_else(|err| Err(err.into())))
 }
 
 pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {

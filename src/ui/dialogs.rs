@@ -2,23 +2,13 @@
 
 use std::sync::Arc;
 
-use dockside_core::docker::{ComposeProject, LintReport};
-use gpui_kit::component::{WindowExt, h_flex, theme::ActiveTheme, v_flex};
+use dockside_core::docker::ComposeProject;
 use gpui_kit::{App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Task, Window, div, px};
 
 use super::prompt::{Field, ask_optional};
 use super::shell::DialogShell;
 use crate::services;
 use crate::terminal::{LogStream, TerminalView};
-use crate::ui::docker::lint_report::LintReportDialog;
-use crate::ui::docker::registry::RegistryBrowserDialog;
-
-pub fn open_registry_browser_dialog(window: &mut Window, cx: &mut App) {
-  let browser = cx.new(RegistryBrowserDialog::new);
-  DialogShell::new("Browse Docker Hub")
-    .width(720.)
-    .show(browser, window, cx);
-}
 
 /// Prompt the user for a path then stream `docker save <image_ref>`
 /// bytes to it. The dialog is OS-native (gpui platform layer); the
@@ -57,11 +47,6 @@ pub fn prompt_load_image_tarball(_window: &mut Window, cx: &mut App) {
     }
   })
   .detach();
-}
-
-pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &mut Window, cx: &mut App) {
-  let report = cx.new(|cx| LintReportDialog::new(dockerfile, report, cx));
-  DialogShell::new("Lint report").width(820.).show(report, window, cx);
 }
 
 /// Ask for a profile, then watch the project until the output is closed.
@@ -118,104 +103,4 @@ pub fn open_build_output_dialog(tag: &str, stream: Arc<LogStream>, window: &mut 
   DialogShell::new(format!("Building {tag}"))
     .width(900.)
     .show(output, window, cx);
-}
-
-/// Opens the About Dockside dialog
-pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
-  use gpui_kit::{ImageSource, Resource, SharedString, img};
-
-  window.open_dialog(cx, move |dialog, _window, cx| {
-    let colors = cx.theme().colors;
-    let version = env!("CARGO_PKG_VERSION");
-
-    dialog.title("About").min_w(px(420.)).child(
-      v_flex()
-        .w_full()
-        .gap(px(20.))
-        .p(px(24.))
-        // Logo and title
-        .child(
-          h_flex()
-            .gap(px(16.))
-            .items_center()
-            .child(
-              img(ImageSource::Resource(Resource::Embedded(SharedString::from("icon.png"))))
-                .size(px(64.))
-            )
-            .child(
-              v_flex()
-                .gap(px(4.))
-                .child(
-                  div()
-                    .text_xl()
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .text_color(colors.foreground)
-                    .child("Dockside"),
-                )
-                .child(
-                  div()
-                    .text_sm()
-                    .text_color(colors.muted_foreground)
-                    .child(format!("Version {version}")),
-                ),
-            ),
-        )
-        // Description
-        .child(
-          div()
-            .text_sm()
-            .text_color(colors.foreground)
-            .child("A fast, native desktop application for managing Docker containers, images, volumes, networks, and Kubernetes resources. Built for macOS with GPUI."),
-        )
-        // Required tools section
-        .child(
-          v_flex()
-            .gap(px(8.))
-            .child(
-              div()
-                .text_xs()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(colors.muted_foreground)
-                .child("REQUIRED TOOLS"),
-            )
-            .child(
-              v_flex()
-                .gap(px(4.))
-                .text_sm()
-                .text_color(colors.foreground)
-                .child(
-                  h_flex()
-                    .gap(px(8.))
-                    .child(div().text_color(colors.primary).child("Docker"))
-                    .child(div().text_color(colors.muted_foreground).child("Container runtime")),
-                )
-                .child(
-                  h_flex()
-                    .gap(px(8.))
-                    .child(div().text_color(colors.primary).child("Colima"))
-                    .child(div().text_color(colors.muted_foreground).child("Virtual machines on macOS")),
-                )
-                .child(
-                  h_flex()
-                    .gap(px(8.))
-                    .child(div().text_color(colors.primary).child("kubectl"))
-                    .child(div().text_color(colors.muted_foreground).child("Kubernetes CLI (optional)")),
-                ),
-            ),
-        )
-        // Footer
-        .child(
-          div()
-            .pt(px(8.))
-            .border_t_1()
-            .border_color(colors.border)
-            .child(
-              div()
-                .text_xs()
-                .text_color(colors.muted_foreground)
-                .child("Built with GPUI framework"),
-            ),
-        ),
-    )
-  });
 }
