@@ -42,7 +42,7 @@ fn operate<Fut>(
     cx.emit(StateChanged::MachinesUpdated);
   });
 
-  let task_id = start_task(cx, format!("{doing} {name}..."));
+  let task_id = start_task(cx, format!("{doing} {name}"));
   let (progress, mut messages) = unbounded_channel();
   let work = Tokio::spawn(cx, work(name.clone(), progress));
   cx.spawn(async move |cx| {
@@ -51,7 +51,7 @@ fn operate<Fut>(
     }
   })
   .detach();
-  let (success, failure) = (format!("{done} {name}"), format!("Failed to {failure} {name}"));
+  let (success, failure) = (format!("{done} {name}"), format!("Couldn't {failure} {name}"));
   finish_operation_with(cx, task_id, work, success, failure, move |_, cx| {
     docker_state(cx).update(cx, |state, cx| {
       state.busy_machines.remove(&name);
@@ -310,7 +310,7 @@ pub fn set_default_machine(name: &str, has_kubernetes: bool, cx: &mut App) {
     return;
   }
   let context = context_name(name);
-  let task_id = start_task(cx, format!("Switching docker to {name}..."));
+  let task_id = start_task(cx, format!("Switching docker to {name}"));
   let work = Tokio::spawn(cx, async move {
     let mut docker = docker_cmd();
     docker.args(["context", "use", &context]);
@@ -325,14 +325,14 @@ pub fn set_default_machine(name: &str, has_kubernetes: bool, cx: &mut App) {
   let tools = if has_kubernetes { "docker and kubectl" } else { "docker" };
   let (success, failure) = (
     format!("{tools} now use {name}"),
-    format!("Failed to switch {tools} to {name}"),
+    format!("Couldn't switch {tools} to {name}"),
   );
   finish_operation(cx, task_id, work, success, failure, |(), cx| reload_clusters(cx));
 }
 
 /// Delete downloads that no machine needs any more.
 pub fn prune_cache(cx: &mut App) {
-  let task_id = start_task(cx, "Deleting unused downloads...");
+  let task_id = start_task(cx, "Deleting unused downloads");
   let work = ask_colima(cx, ColimaClient::prune);
   let work = cx.background_executor().spawn(async move { Ok(work.await) });
   finish_operation(
@@ -340,14 +340,14 @@ pub fn prune_cache(cx: &mut App) {
     task_id,
     work,
     "Deleted unused downloads",
-    "Failed to delete unused downloads",
+    "Couldn't delete unused downloads",
     |_, _| {},
   );
 }
 
 /// Run one of a machine's provision scripts now, and show what it printed.
 pub fn run_provision_script(name: &str, script: ProvisionScript, cx: &mut App) {
-  let task_id = start_task(cx, format!("Running a script on {name}..."));
+  let task_id = start_task(cx, format!("Running a script on {name}"));
   let target = name.to_string();
   let work = ask_colima(cx, move || {
     let as_root = script.mode != dockside_core::colima::ProvisionMode::User;
@@ -426,7 +426,7 @@ pub fn open_machine_in_editor(name: &str, path: &str, cx: &mut App) {
     return;
   }
   if let Err(err) = command.spawn() {
-    report_failure(format!("Failed to open {}: {err}", editor.display_name()), cx);
+    report_failure(format!("Couldn't open {}: {err}", editor.display_name()), cx);
   }
 }
 
@@ -437,13 +437,13 @@ pub fn save_machine_settings(
   on_finish: impl FnOnce(bool, &mut App) + 'static,
   cx: &mut App,
 ) {
-  let task_id = start_task(cx, format!("Saving the settings of {name}..."));
+  let task_id = start_task(cx, format!("Saving the settings of {name}"));
   let target = name.clone();
   let work = ask_colima(cx, move || ColimaClient::write_config_text(&target, &text));
   let work = cx.background_executor().spawn(async move { Ok(work.await) });
   let (success, failure) = (
     format!("Saved the settings of {name}"),
-    format!("Failed to save the settings of {name}"),
+    format!("Couldn't save the settings of {name}"),
   );
   finish_operation_with(cx, task_id, work, success, failure, move |saved, cx| {
     on_finish(saved.is_some(), cx);

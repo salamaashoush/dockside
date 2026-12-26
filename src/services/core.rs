@@ -167,7 +167,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
         });
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskCompleted {
-            message: "Runtime switched successfully".to_string(),
+            message: "Switched to the other engine".to_string(),
           });
         });
         super::watchers::watch_docker(cx);
@@ -177,7 +177,7 @@ pub fn switch_runtime(machine_id: &MachineId, cx: &mut App) {
       cx.update(|cx| {
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
-            error: "Failed to connect to Docker runtime".to_string(),
+            error: "Couldn't connect to Docker runtime".to_string(),
           });
         });
       });

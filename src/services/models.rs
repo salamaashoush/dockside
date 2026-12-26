@@ -97,7 +97,7 @@ pub fn model_runner(kind: RunnerKind, cx: &App) -> Option<ModelRunner> {
 
 /// Download Docker's model runner and start it.
 pub fn set_up_model_runner(cx: &mut App) {
-  let task_id = start_task(cx, "Setting up the model runner...");
+  let task_id = start_task(cx, "Setting up the model runner");
   let graphics = find_graphics(cx);
   let (progress, mut events) = unbounded_channel();
   cx.spawn(async move |cx| {
@@ -130,7 +130,7 @@ pub fn set_up_model_runner(cx: &mut App) {
         task_id,
         work,
         "The model runner is ready",
-        "Failed to set up the model runner",
+        "Couldn't set up the model runner",
         |(), cx| refresh_models(cx),
       );
     });
@@ -139,7 +139,7 @@ pub fn set_up_model_runner(cx: &mut App) {
 }
 
 pub fn start_model_runner(cx: &mut App) {
-  let task_id = start_task(cx, "Starting the model runner...");
+  let task_id = start_task(cx, "Starting the model runner");
   let work = with_docker(cx, |docker| async move {
     docker.start_model_runner().await?;
     wait_until_it_answers(&docker).await
@@ -149,7 +149,7 @@ pub fn start_model_runner(cx: &mut App) {
     task_id,
     work,
     "The model runner is ready",
-    "Failed to start the model runner",
+    "Couldn't start the model runner",
     |(), cx| refresh_models(cx),
   );
 }
@@ -167,7 +167,7 @@ async fn wait_until_it_answers(docker: &dockside_core::docker::DockerClient) -> 
 }
 
 pub fn remove_model_runner(with_models: bool, cx: &mut App) {
-  let task_id = start_task(cx, "Removing the model runner...");
+  let task_id = start_task(cx, "Removing the model runner");
   let work = with_docker(cx, move |docker| async move {
     docker.remove_model_runner(with_models).await
   });
@@ -176,7 +176,7 @@ pub fn remove_model_runner(with_models: bool, cx: &mut App) {
     task_id,
     work,
     "Removed the model runner",
-    "Failed to remove the model runner",
+    "Couldn't remove the model runner",
     |(), cx| refresh_models(cx),
   );
 }
@@ -207,8 +207,8 @@ pub fn pull_model(kind: RunnerKind, name: &str, cx: &mut App) {
     return;
   };
   let name = name.to_string();
-  let task_id = start_task(cx, format!("Getting {name}..."));
-  let (success, failure) = (format!("{name} is ready"), format!("Failed to get {name}"));
+  let task_id = start_task(cx, format!("Getting {name}"));
+  let (success, failure) = (format!("{name} is ready"), format!("Couldn't get {name}"));
   let (progress, mut steps) = unbounded_channel();
   let work = Tokio::spawn(cx, async move {
     let mut last = None;
@@ -237,8 +237,8 @@ pub fn unload_model(kind: RunnerKind, name: String, cx: &mut App) {
   let Some(runner) = model_runner(kind, cx) else {
     return;
   };
-  let task_id = start_task(cx, format!("Unloading {name}..."));
-  let (success, failure) = (format!("Unloaded {name}"), format!("Failed to unload {name}"));
+  let task_id = start_task(cx, format!("Unloading {name}"));
+  let (success, failure) = (format!("Unloaded {name}"), format!("Couldn't unload {name}"));
   let work = Tokio::spawn(cx, async move { runner.unload(&name).await });
   finish_operation(cx, task_id, work, success, failure, |(), cx| refresh_models(cx));
 }

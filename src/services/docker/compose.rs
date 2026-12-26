@@ -33,7 +33,7 @@ fn for_project(mut command: std::process::Command, project: &ComposeProject) -> 
 
 fn run(project: ComposeProject, args: &'static [&'static str], doing: &str, done: &str, failure: &str, cx: &mut App) {
   let name = project.name.clone();
-  let task_id = start_task(cx, format!("{doing} {name}..."));
+  let task_id = start_task(cx, format!("{doing} {name}"));
   let work = with_docker(cx, move |docker| async move {
     stream_command(for_project(docker.compose()?, &project).args(args), |_| {}).await
   });
@@ -42,7 +42,7 @@ fn run(project: ComposeProject, args: &'static [&'static str], doing: &str, done
     task_id,
     work,
     format!("{done} {name}"),
-    format!("Failed to {failure} {name}"),
+    format!("Couldn't {failure} {name}"),
     |(), cx| refresh_containers(cx),
   );
 }
@@ -86,7 +86,7 @@ pub fn compose_down(name: String, cx: &mut App) {
 /// unless the file says otherwise.
 pub fn compose_open(file: PathBuf, cx: &mut App) {
   let label = file.display().to_string();
-  let task_id = start_task(cx, format!("Starting {label}..."));
+  let task_id = start_task(cx, format!("Starting {label}"));
   let work = with_docker(cx, move |docker| async move {
     let mut command = Command::from(docker.compose()?);
     command.arg("--file").arg(&file).args(["up", "--detach"]);
@@ -97,7 +97,7 @@ pub fn compose_open(file: PathBuf, cx: &mut App) {
     task_id,
     work,
     format!("Started {label}"),
-    format!("Failed to start {label}"),
+    format!("Couldn't start {label}"),
     |(), cx| refresh_containers(cx),
   );
 }

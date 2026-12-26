@@ -21,11 +21,7 @@ pub fn render(cx: &App) -> Option<impl IntoElement + use<>> {
       .gap_3()
       .text_sm()
       .child(spinning_loader(px(14.), theme.primary))
-      .child(
-        div()
-          .flex_shrink_0()
-          .child(task.description.trim_end_matches("...").to_string()),
-      )
+      .child(div().flex_shrink_0().child(task.description.clone()))
       .child(
         div()
           .flex_1()

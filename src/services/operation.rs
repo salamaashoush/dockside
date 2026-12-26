@@ -44,7 +44,7 @@ pub fn finish_operation_with<T: 'static>(
 
 /// Report the outcome of `work`. `on_success` runs after the task is closed
 /// and the notification is sent. `failure` is what could not be done, such as
-/// `Failed to delete pod 'web'`; the cause is appended.
+/// `Couldn't delete pod web`; the cause is appended.
 pub fn finish_operation<T: 'static>(
   cx: &mut App,
   task_id: u64,

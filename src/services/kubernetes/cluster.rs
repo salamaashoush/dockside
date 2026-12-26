@@ -96,15 +96,15 @@ pub fn refresh_events(cx: &mut App) {
 }
 
 pub fn create_namespace(name: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Creating namespace '{name}'..."));
+  let task_id = start_task(cx, format!("Creating namespace {name}"));
   let label = name.clone();
   let tokio_task = with_cluster(cx, move |client| async move { client.create_namespace(&name).await });
   finish_operation(
     cx,
     task_id,
     tokio_task,
-    format!("Namespace '{label}' created"),
-    format!("Failed to create namespace '{label}'"),
+    format!("Created namespace {label}"),
+    format!("Couldn't create namespace {label}"),
     |(), cx| super::refresh_namespaces(cx),
   );
 }
@@ -123,8 +123,8 @@ fn set_node_unschedulable(name: String, unschedulable: bool, cx: &mut App) {
   } else {
     ("Uncordoning", "Uncordoned")
   };
-  let task_id = start_task(cx, format!("{doing} {name}..."));
-  let (done, failed) = (format!("{done} {name}"), format!("Failed to update {name}"));
+  let task_id = start_task(cx, format!("{doing} {name}"));
+  let (done, failed) = (format!("{done} {name}"), format!("Couldn't update {name}"));
   let work = with_cluster(cx, move |client| async move {
     client.set_node_unschedulable(&name, unschedulable).await
   });
@@ -132,7 +132,7 @@ fn set_node_unschedulable(name: String, unschedulable: bool, cx: &mut App) {
 }
 
 pub fn drain_node(name: &str, cx: &mut App) {
-  let task_id = start_task(cx, format!("Draining {name}..."));
+  let task_id = start_task(cx, format!("Draining {name}"));
   let node = name.to_string();
   let work = with_cluster(cx, move |client| async move {
     let outcome = client.drain_node(&node).await?;
@@ -156,15 +156,15 @@ pub fn drain_node(name: &str, cx: &mut App) {
 }
 
 pub fn delete_namespace(name: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Deleting namespace '{name}'..."));
+  let task_id = start_task(cx, format!("Deleting namespace {name}"));
   let label = name.clone();
   let tokio_task = with_cluster(cx, move |client| async move { client.delete_namespace(&name).await });
   finish_operation(
     cx,
     task_id,
     tokio_task,
-    format!("Namespace '{label}' delete requested"),
-    format!("Failed to delete namespace '{label}'"),
+    format!("Deleting namespace {label}, which may take a while"),
+    format!("Couldn't delete namespace {label}"),
     |(), cx| super::refresh_namespaces(cx),
   );
 }
@@ -179,7 +179,7 @@ pub fn node_yaml(name: String, cx: &mut App) -> Task<anyhow::Result<String>> {
 }
 
 pub fn apply_node_yaml(name: &str, yaml: String, on_finish: impl FnOnce(bool, &mut App) + 'static, cx: &mut App) {
-  let task_id = start_task(cx, format!("Applying {name}..."));
+  let task_id = start_task(cx, format!("Applying {name}"));
   let node = name.to_string();
   let work = with_cluster(
     cx,
@@ -201,7 +201,7 @@ pub fn apply_node_yaml(name: &str, yaml: String, on_finish: impl FnOnce(bool, &m
 /// Upsert `set` labels and delete `removed` keys on a node.
 pub fn set_node_labels(name: String, set: Vec<(String, String)>, removed: Vec<String>, cx: &mut App) {
   let label = name.clone();
-  let task_id = start_task(cx, format!("Updating labels on '{name}'..."));
+  let task_id = start_task(cx, format!("Updating labels on {name}"));
   let tokio_task = with_cluster(cx, move |client| async move {
     client.patch_node_labels(&name, &set, &removed).await
   });
@@ -209,8 +209,8 @@ pub fn set_node_labels(name: String, set: Vec<(String, String)>, removed: Vec<St
     cx,
     task_id,
     tokio_task,
-    format!("Labels updated on '{label}'"),
-    format!("Failed to update labels on '{label}'"),
+    format!("Labels updated on {label}"),
+    format!("Couldn't update labels on {label}"),
     |(), cx| refresh_nodes(cx),
   );
 }
@@ -218,7 +218,7 @@ pub fn set_node_labels(name: String, set: Vec<(String, String)>, removed: Vec<St
 /// Replace the node's whole taint set.
 pub fn set_node_taints(name: String, taints: Vec<NodeTaint>, cx: &mut App) {
   let label = name.clone();
-  let task_id = start_task(cx, format!("Updating taints on '{name}'..."));
+  let task_id = start_task(cx, format!("Updating taints on {name}"));
   let tokio_task = with_cluster(
     cx,
     move |client| async move { client.set_node_taints(&name, &taints).await },
@@ -227,8 +227,8 @@ pub fn set_node_taints(name: String, taints: Vec<NodeTaint>, cx: &mut App) {
     cx,
     task_id,
     tokio_task,
-    format!("Taints updated on '{label}'"),
-    format!("Failed to update taints on '{label}'"),
+    format!("Taints updated on {label}"),
+    format!("Couldn't update taints on {label}"),
     |(), cx| refresh_nodes(cx),
   );
 }

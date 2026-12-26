@@ -42,8 +42,8 @@ pub fn build_image(build: ImageBuild, log_stream: &std::sync::Arc<crate::termina
     no_cache,
     pull,
   } = build;
-  let task_id = start_task(cx, format!("Building {tag}..."));
-  let failure = format!("Failed to build {tag}");
+  let task_id = start_task(cx, format!("Building {tag}"));
+  let failure = format!("Couldn't build {tag}");
   let tag_for_msg = tag.clone();
   let log_for_task = log_stream.clone();
 
@@ -101,7 +101,7 @@ pub fn build_image(build: ImageBuild, log_stream: &std::sync::Arc<crate::termina
     cx,
     task_id,
     tokio_task,
-    format!("Image {tag_for_msg} built"),
+    format!("Built {tag_for_msg}"),
     failure,
     |(), cx| {
       refresh_images(cx);
@@ -144,7 +144,7 @@ pub fn scan_all_images(cx: &mut App) {
     return;
   }
   let total = images.len();
-  let task_id = start_task(cx, format!("Scanning {total} images..."));
+  let task_id = start_task(cx, format!("Scanning {total} images"));
 
   cx.spawn(async move |cx| {
     for (done, image) in images.into_iter().enumerate() {
@@ -192,15 +192,18 @@ pub fn scan_all_images(cx: &mut App) {
 }
 
 pub fn tag_image(source: String, repo: String, tag: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Tagging {source} as {repo}:{tag}..."));
-  let failure = format!("Failed to tag {source} as {repo}:{tag}");
+  let task_id = start_task(cx, format!("Tagging {source} as {repo}:{tag}"));
+  let (done, failure) = (
+    format!("Tagged {source} as {repo}:{tag}"),
+    format!("Couldn't tag {source} as {repo}:{tag}"),
+  );
 
   let tokio_task = with_docker(
     cx,
     move |docker| async move { docker.tag_image(&source, &repo, &tag).await },
   );
 
-  finish_operation(cx, task_id, tokio_task, "Image tagged", failure, |(), cx| {
+  finish_operation(cx, task_id, tokio_task, done, failure, |(), cx| {
     refresh_images(cx);
   });
 }
@@ -227,7 +230,7 @@ pub fn push_image(image: String, tag: String, login: Option<(String, String)>, c
 /// (bytes-written) as a fraction-less status string so the existing
 /// task UI animates without inventing a fake denominator.
 pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
-  let task_id = start_task(cx, format!("Saving {image_ref} to {}...", dest.display()));
+  let task_id = start_task(cx, format!("Saving {image_ref} to {}", dest.display()));
   let disp = dispatcher(cx);
   let dest_for_msg = dest.clone();
 
@@ -270,7 +273,7 @@ pub fn save_image(image_ref: String, dest: std::path::PathBuf, cx: &mut App) {
 /// Read a tarball from `src` and POST it to `/images/load`. The image
 /// list is refreshed on success.
 pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
-  let task_id = start_task(cx, format!("Loading {}...", src.display()));
+  let task_id = start_task(cx, format!("Loading {}", src.display()));
   let src_label = src.display().to_string();
 
   let tokio_task = with_docker(cx, move |docker| async move {
@@ -285,8 +288,8 @@ pub fn load_image(src: std::path::PathBuf, cx: &mut App) {
     cx,
     task_id,
     tokio_task,
-    "Image loaded",
-    format!("Failed to load {src_label}"),
+    format!("Loaded the image in {src_label}"),
+    format!("Couldn't load {src_label}"),
     |(), cx| {
       refresh_images(cx);
     },
@@ -300,9 +303,9 @@ pub fn search_images(term: String, cx: &mut App) -> Task<anyhow::Result<Vec<Regi
 }
 
 pub fn pull_image(image: String, platform: Option<String>, cx: &mut App) {
-  let task_id = start_task(cx, format!("Pulling image {image}..."));
+  let task_id = start_task(cx, format!("Pulling image {image}"));
   let success = format!("Pulled {image}");
-  let failure = format!("Failed to pull image {image}");
+  let failure = format!("Couldn't pull image {image}");
 
   // Channel for progress events emitted from the bollard stream task.
   let (tx, mut rx) = tokio::sync::mpsc::channel::<dockside_core::docker::PullProgressEvent>(64);

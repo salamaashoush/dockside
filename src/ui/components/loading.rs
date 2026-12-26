@@ -40,7 +40,7 @@ pub fn render_loading(resource_name: &str, cx: &App) -> Div {
         .text_lg()
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(colors.muted_foreground)
-        .child(format!("Loading {resource_name}...")),
+        .child(format!("Loading {resource_name}…")),
     )
 }
 
@@ -75,7 +75,7 @@ pub fn render_error(
         .text_xl()
         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
         .text_color(colors.secondary_foreground)
-        .child(format!("Failed to load {resource_name}")),
+        .child(format!("Couldn't load {resource_name}")),
     )
     .child(
       div()

@@ -139,7 +139,7 @@ pub fn set_kube_context(name: String, cx: &mut App) {
 
   dispatcher(cx).update(cx, |_, cx| {
     cx.emit(DispatcherEvent::TaskCompleted {
-      message: format!("Switched to context '{label}'"),
+      message: format!("Switched to {label}"),
     });
   });
 
@@ -167,10 +167,10 @@ pub fn add_cluster(spec: NewCluster, cx: &mut App) {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
       Ok(()) => {
-        toast_ok(cx, format!("Cluster '{name}' added"));
+        toast_ok(cx, format!("Added cluster {name}"));
         refresh_kube_contexts(cx);
       }
-      Err(e) => toast_err(cx, format!("Failed to add cluster: {e}")),
+      Err(e) => toast_err(cx, format!("Couldn't add the cluster: {e}")),
     });
   })
   .detach();
@@ -211,10 +211,10 @@ pub fn remove_kube_context(name: String, cx: &mut App) {
           });
           docker_state(cx).update(cx, |s, _| s.set_active_kube_context(None));
         }
-        toast_ok(cx, format!("Context '{label}' removed"));
+        toast_ok(cx, format!("Removed cluster {label}"));
         refresh_kube_contexts(cx);
       }
-      Err(e) => toast_err(cx, format!("Failed to remove context: {e}")),
+      Err(e) => toast_err(cx, format!("Couldn't remove the cluster: {e}")),
     });
   })
   .detach();
@@ -242,10 +242,10 @@ pub fn edit_kube_context(old_name: String, new_name: String, namespace: String, 
           });
           docker_state(cx).update(cx, |s, _| s.set_active_kube_context(Some(nn)));
         }
-        toast_ok(cx, format!("Context '{old_name}' updated"));
+        toast_ok(cx, format!("Changed cluster {old_name}"));
         refresh_kube_contexts(cx);
       }
-      Err(e) => toast_err(cx, format!("Failed to edit context: {e}")),
+      Err(e) => toast_err(cx, format!("Couldn't change the cluster: {e}")),
     });
   })
   .detach();
@@ -260,7 +260,7 @@ pub fn set_current_kube_context(name: String, cx: &mut App) {
     let result = task.await.unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
     cx.update(|cx| match result {
       Ok(()) => set_kube_context(name.clone(), cx),
-      Err(e) => toast_err(cx, format!("Failed to set current context: {e}")),
+      Err(e) => toast_err(cx, format!("Couldn't tell kubectl to use it: {e}")),
     });
   })
   .detach();

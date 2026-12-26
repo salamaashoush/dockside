@@ -13,18 +13,21 @@ use super::super::core::{DispatcherEvent, dispatcher};
 
 pub fn create_volume(config: VolumeCreateConfig, cx: &mut App) {
   let name = config.name.clone();
-  let task_id = start_task(cx, format!("Creating volume {name}..."));
-  let failure = format!("Failed to create volume {name}");
+  let task_id = start_task(cx, format!("Creating volume {name}"));
+  let (done, failure) = (
+    format!("Created volume {name}"),
+    format!("Couldn't create volume {name}"),
+  );
 
   let tokio_task = with_docker(cx, move |docker| async move { docker.create_volume(config).await });
 
-  finish_operation(cx, task_id, tokio_task, "Volume created", failure, |_, cx| {
+  finish_operation(cx, task_id, tokio_task, done, failure, |_, cx| {
     refresh_volumes(cx);
   });
 }
 
 pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
-  let task_id = start_task(cx, format!("Backing up volume {name}..."));
+  let task_id = start_task(cx, format!("Backing up volume {name}"));
   let disp = dispatcher(cx);
   let label = name.clone();
 
@@ -40,7 +43,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
         end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Volume '{label}' backed up to {}", path.display()),
+            message: format!("Volume {label} backed up to {}", path.display()),
           });
         });
       }
@@ -48,7 +51,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
         end_task(cx, task_id);
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Backup '{label}' failed: {e}"),
+            error: format!("Backup {label} failed: {e}"),
           });
         });
       }
@@ -64,7 +67,7 @@ pub fn backup_volume(name: String, dest_dir: std::path::PathBuf, cx: &mut App) {
 }
 
 pub fn restore_volume(name: String, archive_path: std::path::PathBuf, cx: &mut App) {
-  let task_id = start_task(cx, format!("Restoring volume {name}..."));
+  let task_id = start_task(cx, format!("Restoring volume {name}"));
   let label = name.clone();
 
   let tokio_task = with_docker(cx, move |docker| async move {
@@ -75,15 +78,15 @@ pub fn restore_volume(name: String, archive_path: std::path::PathBuf, cx: &mut A
     cx,
     task_id,
     tokio_task,
-    format!("Volume '{label}' restored"),
-    format!("Restore '{label}' failed"),
+    format!("Restored volume {label}"),
+    format!("Couldn't restore volume {label}"),
     |(), cx| refresh_volumes(cx),
   );
 }
 
 pub fn clone_volume(src: String, dst: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Cloning volume {src} to {dst}..."));
-  let failure = format!("Failed to clone volume {src} to {dst}");
+  let task_id = start_task(cx, format!("Cloning volume {src} to {dst}"));
+  let failure = format!("Couldn't clone volume {src} to {dst}");
   let dst_label = dst.clone();
 
   let tokio_task = with_docker(cx, move |docker| async move { docker.clone_volume(&src, &dst).await });
@@ -92,7 +95,7 @@ pub fn clone_volume(src: String, dst: String, cx: &mut App) {
     cx,
     task_id,
     tokio_task,
-    format!("Volume cloned to '{dst_label}'"),
+    format!("Cloned the volume to {dst_label}"),
     failure,
     |_, cx| refresh_volumes(cx),
   );

@@ -2,126 +2,78 @@
 
 use gpui_kit::{App, Task};
 
-use crate::services::{ask_docker, end_task, finish_operation, finish_operation_with, start_task, with_docker};
+use crate::services::{ask_docker, finish_operation, finish_operation_with, start_task, with_docker};
 use crate::state::{ContainerUsage, StateChanged, UsageTotal, docker_state, settings_state};
-use dockside_core::docker::ContainerCreateConfig;
+use dockside_core::docker::{ContainerCreateConfig, DockerClient};
 use dockside_core::logs::LogChunk;
 use tokio::sync::mpsc::Sender;
 
 use super::super::core::{DispatcherEvent, dispatcher};
 
+/// What people call a container, or the start of its ID when it isn't listed.
+pub(super) fn name_of(id: &str, cx: &App) -> String {
+  let containers = &docker_state(cx).read(cx).containers;
+  let known = containers.iter().find(|container| container.id == id);
+  known.map_or_else(|| id.chars().take(12).collect(), |container| container.name.clone())
+}
+
+/// Do something to a container and say so. The words are what is being done,
+/// what was done, and what couldn't be.
+fn change<F, Fut>(id: String, [doing, done, verb]: [&str; 3], work: F, cx: &mut App)
+where
+  F: FnOnce(DockerClient, String) -> Fut + Send + 'static,
+  Fut: Future<Output = anyhow::Result<()>> + Send,
+{
+  let name = name_of(&id, cx);
+  let task = start_task(cx, format!("{doing} {name}"));
+  let work = with_docker(cx, move |docker| work(docker, id));
+  let (done, failed) = (format!("{done} {name}"), format!("Couldn't {verb} {name}"));
+  finish_operation(cx, task, work, done, failed, |(), cx| refresh_containers(cx));
+}
+
 pub fn start_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Starting container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.start_container(&id).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container started",
-    "Failed to start container",
-    |(), cx| refresh_containers(cx),
-  );
+  let start = |docker: DockerClient, id: String| async move { docker.start_container(&id).await };
+  change(id, ["Starting", "Started", "start"], start, cx);
 }
 
 pub fn stop_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Stopping container...".to_string());
-
   let patience = settings_state(cx).read(cx).settings.stop_patience;
-  let tokio_task = with_docker(
-    cx,
-    move |docker| async move { docker.stop_container(&id, patience).await },
-  );
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container stopped",
-    "Failed to stop container",
-    |(), cx| refresh_containers(cx),
-  );
+  let stop = move |docker: DockerClient, id: String| async move { docker.stop_container(&id, patience).await };
+  change(id, ["Stopping", "Stopped", "stop"], stop, cx);
 }
 
 pub fn restart_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Restarting container...".to_string());
-
   let patience = settings_state(cx).read(cx).settings.stop_patience;
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.restart_container(&id, patience).await
-  });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container restarted",
-    "Failed to restart container",
-    |(), cx| refresh_containers(cx),
-  );
+  let restart = move |docker: DockerClient, id: String| async move { docker.restart_container(&id, patience).await };
+  change(id, ["Restarting", "Restarted", "restart"], restart, cx);
 }
 
 pub fn pause_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Pausing container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.pause_container(&id).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container paused",
-    "Failed to pause container",
-    |(), cx| refresh_containers(cx),
-  );
+  let pause = |docker: DockerClient, id: String| async move { docker.pause_container(&id).await };
+  change(id, ["Pausing", "Paused", "pause"], pause, cx);
 }
 
 pub fn unpause_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Resuming container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.unpause_container(&id).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container resumed",
-    "Failed to resume container",
-    |(), cx| refresh_containers(cx),
-  );
+  let resume = |docker: DockerClient, id: String| async move { docker.unpause_container(&id).await };
+  change(id, ["Resuming", "Resumed", "resume"], resume, cx);
 }
 
 pub fn kill_container(id: String, cx: &mut App) {
-  let task_id = start_task(cx, "Killing container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move { docker.kill_container(&id, None).await });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container killed",
-    "Failed to kill container",
-    |(), cx| refresh_containers(cx),
-  );
+  let kill = |docker: DockerClient, id: String| async move { docker.kill_container(&id, None).await };
+  change(id, ["Killing", "Killed", "kill"], kill, cx);
 }
 
 pub fn rename_container(id: String, new_name: String, cx: &mut App) {
-  let task_id = start_task(cx, "Renaming container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move {
+  let name = name_of(&id, cx);
+  let task = start_task(cx, format!("Renaming {name}"));
+  let (done, failed) = (
+    format!("Renamed {name} to {new_name}"),
+    format!("Couldn't rename {name}"),
+  );
+  let work = with_docker(cx, move |docker| async move {
     docker.rename_container(&id, &new_name).await
   });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container renamed",
-    "Failed to rename container",
-    |(), cx| refresh_containers(cx),
-  );
+  finish_operation(cx, task, work, done, failed, |(), cx| refresh_containers(cx));
 }
 
 pub fn commit_container(
@@ -132,63 +84,31 @@ pub fn commit_container(
   author: Option<String>,
   cx: &mut App,
 ) {
-  let task_id = start_task(cx, "Committing container...".to_string());
-  let disp = dispatcher(cx);
-
-  let tokio_task = with_docker(cx, move |docker| async move {
+  let name = name_of(&id, cx);
+  let task = start_task(cx, format!("Making an image of {name}"));
+  let (done, failed) = (
+    format!("Made {repo}:{tag} from {name}"),
+    format!("Couldn't make an image of {name}"),
+  );
+  let work = with_docker(cx, move |docker| async move {
     docker
       .commit_container(&id, &repo, &tag, comment.as_deref(), author.as_deref())
       .await
   });
-
-  cx.spawn(async move |cx| {
-    let result = tokio_task.await;
-    cx.update(|cx| match result {
-      Ok(Ok(image_id)) => {
-        end_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskCompleted {
-            message: format!("Container committed as image: {}", &image_id[..12.min(image_id.len())]),
-          });
-        });
-        super::images::refresh_images(cx);
-      }
-      Ok(Err(e)) => {
-        end_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to commit container: {e}"),
-          });
-        });
-      }
-      Err(join_err) => {
-        end_task(cx, task_id);
-        disp.update(cx, |_, cx| {
-          cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Task failed: {join_err}"),
-          });
-        });
-      }
-    });
-  })
-  .detach();
+  finish_operation(cx, task, work, done, failed, |_, cx| super::images::refresh_images(cx));
 }
 
 pub fn export_container(id: String, output_path: String, cx: &mut App) {
-  let task_id = start_task(cx, "Exporting container...".to_string());
-
-  let tokio_task = with_docker(cx, move |docker| async move {
+  let name = name_of(&id, cx);
+  let task = start_task(cx, format!("Exporting {name}"));
+  let (done, failed) = (
+    format!("Exported {name} to {output_path}"),
+    format!("Couldn't export {name}"),
+  );
+  let work = with_docker(cx, move |docker| async move {
     docker.export_container(&id, &output_path).await
   });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    "Container exported",
-    "Failed to export container",
-    |(), _| {},
-  );
+  finish_operation(cx, task, work, done, failed, |(), _| {});
 }
 
 pub fn refresh_containers(cx: &mut App) {
@@ -404,7 +324,7 @@ pub fn open_container_in_editor(
       Err(e) => {
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to open {}: {e}", editor.display_name()),
+            error: format!("Couldn't open {}: {e}", editor.display_name()),
           });
         });
       }
@@ -443,7 +363,7 @@ pub fn open_container_in_editor(
       Err(e) => {
         disp.update(cx, |_, cx| {
           cx.emit(DispatcherEvent::TaskFailed {
-            error: format!("Failed to open {}: {e}", editor.display_name()),
+            error: format!("Couldn't open {}: {e}", editor.display_name()),
           });
         });
       }

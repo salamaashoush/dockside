@@ -119,7 +119,7 @@ pub fn change_object_data(
 }
 
 pub fn create_secret(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {
-  let task_id = start_task(cx, format!("Creating secret '{name}'..."));
+  let task_id = start_task(cx, format!("Creating secret {name}"));
   let label = name.clone();
   let tokio_task = with_cluster(cx, move |client| async move {
     client.create_secret(&name, &namespace, &entries).await
@@ -128,14 +128,14 @@ pub fn create_secret(name: String, namespace: String, entries: Vec<(String, Stri
     cx,
     task_id,
     tokio_task,
-    format!("Secret '{label}' created"),
-    format!("Failed to create secret '{label}'"),
+    format!("Created secret {label}"),
+    format!("Couldn't create secret {label}"),
     |(), cx| refresh_objects::<SecretInfo>(cx),
   );
 }
 
 pub fn create_configmap(name: String, namespace: String, entries: Vec<(String, String)>, cx: &mut App) {
-  let task_id = start_task(cx, format!("Creating configmap '{name}'..."));
+  let task_id = start_task(cx, format!("Creating config map {name}"));
   let label = name.clone();
   let tokio_task = with_cluster(cx, move |client| async move {
     client.create_configmap(&name, &namespace, &entries).await
@@ -144,8 +144,8 @@ pub fn create_configmap(name: String, namespace: String, entries: Vec<(String, S
     cx,
     task_id,
     tokio_task,
-    format!("ConfigMap '{label}' created"),
-    format!("Failed to create configmap '{label}'"),
+    format!("Created config map {label}"),
+    format!("Couldn't create config map {label}"),
     |(), cx| refresh_objects::<ConfigMapInfo>(cx),
   );
 }
