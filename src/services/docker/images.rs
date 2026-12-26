@@ -17,38 +17,44 @@ pub fn refresh_images(cx: &mut App) {
   );
 }
 
-/// Build an image and stream the daemon output into a fresh `LogStream`,
-/// returning it so the caller can hand the same stream to a viewer
-/// entity. The build runs on the tokio runtime; errors and completion
-/// notifications go through the existing task / dispatcher pipeline.
-#[allow(clippy::too_many_arguments)]
-pub fn build_image(
-  context_dir: String,
-  dockerfile: String,
-  tag: String,
-  build_args: Vec<(String, String)>,
-  target: Option<String>,
-  platform: Option<String>,
-  no_cache: bool,
-  pull: bool,
-  log_stream: &std::sync::Arc<crate::terminal::LogStream>,
-  cx: &mut App,
-) {
+pub struct ImageBuild {
+  pub context: std::path::PathBuf,
+  /// Relative to the context.
+  pub dockerfile: String,
+  pub tag: String,
+  pub arguments: Vec<(String, String)>,
+  pub target: Option<String>,
+  pub platform: Option<String>,
+  pub no_cache: bool,
+  pub pull: bool,
+}
+
+/// What the build prints goes into `log_stream`.
+pub fn build_image(build: ImageBuild, log_stream: &std::sync::Arc<crate::terminal::LogStream>, cx: &mut App) {
+  let ImageBuild {
+    context,
+    dockerfile,
+    tag,
+    arguments,
+    target,
+    platform,
+    no_cache,
+    pull,
+  } = build;
   let task_id = start_task(cx, format!("Building {tag}..."));
   let failure = format!("Failed to build {tag}");
   let tag_for_msg = tag.clone();
   let log_for_task = log_stream.clone();
 
   let tokio_task = with_docker(cx, move |docker| async move {
-    let path = std::path::PathBuf::from(&context_dir);
     let target_ref = target.as_deref();
     let platform_ref = platform.as_deref();
     docker
       .build_image_with_progress(
-        &path,
+        &context,
         &dockerfile,
         &tag,
-        build_args,
+        arguments,
         target_ref,
         platform_ref,
         no_cache,
@@ -195,24 +201,22 @@ pub fn tag_image(source: String, repo: String, tag: String, cx: &mut App) {
   });
 }
 
-pub fn push_image(image: String, tag: String, username: Option<String>, password: Option<String>, cx: &mut App) {
-  let task_id = start_task(cx, format!("Pushing {image}:{tag}..."));
-  let failure = format!("Failed to push {image}:{tag}");
-
-  let auth = match (username, password) {
-    (Some(u), Some(p)) => Some((u, p)),
-    _ => None,
-  };
-
-  let tokio_task = with_docker(cx, move |docker| async move {
+pub fn push_image(image: String, tag: String, login: Option<(String, String)>, cx: &mut App) {
+  let task = start_task(cx, format!("Pushing {image}:{tag}"));
+  let (done, failed) = (format!("Pushed {image}:{tag}"), format!("Couldn't push {image}:{tag}"));
+  let (sender, mut lines) = tokio::sync::mpsc::unbounded_channel();
+  let work = with_docker(cx, move |docker| async move {
     docker
-      .push_image_with_progress(&image, &tag, auth, |line| {
-        tracing::debug!(target: "docker.push", "{line}");
-      })
+      .push_image_with_progress(&image, &tag, login, |line| drop(sender.send(line)))
       .await
   });
-
-  finish_operation(cx, task_id, tokio_task, "Image pushed", failure, |(), _| {});
+  cx.spawn(async move |cx| {
+    while let Some(line) = lines.recv().await {
+      cx.update(|cx| super::super::set_task_progress(cx, task, None, line));
+    }
+  })
+  .detach();
+  finish_operation(cx, task, work, done, failed, |(), _| {});
 }
 
 /// Stream `docker save` to a path the user picked. Emits progress

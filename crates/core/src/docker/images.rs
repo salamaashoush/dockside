@@ -1,5 +1,7 @@
 use anyhow::Result;
 use bollard::auth::DockerCredentials;
+
+use super::credentials::{all_logins, login_for};
 use bollard::query_parameters::{
   BuildImageOptionsBuilder, CreateImageOptions, ImportImageOptionsBuilder, ListImagesOptions, PushImageOptionsBuilder,
   RemoveImageOptions, SearchImagesOptionsBuilder, TagImageOptionsBuilder,
@@ -380,7 +382,7 @@ impl DockerClient {
     let opts = builder.build();
 
     let body = bollard::body_full(bytes::Bytes::from(tar_bytes));
-    let mut stream = docker.build_image(opts, None, Some(body));
+    let mut stream = docker.build_image(opts, Some(all_logins().await), Some(body));
 
     while let Some(result) = stream.next().await {
       match result {
@@ -410,7 +412,7 @@ impl DockerClient {
   }
 
   /// Push `image_name` to its registry. Supports an optional username +
-  /// password pair; pass `None` to use the daemon's stored credentials.
+  /// password pair; without one, what `docker login` stored is used.
   /// Streams progress via the callback (one entry per layer event).
   pub async fn push_image_with_progress<F>(
     &self,
@@ -424,11 +426,14 @@ impl DockerClient {
   {
     let docker = self.client()?;
     let opts = PushImageOptionsBuilder::default().tag(tag).build();
-    let credentials = auth.map(|(username, password)| DockerCredentials {
-      username: Some(username),
-      password: Some(password),
-      ..Default::default()
-    });
+    let credentials = match auth {
+      Some((username, password)) => Some(DockerCredentials {
+        username: Some(username),
+        password: Some(password),
+        ..Default::default()
+      }),
+      None => login_for(image_name).await,
+    };
     let mut stream = docker.push_image(image_name, Some(opts), credentials);
     while let Some(result) = stream.next().await {
       match result {
@@ -530,7 +535,7 @@ impl DockerClient {
       ..Default::default()
     };
 
-    let mut stream = docker.create_image(Some(options), None, None);
+    let mut stream = docker.create_image(Some(options), None, login_for(image).await);
     while let Some(result) = stream.next().await {
       match result {
         Ok(info) => {

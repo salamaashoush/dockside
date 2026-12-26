@@ -168,7 +168,7 @@ pub fn open_deployment(window: &mut Window, cx: &mut App) {
   ];
   FormDialog::new("New deployment", "Create", pages).open(
     read_deployment,
-    |options, _, cx| services::create_deployment(options, cx),
+    |options, _, _, cx| services::create_deployment(options, cx),
     window,
     cx,
   );
@@ -238,7 +238,7 @@ pub fn open_service(window: &mut Window, cx: &mut App) {
   let pages = vec![Page::new("Service", vec![("Service", service), ("Leads to", leads_to)])];
   FormDialog::new("New service", "Create", pages).open(
     read_service,
-    |options, _, cx| services::create_service(options, cx),
+    |options, _, _, cx| services::create_service(options, cx),
     window,
     cx,
   );
@@ -280,13 +280,16 @@ fn data_pages(example: &'static str, cx: &App) -> Vec<Page> {
 
 pub fn open_secret(window: &mut Window, cx: &mut App) {
   let pages = data_pages("credentials", cx);
-  let create = |data: Data, _, cx: &mut App| services::create_secret(data.name, data.namespace, data.entries, cx);
+  let create =
+    |data: Data, _, _: &mut Window, cx: &mut App| services::create_secret(data.name, data.namespace, data.entries, cx);
   FormDialog::new("New secret", "Create", pages).open(read_data, create, window, cx);
 }
 
 pub fn open_config_map(window: &mut Window, cx: &mut App) {
   let pages = data_pages("settings", cx);
-  let create = |data: Data, _, cx: &mut App| services::create_configmap(data.name, data.namespace, data.entries, cx);
+  let create = |data: Data, _, _: &mut Window, cx: &mut App| {
+    services::create_configmap(data.name, data.namespace, data.entries, cx);
+  };
   FormDialog::new("New config map", "Create", pages).open(read_data, create, window, cx);
 }
 

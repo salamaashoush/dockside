@@ -2,7 +2,7 @@ use dockside_core::docker::{ERR_TRIVY_NOT_INSTALLED, ImageInfo, ScanSummary, tri
 use gpui_kit::component::{Icon, IconName, Sizable, button::Button, v_flex};
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Window, div, prelude::*};
 
-use super::{copy_action, created_cell, pin_action};
+use super::{copy_action, created_cell, image_forms, pin_action};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{DetailTab, FavoriteRef, ImageScan, LoadState, Selection, StateChanged, docker_state};
@@ -81,7 +81,7 @@ impl Resource for ImageInfo {
   const TABS: &'static [DetailTab] = &[DetailTab::Info, DetailTab::Layers, DetailTab::Vulnerabilities];
   const CREATE: Option<Create> = Some(Create {
     label: "Pull image…",
-    open: dialogs::open_pull_image_dialog,
+    open: image_forms::open_pull,
   });
 
   fn id(&self) -> SharedString {
@@ -175,14 +175,14 @@ impl Resource for ImageInfo {
       scan_action(self),
       Action::new("Tag…", AppIcon::Edit, {
         let image = reference(self);
-        move |window, cx| dialogs::open_tag_image_dialog(image.clone(), window, cx)
+        move |window, cx| image_forms::open_tag(image.clone(), window, cx)
       }),
     ];
     // Only something with a name can be pushed.
     if let Some((repository, tag)) = tags(self).next().and_then(|tag| tag.rsplit_once(':')) {
       let (repository, tag) = (repository.to_string(), tag.to_string());
       actions.push(Action::new("Push…", IconName::ArrowUp, move |window, cx| {
-        dialogs::open_push_image_dialog(repository.clone(), tag.clone(), window, cx);
+        image_forms::open_push(&repository, &tag, window, cx);
       }));
     }
     let (id, name) = (self.id.clone(), self.title().to_string());
@@ -219,7 +219,7 @@ impl Resource for ImageInfo {
         AppIcon::Search,
         dialogs::open_registry_browser_dialog,
       ),
-      Action::new("Build…", IconName::Frame, dialogs::open_build_image_dialog),
+      Action::new("Build…", IconName::Frame, image_forms::open_build),
       Action::new("Load from file…", IconName::Inbox, dialogs::prompt_load_image_tarball),
       Action::new("Scan all", IconName::Eye, |_, cx| services::scan_all_images(cx)),
     ]

@@ -17,7 +17,8 @@ use gpui_kit::component::{
   h_flex, v_flex,
 };
 use gpui_kit::{
-  AnyElement, App, Context, Div, Entity, Render, SharedString, Subscription, Window, div, prelude::*, rems,
+  AnyElement, AnyView, App, Context, Div, Entity, PathPromptOptions, Render, SharedString, Subscription, Window, div,
+  prelude::*, rems,
 };
 
 pub use values::{Errors, Reader, Value, Values, number, object_name, size};
@@ -81,6 +82,10 @@ impl Column {
 #[derive(Clone)]
 enum Kind {
   Text,
+  /// Not shown as it is typed.
+  Secret,
+  /// A folder on this computer.
+  Folder,
   Switch,
   Choice(&'static [&'static str]),
   Rows(Vec<Column>),
@@ -112,6 +117,14 @@ impl Field {
 
   pub fn text(key: &'static str, label: &'static str) -> Self {
     Self::new(key, label, Kind::Text)
+  }
+
+  pub fn secret(key: &'static str, label: &'static str) -> Self {
+    Self::new(key, label, Kind::Secret)
+  }
+
+  pub fn folder(key: &'static str, label: &'static str) -> Self {
+    Self::new(key, label, Kind::Folder)
   }
 
   pub fn switch(key: &'static str, label: &'static str) -> Self {
@@ -183,7 +196,16 @@ enum State {
   Rows(Vec<Vec<CellState>>),
 }
 
+type OnChange = Rc<dyn Fn(&Values, &mut App)>;
+
+/// Something shown under a form that follows what is filled in.
+struct Note {
+  view: AnyView,
+  on_change: OnChange,
+}
+
 struct Form {
+  note: Option<Note>,
   pages: Vec<Page>,
   page: usize,
   states: HashMap<&'static str, State>,
@@ -200,8 +222,9 @@ fn is_empty(cell: &CellState, cx: &App) -> bool {
 }
 
 impl Form {
-  fn new(pages: Vec<Page>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+  fn new(pages: Vec<Page>, note: Option<Note>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
     let mut form = Self {
+      note,
       pages,
       page: 0,
       states: HashMap::new(),
@@ -214,15 +237,18 @@ impl Form {
       .collect();
     for (key, kind, placeholder, value) in fields {
       let state = match kind {
-        Kind::Text => {
+        Kind::Text | Kind::Secret | Kind::Folder => {
+          let is_secret = matches!(kind, Kind::Secret);
           let input = cx.new(|cx| {
             InputState::new(window, cx)
               .placeholder(placeholder)
               .default_value(value)
+              .masked(is_secret)
           });
           form.typed.push(cx.subscribe(&input, move |this, _, event, cx| {
-            if matches!(event, InputEvent::Change) && this.errors.remove(key).is_some() {
-              cx.notify();
+            if matches!(event, InputEvent::Change) {
+              this.errors.remove(key);
+              this.changed(cx);
             }
           }));
           State::Text(input)
@@ -263,7 +289,7 @@ impl Form {
       }
       Cell::Long(placeholder) => {
         let placeholder = placeholder.clone();
-        let input = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder));
+        let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(placeholder));
         self
           .typed
           .push(cx.subscribe_in(&input, window, move |this, _, event, window, cx| {
@@ -295,6 +321,15 @@ impl Form {
       if let Some(State::Rows(rows)) = self.states.get_mut(key) {
         rows.push(row);
       }
+    }
+    cx.notify();
+  }
+
+  fn changed(&self, cx: &mut Context<'_, Self>) {
+    if let Some(note) = &self.note {
+      let on_change = Rc::clone(&note.on_change);
+      let values = self.values(cx);
+      on_change(&values, cx);
     }
     cx.notify();
   }
@@ -364,7 +399,9 @@ impl Form {
     let control: AnyElement = match (self.states.get(key), &field.kind) {
       (Some(State::Text(input)), _) => {
         let mut control = Input::new(input).aria_label(field.label).small();
-        if !field.suggestions.is_empty() {
+        if matches!(field.kind, Kind::Folder) {
+          control = control.suffix(browse(key, input.clone()));
+        } else if !field.suggestions.is_empty() {
           control = control.suffix(suggest(key, field.label, field.suggestions.clone(), input.clone()));
         }
         div().w(rems(19.)).child(control).into_any_element()
@@ -509,6 +546,36 @@ fn suggest(
     })
 }
 
+/// A button in the field that asks the system for a folder.
+fn browse(key: &'static str, input: Entity<InputState>) -> impl IntoElement {
+  Button::new(SharedString::from(format!("browse-{key}")))
+    .icon(IconName::FolderOpen)
+    .ghost()
+    .xsmall()
+    .tooltip("Choose a folder")
+    .on_click(move |_, window, cx| {
+      let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Choose".into()),
+      });
+      let (input, handle) = (input.clone(), window.window_handle());
+      cx.spawn(async move |cx| {
+        let Ok(Ok(Some(folders))) = chosen.await else {
+          return;
+        };
+        if let Some(folder) = folders.first() {
+          let folder = folder.display().to_string();
+          let _ = handle.update(cx, |_, window, cx| {
+            input.update(cx, |input, cx| input.set_value(folder, window, cx));
+          });
+        }
+      })
+      .detach();
+    })
+}
+
 impl Render for Form {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
     let page = &self.pages[self.page];
@@ -516,7 +583,8 @@ impl Render for Form {
       let rows = fields.iter().map(|field| self.render_field(field, cx));
       form_rows(title, rows.collect(), cx)
     });
-    let content = v_flex().gap_5().children(groups);
+    let note = self.note.as_ref().map(|note| note.view.clone());
+    let content = v_flex().gap_5().children(groups).children(note);
     if self.pages.len() == 1 {
       return v_flex()
         .id("form")
@@ -547,6 +615,7 @@ pub struct FormDialog {
   confirm: &'static str,
   other: Option<&'static str>,
   pages: Vec<Page>,
+  note: Option<Note>,
 }
 
 impl FormDialog {
@@ -556,7 +625,18 @@ impl FormDialog {
       confirm,
       other: None,
       pages,
+      note: None,
     }
+  }
+
+  /// Show `view` under the form, and tell `on_change` what is filled in.
+  #[must_use]
+  pub fn note(mut self, view: impl Into<AnyView>, on_change: impl Fn(&Values, &mut App) + 'static) -> Self {
+    self.note = Some(Note {
+      view: view.into(),
+      on_change: Rc::new(on_change),
+    });
+    self
   }
 
   /// A second thing to do with what was filled in.
@@ -572,11 +652,11 @@ impl FormDialog {
   pub fn open<T: 'static>(
     self,
     read: fn(&mut Reader<'_>) -> T,
-    submit: impl Fn(T, bool, &mut App) + 'static,
+    submit: impl Fn(T, bool, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
   ) {
-    let form = cx.new(|cx| Form::new(self.pages, window, cx));
+    let form = cx.new(|cx| Form::new(self.pages, self.note, window, cx));
     let submit = Rc::new(submit);
     let run = |is_other: bool| {
       let (form, submit) = (form.clone(), Rc::clone(&submit));
@@ -587,7 +667,7 @@ impl FormDialog {
         match reader.finish(value) {
           Ok(value) => {
             window.close_dialog(cx);
-            submit(value, is_other, cx);
+            submit(value, is_other, window, cx);
           }
           Err(errors) => form.update(cx, |form, cx| form.show_errors(errors, cx)),
         }

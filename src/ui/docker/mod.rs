@@ -1,18 +1,15 @@
 //! Docker resources on the shared resource screen, under a header that names
 //! the engine they belong to.
 
-pub mod build_image;
 mod container_dialogs;
 pub(crate) mod containers;
 mod create;
+mod image_forms;
 pub(crate) mod images;
 pub mod lint_report;
 mod networks;
 mod projects;
-pub mod pull_image;
-pub mod push_image;
 pub mod registry;
-pub mod tag_image;
 mod volume_dialogs;
 pub(crate) mod volumes;
 

@@ -248,7 +248,7 @@ pub fn open_container(image: &str, window: &mut Window, cx: &mut App) {
     .other("Create only")
     .open(
       read_container,
-      |config, only_create, cx| services::create_container(config, !only_create, cx),
+      |config, only_create, _, cx| services::create_container(config, !only_create, cx),
       window,
       cx,
     );
@@ -286,7 +286,7 @@ pub fn open_volume(window: &mut Window, cx: &mut App) {
   )];
   FormDialog::new("New volume", "Create", pages).open(
     read,
-    |config, _, cx| services::create_volume(config, cx),
+    |config, _, _, cx| services::create_volume(config, cx),
     window,
     cx,
   );
@@ -353,7 +353,7 @@ pub fn open_network(window: &mut Window, cx: &mut App) {
   )];
   FormDialog::new("New network", "Create", pages).open(
     read_network,
-    |config, _, cx| services::create_network(config, cx),
+    |config, _, _, cx| services::create_network(config, cx),
     window,
     cx,
   );

@@ -1,6 +1,7 @@
 mod client;
 mod compose;
 mod containers;
+mod credentials;
 mod daemon_config;
 mod images;
 mod model_runner;

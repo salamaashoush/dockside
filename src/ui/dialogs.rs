@@ -10,27 +10,8 @@ use super::prompt::{Field, ask_optional};
 use super::shell::DialogShell;
 use crate::services;
 use crate::terminal::{LogStream, TerminalView};
-use crate::ui::docker::build_image::BuildImageDialog;
 use crate::ui::docker::lint_report::LintReportDialog;
-use crate::ui::docker::pull_image::PullImageDialog;
-use crate::ui::docker::push_image::PushImageDialog;
 use crate::ui::docker::registry::RegistryBrowserDialog;
-use crate::ui::docker::tag_image::TagImageDialog;
-
-pub fn open_pull_image_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(PullImageDialog::new);
-  let filled_in = form.clone();
-  DialogShell::new("Pull image")
-    .confirm("Pull", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.image.is_empty() {
-        window.close_dialog(cx);
-        services::pull_image(options.image, options.platform.as_docker_arg().map(String::from), cx);
-      }
-    })
-    .enter_confirms()
-    .show(form, window, cx);
-}
 
 pub fn open_registry_browser_dialog(window: &mut Window, cx: &mut App) {
   let browser = cx.new(RegistryBrowserDialog::new);
@@ -76,45 +57,6 @@ pub fn prompt_load_image_tarball(_window: &mut Window, cx: &mut App) {
     }
   })
   .detach();
-}
-
-/// Building closes the form and opens its output. Linting shows what it found
-/// in the form.
-pub fn open_build_image_dialog(window: &mut Window, cx: &mut App) {
-  let form = cx.new(BuildImageDialog::new);
-  let (built, linted) = (form.clone(), form.clone());
-  DialogShell::new("Build image")
-    .width(580.)
-    .other("Lint", move |_, cx| BuildImageDialog::run_lint(&linted, cx))
-    .confirm("Build", move |window, cx| {
-      let options = built.read(cx).get_options(cx);
-      if options.context_dir.is_empty() || options.tag.is_empty() {
-        return;
-      }
-      let output = match LogStream::new(120, 40) {
-        Ok(output) => Arc::new(output),
-        Err(err) => {
-          services::report_failure(format!("Can't show the build's output: {err:#}"), cx);
-          return;
-        }
-      };
-      let tag = options.tag.clone();
-      services::build_image(
-        options.context_dir,
-        options.dockerfile,
-        options.tag,
-        options.build_args,
-        options.target,
-        options.platform.as_docker_arg().map(String::from),
-        options.no_cache,
-        options.pull,
-        &output,
-        cx,
-      );
-      window.close_dialog(cx);
-      open_build_output_dialog(&tag, output, window, cx);
-    })
-    .show(form, window, cx);
 }
 
 pub fn open_lint_report_dialog(dockerfile: String, report: LintReport, window: &mut Window, cx: &mut App) {
@@ -171,41 +113,11 @@ impl Render for BuildOutput {
   }
 }
 
-fn open_build_output_dialog(tag: &str, stream: Arc<LogStream>, window: &mut Window, cx: &mut App) {
+pub fn open_build_output_dialog(tag: &str, stream: Arc<LogStream>, window: &mut Window, cx: &mut App) {
   let output = cx.new(|cx| BuildOutput(cx.new(|cx| TerminalView::for_log_stream(stream, cx))));
   DialogShell::new(format!("Building {tag}"))
     .width(900.)
     .show(output, window, cx);
-}
-
-pub fn open_tag_image_dialog(source: String, window: &mut Window, cx: &mut App) {
-  let form = cx.new(TagImageDialog::new(source));
-  let filled_in = form.clone();
-  DialogShell::new("Tag image")
-    .confirm("Tag", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.repo.is_empty() {
-        window.close_dialog(cx);
-        services::tag_image(options.source, options.repo, options.tag, cx);
-      }
-    })
-    .enter_confirms()
-    .show(form, window, cx);
-}
-
-pub fn open_push_image_dialog(image: String, tag: String, window: &mut Window, cx: &mut App) {
-  let form = cx.new(PushImageDialog::new(image, tag));
-  let filled_in = form.clone();
-  DialogShell::new("Push image")
-    .confirm("Push", move |window, cx| {
-      let options = filled_in.read(cx).get_options(cx);
-      if !options.image.is_empty() && !options.tag.is_empty() {
-        window.close_dialog(cx);
-        services::push_image(options.image, options.tag, options.username, options.password, cx);
-      }
-    })
-    .enter_confirms()
-    .show(form, window, cx);
 }
 
 /// Opens the About Dockside dialog
