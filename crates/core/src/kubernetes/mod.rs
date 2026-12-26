@@ -1,3 +1,4 @@
+mod any;
 mod client;
 mod diagnostics;
 mod distro;
@@ -13,6 +14,7 @@ mod types;
 mod watch;
 mod workload_logs;
 
+pub use any::{AnyKind, AnyObject};
 pub use client::{
   ContainerPortConfig, CreateDeploymentOptions, CreateServiceOptions, KubeClient, PodLogOptions, ServicePortConfig,
   list_kube_contexts, parse_cpu_millicores, parse_mem_bytes,
