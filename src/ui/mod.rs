@@ -6,6 +6,7 @@ pub mod dashboard;
 pub mod destructive;
 pub mod dialogs;
 pub mod docker;
+mod files;
 pub mod finder;
 pub mod form;
 pub mod k8s;

@@ -1,11 +1,12 @@
+use std::fs::File;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde_json::{Map, Value};
 
 use super::{ColimaConfig, ColimaVm, MountType, VmArch, VmOsInfo, VmRuntime, VmStatus, VmType};
-use crate::files::{FileEntry, parse_listing, replace_file, shell_quote};
+use crate::files::{replace_file, shell_quote};
 use crate::platform::colima_home;
 use crate::process::{colima_cmd, stream_command, stream_until_dropped};
 
@@ -242,32 +243,21 @@ wait $script"
     Ok(info)
   }
 
-  /// List files in a directory in the VM
-  pub fn list_files(name: &str, path: &str) -> Result<Vec<FileEntry>> {
-    // Without the slash, a link to a directory is listed as the link itself.
-    let directory = shell_quote(&format!("{}/", path.trim_end_matches('/')));
-    let output = Self::run_command(
-      name,
-      &format!("ls -la --time-style=long-iso {directory} 2>/dev/null || ls -la {directory}"),
-    )?;
-    Ok(parse_listing(&output, path))
+  /// Run a script as root and return exactly what it prints.
+  pub(crate) fn run_as_root(name: &str, script: &str) -> Result<Vec<u8>> {
+    let mut command = profile_cmd(name);
+    command.args(["ssh", "--", "sudo", "sh", "-c", script]);
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
+    Ok(finished(&mut command)?.stdout)
   }
 
-  /// Read a file from the VM
-  pub fn read_file(name: &str, path: &str, max_lines: u32) -> Result<String> {
-    Self::run_command(name, &format!("head -n {max_lines} {}", shell_quote(path)))
-  }
-
-  /// Resolve a symlink to its target path
-  pub fn resolve_symlink(name: &str, path: &str) -> Result<String> {
-    let output = Self::run_command(name, &format!("readlink -f {}", shell_quote(path)))?;
-    Ok(output.trim().to_string())
-  }
-
-  /// Check if a path is a directory
-  pub fn is_directory(name: &str, path: &str) -> Result<bool> {
-    let output = Self::run_command(name, &format!("if test -d {}; then echo dir; fi", shell_quote(path)))?;
-    Ok(output.contains("dir"))
+  /// Run a script as root that reads `input` or writes `output`.
+  pub(crate) fn pipe_as_root(name: &str, script: &str, input: Option<File>, output: Option<File>) -> Result<()> {
+    let mut command = profile_cmd(name);
+    command.args(["ssh", "--", "sudo", "sh", "-c", script]);
+    command.stdin(input.map_or_else(Stdio::null, Stdio::from));
+    command.stdout(output.map_or_else(Stdio::null, Stdio::from));
+    finished(&mut command).map(drop)
   }
 
   /// Get running processes from the VM
@@ -398,9 +388,16 @@ fn profile_cmd(profile: &str) -> Command {
 }
 
 fn capture(command: &mut Command) -> Result<String> {
-  let output = command.output().map_err(|err| missing(err.into()))?;
+  let output = finished(command.stdin(Stdio::null()).stdout(Stdio::piped()))?;
+  Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Run a command to its end. Fails when the command does.
+fn finished(command: &mut Command) -> Result<Output> {
+  let output = command.stderr(Stdio::piped()).spawn().and_then(Child::wait_with_output);
+  let output = output.map_err(|err| missing(err.into()))?;
   if output.status.success() {
-    return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    return Ok(output);
   }
   let errors = String::from_utf8_lossy(&output.stderr);
   match errors.lines().rev().find(|line| !line.trim().is_empty()) {

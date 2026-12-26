@@ -1,5 +1,5 @@
-/// Detect programming language from file path for syntax highlighting
-pub fn detect_language_from_path(path: &str) -> &'static str {
+/// The language of a file, by its name or by what its first line says runs it.
+pub fn detect_language_from_path(path: &str, first_line: &str) -> &'static str {
   let extension = path.rsplit('.').next().unwrap_or("").to_lowercase();
   match extension.as_str() {
     // Rust
@@ -21,10 +21,11 @@ pub fn detect_language_from_path(path: &str) -> &'static str {
     "xml" => "xml",
     "csv" => "csv",
     // Config files
-    "ini" | "cfg" | "conf" => "ini",
+    "conf" if path.contains("nginx") => "nginx",
+    "ini" | "cfg" | "conf" | "service" | "timer" => "ini",
     "env" => "dotenv",
     // Shell
-    "sh" | "bash" | "zsh" => "shell",
+    "sh" | "bash" | "zsh" | "ash" => "bash",
     "fish" => "fish",
     "ps1" | "psm1" => "powershell",
     // Systems
@@ -69,14 +70,53 @@ pub fn detect_language_from_path(path: &str) -> &'static str {
       let filename = path.rsplit('/').next().unwrap_or(path).to_lowercase();
       match filename.as_str() {
         "dockerfile" => "dockerfile",
-        "makefile" | "gnumakefile" => "makefile",
+        "makefile" | "gnumakefile" => "make",
         "cmakelists.txt" => "cmake",
         ".gitignore" | ".dockerignore" => "gitignore",
-        ".bashrc" | ".zshrc" | ".profile" => "shell",
+        ".bashrc" | ".zshrc" | ".profile" | "profile" => "bash",
         "cargo.toml" | "cargo.lock" => "toml",
         "package.json" | "tsconfig.json" => "json",
-        _ => "plaintext",
+        _ => interpreter(first_line),
       }
     }
+  }
+}
+
+/// What `#!/usr/bin/env python3` runs.
+fn interpreter(first_line: &str) -> &'static str {
+  let Some(command) = first_line.strip_prefix("#!") else {
+    return "text";
+  };
+  let mut words = command
+    .split_whitespace()
+    .map(|word| word.rsplit('/').next().unwrap_or(word));
+  let program = words
+    .find(|word| *word != "env" && !word.starts_with('-'))
+    .unwrap_or_default();
+  match program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+    "sh" | "bash" | "ash" | "dash" | "zsh" => "bash",
+    "python" => "python",
+    "node" => "javascript",
+    "perl" => "perl",
+    "ruby" => "ruby",
+    "php" => "php",
+    "lua" => "lua",
+    _ => "text",
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn names_come_before_first_lines() {
+    let language = detect_language_from_path;
+    assert_eq!(language("/etc/nginx/conf.d/default.conf", ""), "nginx");
+    assert_eq!(language("/etc/my.conf", ""), "ini");
+    assert_eq!(language("/app/Dockerfile", ""), "dockerfile");
+    assert_eq!(language("/docker-entrypoint.sh", "#!/bin/sh"), "bash");
+    assert_eq!(language("/usr/bin/tool", "#!/usr/bin/env -S python3.12 -u"), "python");
+    assert_eq!(language("/etc/passwd", "root:x:0:0"), "text");
   }
 }

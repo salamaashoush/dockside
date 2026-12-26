@@ -14,7 +14,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::DockerClient;
 use super::volumes::HELPER_LABEL;
-use crate::files::{FileEntry, parse_listing, shell_quote};
 use crate::logs::LogChunk;
 
 /// Build Docker's exposed ports list from a set of port keys. bollard
@@ -826,211 +825,91 @@ impl DockerClient {
 
   /// Execute a command in a container, capturing stdout, stderr, and exit code separately.
   pub async fn exec_command_full(&self, id: &str, cmd: Vec<&str>) -> Result<ExecResult> {
-    let docker = self.client()?;
+    let result = self.exec(id, cmd, None).await?;
+    Ok(ExecResult {
+      stdout: String::from_utf8_lossy(&result.stdout).into_owned(),
+      stderr: String::from_utf8_lossy(&result.stderr).into_owned(),
+      exit_code: result.exit_code,
+    })
+  }
 
+  /// `user` runs the command instead of the container's own.
+  async fn exec(&self, id: &str, cmd: Vec<&str>, user: Option<&str>) -> Result<ExecOutput> {
+    let docker = self.client()?;
+    let options = CreateExecOptions {
+      attach_stdout: Some(true),
+      attach_stderr: Some(true),
+      cmd: Some(cmd),
+      user,
+      ..Default::default()
+    };
     let exec = docker
-      .create_exec(
-        id,
-        CreateExecOptions {
-          attach_stdout: Some(true),
-          attach_stderr: Some(true),
-          cmd: Some(cmd),
-          ..Default::default()
-        },
-      )
+      .create_exec(id, options)
       .await
       .map_err(|e| translate_exec_error("create exec", id, &e))?;
-
-    let output = docker
+    let started = docker
       .start_exec(&exec.id, None)
       .await
       .map_err(|e| translate_exec_error("start exec", id, &e))?;
-
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    if let StartExecResults::Attached { mut output, .. } = output {
-      while let Some(Ok(msg)) = output.next().await {
-        match msg {
-          LogOutput::StdOut { message } | LogOutput::Console { message } => {
-            stdout.extend_from_slice(&message);
-          }
-          LogOutput::StdErr { message } => {
-            stderr.extend_from_slice(&message);
-          }
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    if let StartExecResults::Attached { mut output, .. } = started {
+      while let Some(message) = output.next().await {
+        match message? {
+          LogOutput::StdOut { message } | LogOutput::Console { message } => stdout.extend_from_slice(&message),
+          LogOutput::StdErr { message } => stderr.extend_from_slice(&message),
           LogOutput::StdIn { .. } => {}
         }
       }
     }
-
-    // Inspect to get exit code (Docker exec exit codes are reported async).
-    let exit_code = match docker.inspect_exec(&exec.id).await {
-      Ok(info) => info.exit_code,
-      Err(e) => {
-        tracing::debug!("inspect_exec failed for {id}: {e}");
-        None
-      }
-    };
-
-    Ok(ExecResult {
-      stdout: String::from_utf8_lossy(&stdout).into_owned(),
-      stderr: String::from_utf8_lossy(&stderr).into_owned(),
-      exit_code,
+    let ended = docker.inspect_exec(&exec.id).await?;
+    Ok(ExecOutput {
+      stdout,
+      stderr,
+      exit_code: ended.exit_code,
     })
   }
 
-  /// List files in a container directory.
-  ///
-  /// Tries `ls -la` first, then falls back to a `sh`-based stat loop for
-  /// busybox-style images. Returns a structured error if no listing strategy
-  /// works (typical for distroless / scratch images).
-  pub async fn list_container_files(&self, id: &str, path: &str) -> Result<Vec<FileEntry>> {
-    // Without the slash, a link to a directory is listed as the link itself.
-    let directory = format!("{}/", path.trim_end_matches('/'));
-    let directory = directory.as_str();
-    // Strategy 1: GNU/BusyBox `ls -la` — covers most images including alpine,
-    // ubuntu, debian, busybox, postgres, nginx, etc.
-    let ls_result = self.exec_command_full(id, vec!["ls", "-la", "--", directory]).await?;
-    if ls_result.is_success() && !ls_result.stdout.is_empty() {
-      return Ok(parse_listing(&ls_result.stdout, path));
+  /// Run a script as root and return exactly what it prints.
+  pub(crate) async fn run_as_root(&self, id: &str, script: &str) -> Result<Vec<u8>> {
+    let result = self.exec(id, vec!["sh", "-c", script], Some("0")).await?;
+    if result.exit_code == Some(0) {
+      return Ok(result.stdout);
     }
-
-    // Strategy 2: BusyBox `ls` without GNU flags (no `--` end-of-options).
-    let ls_simple = self.exec_command_full(id, vec!["ls", "-la", directory]).await?;
-    if ls_simple.is_success() && !ls_simple.stdout.is_empty() {
-      return Ok(parse_listing(&ls_simple.stdout, path));
+    let errors = [result.stderr, result.stdout].map(|text| String::from_utf8_lossy(&text).into_owned());
+    let has_no_shell = matches!(result.exit_code, Some(126 | 127)) || errors.iter().any(|text| text.contains("\"sh\""));
+    if has_no_shell {
+      return Err(anyhow!(
+        "This container has no shell, which is needed to look at its files"
+      ));
     }
-
-    // No `ls` available — surface the clearest error we have.
-    let stderr = if ls_result.stderr.trim().is_empty() {
-      ls_simple.stderr
-    } else {
-      ls_result.stderr
-    };
-    Err(translate_filesystem_error("list directory", path, &stderr))
+    let reason = errors[0].lines().map(str::trim).rfind(|line| !line.is_empty());
+    // Shells begin with their own name and the line of the script.
+    let reason = reason.map(|line| line.strip_prefix("sh: ").unwrap_or(line));
+    Err(anyhow!("{}", reason.unwrap_or("It failed without saying why")))
   }
 
-  /// Read file content from a container.
-  ///
-  /// Caps reads at 1 MiB to keep the UI responsive and detects binary content
-  /// (returns a friendly error rather than dumping garbage).
-  pub async fn read_container_file(&self, id: &str, path: &str) -> Result<String> {
-    const MAX_READ_BYTES: u64 = 1024 * 1024;
-
-    // One byte more than is shown tells a longer file apart.
-    let limit = (MAX_READ_BYTES + 1).to_string();
-    let head = self
-      .exec_command_full(id, vec!["head", "-c", &limit, "--", path])
-      .await?;
-    if head.is_success() {
-      return finalize_file_read(head.stdout, MAX_READ_BYTES);
-    }
-    let cat = self.exec_command_full(id, vec!["cat", path]).await?;
-    if cat.is_success() {
-      return finalize_file_read(cat.stdout, MAX_READ_BYTES);
-    }
-    let stderr = if cat.stderr.trim().is_empty() {
-      head.stderr
-    } else {
-      cat.stderr
-    };
-    Err(translate_filesystem_error("read file", path, &stderr))
-  }
-
-  /// Copy a host file or directory into a container at `dest_path`. The
-  /// content is wrapped into a tar stream and uploaded via the Docker
-  /// archive endpoint. `dest_path` must be an existing directory inside
-  /// the container; the source's basename becomes a child entry there.
-  pub async fn cp_to_container(&self, id: &str, src_path: &std::path::Path, dest_path: &str) -> Result<()> {
-    use std::io::Cursor;
-
+  /// Write an archive with `path` in it to `archive`. Works on containers that
+  /// don't run, too.
+  pub(crate) async fn pack(&self, id: &str, path: &str, archive: &std::fs::File) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
     let docker = self.client()?;
-    if !src_path.exists() {
-      return Err(anyhow!("Source path does not exist: {}", src_path.display()));
+    let options = DownloadFromContainerOptionsBuilder::default().path(path).build();
+    let mut chunks = docker.download_from_container(id, Some(options));
+    let mut file = tokio::fs::File::from_std(archive.try_clone()?);
+    while let Some(chunk) = chunks.next().await {
+      file.write_all(&chunk?).await?;
     }
-    let src_name = src_path
-      .file_name()
-      .and_then(|s| s.to_str())
-      .ok_or_else(|| anyhow!("Source path has no name component"))?;
-
-    let mut tar_buf: Vec<u8> = Vec::new();
-    {
-      let mut tar = tar::Builder::new(Cursor::new(&mut tar_buf));
-      if src_path.is_dir() {
-        tar
-          .append_dir_all(src_name, src_path)
-          .map_err(|e| anyhow!("Failed to package directory: {e}"))?;
-      } else {
-        let mut file =
-          std::fs::File::open(src_path).map_err(|e| anyhow!("Failed to open {}: {e}", src_path.display()))?;
-        tar
-          .append_file(src_name, &mut file)
-          .map_err(|e| anyhow!("Failed to add file to archive: {e}"))?;
-      }
-      tar.finish().map_err(|e| anyhow!("Failed to finalize archive: {e}"))?;
-    }
-
-    let opts = UploadToContainerOptionsBuilder::default().path(dest_path).build();
-    docker
-      .upload_to_container(id, Some(opts), bollard::body_full(tar_buf.into()))
-      .await
-      .map_err(|e| anyhow!("Upload failed: {e}"))?;
+    file.flush().await?;
     Ok(())
   }
 
-  /// Stream a tar archive of `src_path` from the container and unpack it
-  /// into `dest_dir` on the host. The archive root contains the resource
-  /// addressed by `src_path` (matching `docker cp` semantics).
-  pub async fn cp_from_container(&self, id: &str, src_path: &str, dest_dir: &std::path::Path) -> Result<()> {
-    use std::io::Cursor;
-
+  /// Unpack an archive into `folder`, which has to exist.
+  pub(crate) async fn unpack(&self, id: &str, folder: &str, archive: std::fs::File) -> Result<()> {
     let docker = self.client()?;
-    if !dest_dir.is_dir() {
-      return Err(anyhow!("Destination is not a directory: {}", dest_dir.display()));
-    }
-
-    let opts = DownloadFromContainerOptionsBuilder::default().path(src_path).build();
-    let mut stream = docker.download_from_container(id, Some(opts));
-
-    let mut buf: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-      let bytes = chunk.map_err(|e| anyhow!("Download stream error: {e}"))?;
-      buf.extend_from_slice(&bytes);
-    }
-
-    let mut archive = tar::Archive::new(Cursor::new(buf));
-    archive
-      .unpack(dest_dir)
-      .map_err(|e| anyhow!("Failed to unpack archive into {}: {e}", dest_dir.display()))?;
+    let options = UploadToContainerOptionsBuilder::default().path(folder).build();
+    let body = bollard::body_try_stream(super::file_chunks(tokio::fs::File::from_std(archive)));
+    docker.upload_to_container(id, Some(options), body).await?;
     Ok(())
-  }
-
-  /// Resolve a symlink to its absolute target path.
-  pub async fn resolve_symlink(&self, id: &str, path: &str) -> Result<String> {
-    // GNU `readlink -f` is most reliable; busybox supports it too.
-    let result = self.exec_command_full(id, vec!["readlink", "-f", "--", path]).await?;
-    if result.is_success() && !result.stdout.trim().is_empty() {
-      return Ok(result.stdout.trim().to_string());
-    }
-    // Some minimal images lack `readlink`. Fall back to `ls -l` parsing.
-    let fallback = self.exec_command_full(id, vec!["ls", "-l", "--", path]).await?;
-    if fallback.is_success()
-      && let Some(target) = fallback.stdout.split(" -> ").nth(1)
-    {
-      return Ok(target.trim().to_string());
-    }
-    Err(anyhow!("Could not resolve symlink for {path}"))
-  }
-
-  /// Check if a path is a directory.
-  pub async fn is_directory(&self, id: &str, path: &str) -> Result<bool> {
-    // Use `sh -c test -d` since most images have at least sh.
-    let result = self
-      .exec_command_full(
-        id,
-        vec!["sh", "-c", &format!("test -d {} && echo dir", shell_quote(path))],
-      )
-      .await?;
-    Ok(result.stdout.contains("dir"))
   }
 
   /// Get running processes in a container using Docker's top API
@@ -1109,6 +988,12 @@ impl DockerClient {
 
 /// Result of running a command inside a container.
 #[derive(Debug, Clone, Default)]
+struct ExecOutput {
+  stdout: Vec<u8>,
+  stderr: Vec<u8>,
+  exit_code: Option<i64>,
+}
+
 pub struct ExecResult {
   pub stdout: String,
   pub stderr: String,
@@ -1136,51 +1021,6 @@ fn translate_exec_error(stage: &str, id: &str, err: &bollard::errors::Error) -> 
   } else {
     anyhow!("Docker {stage} failed: {s}")
   }
-}
-
-/// Translate a stderr message from a filesystem-related exec into a useful error.
-fn translate_filesystem_error(action: &str, path: &str, stderr: &str) -> anyhow::Error {
-  let lower = stderr.to_lowercase();
-  if lower.contains("no such file") || lower.contains("not found") {
-    anyhow!("{action}: {path} does not exist in this container")
-  } else if lower.contains("permission denied") {
-    anyhow!("{action}: permission denied for {path}")
-  } else if lower.contains("is a directory") {
-    anyhow!("{action}: {path} is a directory")
-  } else if lower.contains("not a directory") {
-    anyhow!("{action}: {path} is not a directory")
-  } else if lower.contains("oci runtime exec failed") || lower.contains("executable file not found") {
-    anyhow!("{action}: this container does not include the required tools (try a container with a shell + coreutils)")
-  } else if stderr.trim().is_empty() {
-    anyhow!("{action}: failed for {path}")
-  } else {
-    anyhow!("{action}: {}", stderr.trim())
-  }
-}
-
-/// Cap file content at `max_bytes` and reject obvious binary blobs so the UI
-/// gets a clear message instead of trying to render garbage.
-fn finalize_file_read(content: String, max_bytes: u64) -> Result<String> {
-  if content.is_empty() {
-    return Ok(content);
-  }
-  let bytes = content.as_bytes();
-  // Heuristic: if the first 8 KiB contain a NUL byte, treat as binary.
-  let scan = &bytes[..bytes.len().min(8 * 1024)];
-  if scan.contains(&0) {
-    return Err(anyhow!(
-      "File appears to be binary; download or hex-view it instead of opening as text"
-    ));
-  }
-  if (bytes.len() as u64) > max_bytes {
-    let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX).min(bytes.len());
-    let truncated = String::from_utf8_lossy(&bytes[..cap]).to_string();
-    return Ok(format!(
-      "{truncated}\n\n--- truncated at {} ---\n",
-      bytesize::ByteSize(max_bytes),
-    ));
-  }
-  Ok(content)
 }
 
 #[cfg(test)]

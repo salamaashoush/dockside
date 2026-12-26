@@ -2,7 +2,7 @@
 
 use gpui_kit::{App, PathPromptOptions, Window};
 
-use crate::services;
+use crate::services::{self, FilePlace};
 use crate::ui::prompt::{Field, ask};
 
 fn non_empty(value: &str) -> Option<String> {
@@ -71,7 +71,8 @@ pub fn prompt_upload_to_container(id: String, window: &mut Window, cx: &mut App)
         let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let fields = vec![Field::new("Folder in the container", "/tmp", window, cx).hint("It has to exist already.")];
         let submit = move |values: Vec<String>, _: &mut Window, cx: &mut App| {
-          services::cp_to_container(id.clone(), source.clone(), values[0].clone(), cx);
+          let place = FilePlace::Container(id.clone());
+          services::upload_files(&place, vec![source.clone()], values[0].clone(), |_| {}, cx);
         };
         ask(
           format!("Copy {name} into the container"),
@@ -102,7 +103,7 @@ pub fn prompt_download_from_container(id: String, window: &mut Window, cx: &mut 
       if let Ok(Ok(Some(paths))) = target.await
         && let Some(target) = paths.into_iter().next()
       {
-        cx.update(|cx| services::cp_from_container(id, source, target, cx));
+        cx.update(|cx| services::download_files(&FilePlace::Container(id), vec![source], target, cx));
       }
     })
     .detach();

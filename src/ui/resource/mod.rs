@@ -6,7 +6,6 @@
 //! screen behaves alike.
 
 mod detail;
-mod files;
 mod info;
 mod logs;
 mod panes;
@@ -24,7 +23,6 @@ use gpui_kit::component::Icon;
 use gpui_kit::{AnyElement, AnyView, App, IntoElement, SharedString, Window};
 
 pub use detail::{message, pane_scroll, section_title};
-pub use files::{FileSource, FilesPane};
 pub use info::{Fact, Item, Section};
 pub use logs::{LogRequest, LogsPane};
 pub(super) use panes::pane_toolbar;
@@ -134,7 +132,7 @@ impl Cell {
 }
 
 /// Case-insensitive order that sorts `web-10` after `web-9`.
-fn natural_cmp(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
   let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
   loop {
     let (Some(x), Some(y)) = (a.peek().copied(), b.peek().copied()) else {

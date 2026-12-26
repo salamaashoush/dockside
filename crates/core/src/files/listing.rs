@@ -1,22 +1,25 @@
-//! Directory listings from machines that only offer a shell (containers,
-//! volumes and virtual machines), and safe changes to local files.
+//! What the shells of other systems say is in a folder.
 
 use std::cmp::Ordering;
-use std::path::Path;
+use std::collections::HashMap;
 
-use anyhow::{Context as _, Result};
+use jiff::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
   pub name: String,
   pub path: String,
+  /// Also of a link that leads to a folder.
   pub is_dir: bool,
   pub is_symlink: bool,
+  /// A link that leads nowhere, or outside of what is shown.
+  pub is_broken: bool,
   pub size: u64,
   pub permissions: String,
   pub owner: String,
-  /// As the listing words it; `ls` implementations differ.
-  pub modified: String,
+  pub modified: Option<Timestamp>,
+  /// How the listing words the time, when it is not exact.
+  pub modified_text: String,
 }
 
 impl FileEntry {
@@ -29,8 +32,51 @@ impl FileEntry {
   }
 }
 
+/// What the script of [`FileHost::list`](super::FileHost::list) printed for
+/// the folder `parent`.
+pub fn parse(output: &str, parent: &str) -> Vec<FileEntry> {
+  let (listing, links) = output.split_once("//links\n").unwrap_or((output, ""));
+  let mut entries = match listing.split_once('\n') {
+    Some(("stat", lines)) => lines.lines().filter_map(|line| parse_stat(line, parent)).collect(),
+    Some((_, lines)) => parse_listing(lines, parent),
+    None => Vec::new(),
+  };
+  let links: HashMap<&str, &str> = links
+    .lines()
+    .filter_map(|line| line.split_once(' ').map(|(kind, name)| (name, kind)))
+    .collect();
+  for entry in entries.iter_mut().filter(|entry| entry.is_symlink) {
+    let kind = links.get(entry.name.as_str()).copied();
+    entry.is_dir = kind == Some("folder");
+    entry.is_broken = kind == Some("broken");
+  }
+  entries
+}
+
+/// `-rw-r--r-- 12 1767225600 root ./name`
+fn parse_stat(line: &str, parent: &str) -> Option<FileEntry> {
+  let mut fields = line.splitn(5, ' ');
+  let permissions = fields.next()?;
+  let size = fields.next()?.parse().ok()?;
+  let modified = fields.next()?.parse().ok().and_then(crate::time::from_unix);
+  let owner = fields.next()?;
+  let name = fields.next()?.strip_prefix("./")?;
+  Some(FileEntry {
+    name: name.to_string(),
+    path: super::join(parent, name),
+    is_dir: permissions.starts_with('d'),
+    is_symlink: permissions.starts_with('l'),
+    is_broken: false,
+    size,
+    permissions: permissions.to_string(),
+    owner: owner.to_string(),
+    modified,
+    modified_text: String::new(),
+  })
+}
+
 /// The entries `ls -la` printed for the directory `parent`, directories first.
-pub fn parse_listing(output: &str, parent: &str) -> Vec<FileEntry> {
+fn parse_listing(output: &str, parent: &str) -> Vec<FileEntry> {
   let mut entries: Vec<FileEntry> = output.lines().filter_map(|line| parse_line(line, parent)).collect();
   entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
     (true, false) => Ordering::Less,
@@ -67,7 +113,7 @@ fn parse_line(line: &str, parent: &str) -> Option<FileEntry> {
   };
   // `2026-01-31 10:00`, or `Jan 31 10:00`.
   let date = field()?;
-  let modified = if date.contains('-') {
+  let modified_text = if date.contains('-') {
     format!("{date} {}", field()?)
   } else {
     format!("{date} {} {}", field()?, field()?)
@@ -92,37 +138,10 @@ fn parse_line(line: &str, parent: &str) -> Option<FileEntry> {
     size,
     permissions: permissions.to_string(),
     owner: owner.to_string(),
-    modified,
+    is_broken: false,
+    modified: None,
+    modified_text,
   })
-}
-
-/// Quote text so that `sh` takes it as one word.
-pub fn shell_quote(text: &str) -> String {
-  format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-/// Replace a file's contents in one step, so that a failure cannot leave half
-/// of them. A link stays a link, and permissions stay as they are; a new file
-/// is readable by its owner only.
-pub fn replace_file(path: &Path, bytes: &[u8]) -> Result<()> {
-  let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-  let name = resolved.file_name().unwrap_or_default().to_string_lossy();
-  let partial = resolved.with_file_name(format!(".{name}.dockside.tmp"));
-  write_private(&partial, bytes).with_context(|| format!("writing {}", partial.display()))?;
-  if let Ok(existing) = std::fs::metadata(&resolved) {
-    std::fs::set_permissions(&partial, existing.permissions())
-      .with_context(|| format!("setting permissions on {}", partial.display()))?;
-  }
-  std::fs::rename(&partial, &resolved).with_context(|| format!("replacing {}", resolved.display()))
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-  use std::io::Write;
-  let mut options = std::fs::OpenOptions::new();
-  options.write(true).create(true).truncate(true);
-  #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  options.open(path)?.write_all(bytes)
 }
 
 #[cfg(test)]
@@ -146,7 +165,7 @@ crw-rw-rw-    1 root     root        1,   3 Dec 25 22:32 null";
     assert_eq!(names, ["conf dir", "app  two.toml", "blob.bin", "dlink", "null"]);
     assert_eq!(entries[0].path, "/etc/conf dir");
     assert_eq!(entries[1].owner, "app");
-    assert_eq!(entries[1].modified, "Dec 25 2024");
+    assert_eq!(entries[1].modified_text, "Dec 25 2024");
     assert_eq!(entries[2].size, 307_200);
     assert!(entries[3].is_symlink);
   }
@@ -157,7 +176,7 @@ crw-rw-rw-    1 root     root        1,   3 Dec 25 22:32 null";
     let entries = parse_listing(line, "/");
     assert_eq!(entries[0].name, "a -> b", "only links have a target");
     assert_eq!(entries[0].path, "/a -> b");
-    assert_eq!(entries[0].modified, "2026-01-31 10:00");
+    assert_eq!(entries[0].modified_text, "2026-01-31 10:00");
   }
 
   #[test]
@@ -186,7 +205,26 @@ crw-rw-rw-    1 root     root        1,   3 Dec 25 22:32 null";
   }
 
   #[test]
-  fn quoted_text_is_one_word() {
-    assert_eq!(shell_quote("it's; rm -rf $HOME"), r"'it'\''s; rm -rf $HOME'");
+  fn reads_exact_listings_and_where_links_lead() {
+    let output = "stat
+drwxr-xr-x 4096 1767225600 root ./conf dir
+lrwxrwxrwx 8 1767225600 root ./dlink
+lrwxrwxrwx 8 1767225600 root ./gone
+lrwxrwxrwx 8 1767225600 root ./flink
+-rw-r--r-- 10 1767225600 app ./app  two.toml
+//links
+folder dlink
+broken gone
+";
+    let entries = parse(output, "/etc");
+    let of = |name: &str| entries.iter().find(|entry| entry.name == name).unwrap();
+    assert_eq!(entries.len(), 5);
+    assert_eq!(of("app  two.toml").path, "/etc/app  two.toml");
+    assert_eq!(of("app  two.toml").modified.unwrap().as_second(), 1_767_225_600);
+    assert!(of("conf dir").is_dir && !of("conf dir").is_symlink);
+    assert!(of("dlink").is_dir && of("dlink").is_symlink);
+    assert!(of("gone").is_broken && !of("flink").is_broken && !of("flink").is_dir);
+    assert_eq!(parse(&format!("ls\n{BUSYBOX}\n//links\nfolder dlink\n"), "/").len(), 5);
+    assert_eq!(parse("ls\ntotal 0\n//links\n", "/"), []);
   }
 }

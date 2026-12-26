@@ -7,7 +7,7 @@ use dockside_core::platform::DockerRuntime;
 const NAME: &str = "dockside-test-container";
 
 #[tokio::test]
-async fn processes_and_files_of_a_container() {
+async fn processes_of_a_container() {
   let Ok(address) = std::env::var("DOCKSIDE_TEST_DOCKER") else {
     return;
   };
@@ -56,11 +56,6 @@ async fn processes_and_files_of_a_container() {
     "the others keep running: {listing}"
   );
   assert!(docker.signal_process(victim, "KILL").await.is_err());
-
-  let files = docker.list_container_files(&id, "/").await.unwrap();
-  assert!(files.iter().any(|file| file.path == "/etc" && file.is_dir));
-  let passwd = docker.read_container_file(&id, "/etc/passwd").await.unwrap();
-  assert!(passwd.contains("root"));
 
   docker.remove_container(&id, true).await.unwrap();
 }

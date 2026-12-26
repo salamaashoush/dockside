@@ -9,7 +9,7 @@
 //! - `kubernetes` - Kubernetes resource operations (pods, services, deployments)
 //! - `models` - AI models and what serves them
 //! - `navigation` - View and tab navigation functions
-//! - `prune` - Docker prune operations
+//! - `files` - Files of containers, volumes and machines
 //! - `init` - Initial data loading
 //! - `watchers` - Real-time resource watchers for Docker and Kubernetes
 
@@ -19,6 +19,7 @@ mod core;
 pub mod dns;
 mod docker;
 mod favorites;
+mod files;
 mod gpui_tokio;
 pub mod helper;
 mod host;
@@ -39,6 +40,7 @@ pub use colima::*;
 pub use core::*;
 pub use docker::*;
 pub use favorites::*;
+pub use files::{FilePlace, ask_files, download_files, upload_files};
 pub use gpui_tokio::Tokio;
 pub use host::*;
 pub use init::*;

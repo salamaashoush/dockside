@@ -25,6 +25,7 @@ pub use networks::*;
 pub use scan::*;
 pub use stats::*;
 pub use system::*;
+pub(crate) use volumes::VOLUME_MOUNT;
 pub use volumes::*;
 pub use watch::DockerChange;
 

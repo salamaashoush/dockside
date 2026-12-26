@@ -174,42 +174,6 @@ pub fn commit_container(
   .detach();
 }
 
-pub fn cp_to_container(id: String, src_path: std::path::PathBuf, dest_path: String, cx: &mut App) {
-  let task_id = start_task(cx, format!("Copying {} into container...", src_path.display()));
-  let label = src_path.display().to_string();
-
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.cp_to_container(&id, &src_path, &dest_path).await
-  });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    format!("Copied {label} into container"),
-    "Copy to container failed",
-    |(), _| {},
-  );
-}
-
-pub fn cp_from_container(id: String, src_path: String, dest_dir: std::path::PathBuf, cx: &mut App) {
-  let task_id = start_task(cx, format!("Copying {src_path} from container..."));
-  let dest_label = dest_dir.display().to_string();
-
-  let tokio_task = with_docker(cx, move |docker| async move {
-    docker.cp_from_container(&id, &src_path, &dest_dir).await
-  });
-
-  finish_operation(
-    cx,
-    task_id,
-    tokio_task,
-    format!("Copied to {dest_label}"),
-    "Copy from container failed",
-    |(), _| {},
-  );
-}
-
 pub fn export_container(id: String, output_path: String, cx: &mut App) {
   let task_id = start_task(cx, "Exporting container...".to_string());
 

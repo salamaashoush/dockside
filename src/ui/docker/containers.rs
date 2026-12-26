@@ -5,7 +5,6 @@ use dockside_core::docker::{
   COMPOSE_PROJECT_LABEL, ContainerExtras, ContainerHealth, ContainerInfo, ContainerState, ContainerStats,
   HealthLogEntry, StatsRate, StatsSampler, format_bytes, format_rate, readable_output,
 };
-use dockside_core::files::FileEntry;
 use dockside_core::time::format_span;
 use gpui_kit::component::{ActiveTheme, Icon, IconName};
 use gpui_kit::{App, Context, Render, SharedString, Subscription, Task, Window, div, prelude::*};
@@ -14,14 +13,15 @@ use jiff::Timestamp;
 
 use super::{container_dialogs, copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
-use crate::services;
+use crate::services::{self, FilePlace};
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::TerminalSessionType;
 use crate::ui::components::{ProcessView, Tone, render_loading};
 use crate::ui::destructive::Destructive;
+use crate::ui::files::FilesPane;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, History, Item, LogRequest, LogsPane, Noun,
-  Pane, Resource, Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, History, Item, LogRequest, LogsPane, Noun, Pane, Resource,
+  Section, ShellPane, StartShell, TextPane, delete_ticked, message, pane_scroll, stat_card, stat_cards,
 };
 
 fn container_tone(state: ContainerState) -> Tone {
@@ -610,12 +610,11 @@ impl Resource for ContainerInfo {
           .iter()
           .find(|port| port.private_port == 22)
           .and_then(|port| port.public_port);
-        let source = ContainerFiles {
-          id,
-          name: self.name.clone(),
-          ssh_port,
-        };
-        Some(FilesPane::open(source, window, cx))
+        let name = self.name.clone();
+        let editor = Rc::new(move |path: &str, is_dir: bool, cx: &mut App| {
+          services::open_container_in_editor(&name, path, is_dir, ssh_port, cx);
+        });
+        Some(FilesPane::open(FilePlace::Container(id), Some(editor), window, cx))
       }
       DetailTab::Stats => Some(StatsPane::open(id, cx)),
       DetailTab::Processes => Some(Pane::new(cx.new(|cx| ProcessView::for_container(id, window, cx)))),
@@ -672,46 +671,6 @@ impl Resource for ContainerInfo {
         | StateChanged::SelectionChanged
         | StateChanged::ViewChanged
     )
-  }
-}
-
-struct ContainerFiles {
-  id: String,
-  name: String,
-  ssh_port: Option<u16>,
-}
-
-impl FileSource for ContainerFiles {
-  fn list(&self, path: String, cx: &mut App) -> Task<anyhow::Result<Vec<FileEntry>>> {
-    let id = self.id.clone();
-    services::ask_docker(cx, move |docker| async move {
-      docker.list_container_files(&id, &path).await
-    })
-  }
-
-  fn read(&self, path: String, cx: &mut App) -> Task<anyhow::Result<String>> {
-    let id = self.id.clone();
-    services::ask_docker(
-      cx,
-      move |docker| async move { docker.read_container_file(&id, &path).await },
-    )
-  }
-
-  fn resolve(&self, path: String, cx: &mut App) -> Task<anyhow::Result<(String, bool)>> {
-    let id = self.id.clone();
-    services::ask_docker(cx, move |docker| async move {
-      let target = docker.resolve_symlink(&id, &path).await?;
-      let is_dir = docker.is_directory(&id, &target).await?;
-      Ok((target, is_dir))
-    })
-  }
-
-  fn can_open_in_editor(&self) -> bool {
-    true
-  }
-
-  fn open_in_editor(&self, path: &str, is_dir: bool, cx: &mut App) {
-    services::open_container_in_editor(&self.name, path, is_dir, self.ssh_port, cx);
   }
 }
 

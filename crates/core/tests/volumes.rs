@@ -2,6 +2,7 @@
 //! socket or URL to run them; without it there is nothing to test against.
 
 use dockside_core::docker::DockerClient;
+use dockside_core::files::{FileEntry, FileHost};
 use dockside_core::platform::DockerRuntime;
 
 async fn engine() -> Option<DockerClient> {
@@ -49,20 +50,31 @@ async fn files_can_be_read_backed_up_restored_and_cloned() {
   }
   seed(&docker, &source, dir.path()).await;
 
-  let names = |files: Vec<dockside_core::files::FileEntry>| files.into_iter().map(|f| f.path).collect::<Vec<_>>();
-  let root = names(docker.list_volume_files(&source, "/").await.unwrap());
-  assert_eq!(root, ["/conf dir", "/blob.bin", "/dlink", "/outside", "/readme.md"]);
-  let nested = names(docker.list_volume_files(&source, "/conf dir").await.unwrap());
+  let host = |volume: &str| FileHost::Volume {
+    docker: docker.clone(),
+    name: volume.to_string(),
+  };
+  let names = |files: Vec<FileEntry>| {
+    let mut names: Vec<_> = files.into_iter().map(|file| file.path).collect();
+    names.sort();
+    names
+  };
+  let files = host(&source);
+  let entries = files.list("/").await.unwrap();
+  let link = entries.iter().find(|entry| entry.name == "dlink").unwrap();
+  assert!(link.is_dir && link.is_symlink);
+  let outside = entries.iter().find(|entry| entry.name == "outside").unwrap();
+  assert!(outside.is_broken);
+  let root = names(entries);
+  assert_eq!(root, ["/blob.bin", "/conf dir", "/dlink", "/outside", "/readme.md"]);
+  let nested = names(files.list("/conf dir").await.unwrap());
   assert_eq!(nested, ["/conf dir/app  two.toml"]);
-  assert_eq!(docker.read_volume_file(&source, "/readme.md").await.unwrap(), "hello");
-  assert_eq!(docker.read_volume_file(&source, &nested[0]).await.unwrap(), "port = 80");
-  assert!(docker.read_volume_file(&source, "/blob.bin").await.is_err());
-  assert_eq!(
-    docker.resolve_volume_symlink(&source, "/dlink").await.unwrap(),
-    "/conf dir"
-  );
-  assert!(docker.is_volume_directory(&source, "/conf dir").await.unwrap());
-  assert!(docker.resolve_volume_symlink(&source, "/outside").await.is_err());
+  let text = async |host: &FileHost, path: &str| host.read(path, 1024).await.unwrap().text();
+  assert_eq!(text(&files, "/readme.md").await.as_deref(), Some("hello"));
+  assert_eq!(text(&files, &nested[0]).await.as_deref(), Some("port = 80"));
+  assert_eq!(text(&files, "/blob.bin").await, None);
+  assert_eq!(files.resolve("/dlink").await.unwrap(), "/conf dir");
+  assert!(files.resolve("/outside").await.is_err());
 
   let visible = docker.list_containers(true).await.unwrap();
   assert!(visible.iter().all(|c| !c.name.starts_with("dockside-files-")));
@@ -71,8 +83,8 @@ async fn files_can_be_read_backed_up_restored_and_cloned() {
   docker.restore_volume(&restored, &backup).await.unwrap();
   docker.clone_volume(&source, &cloned).await.unwrap();
   for copy in [&restored, &cloned] {
-    assert_eq!(names(docker.list_volume_files(copy, "/").await.unwrap()), root);
-    assert_eq!(docker.read_volume_file(copy, "/readme.md").await.unwrap(), "hello");
+    assert_eq!(names(host(copy).list("/").await.unwrap()), root);
+    assert_eq!(text(&host(copy), "/readme.md").await.as_deref(), Some("hello"));
   }
 
   let onto_existing = docker.clone_volume(&source, &cloned).await.unwrap_err();

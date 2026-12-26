@@ -11,21 +11,21 @@ use dockside_core::colima::{
   ColimaClient, ColimaConfig, ColimaVm, Machine, MachineId, MountConfig, VmRuntime, VmStatus,
 };
 use dockside_core::docker::DockerHostInfo;
-use dockside_core::files::FileEntry;
 use gpui_kit::component::{Icon, IconName, WindowExt};
-use gpui_kit::{App, ClipboardItem, SharedString, Task, Window, prelude::*};
+use gpui_kit::{App, ClipboardItem, SharedString, Window, prelude::*};
 
 use self::machine_dialog::MachineDialog;
 use self::stats::StatsPane;
 use crate::assets::AppIcon;
-use crate::services;
+use crate::services::{self, FilePlace};
 use crate::state::{CurrentView, DetailTab, LoadState, Selection, StateChanged, docker_state, settings_state};
 use crate::terminal::TerminalSessionType;
 use crate::ui::components::{ProcessView, Tone};
 use crate::ui::destructive::Destructive;
+use crate::ui::files::FilesPane;
 use crate::ui::resource::{
-  Action, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, Item, LogRequest, LogsPane, Noun, Pane, Resource,
-  Section, ShellPane, StartShell, YamlPane, YamlSource,
+  Action, Cell, ColumnSpec, Create, Fact, Item, LogRequest, LogsPane, Noun, Pane, Resource, Section, ShellPane,
+  StartShell, YamlPane, YamlSource,
 };
 use crate::ui::shell::DialogShell;
 
@@ -547,7 +547,13 @@ impl Resource for Machine {
         });
         Some(ShellPane::open(Vec::new(), start, cx))
       }
-      DetailTab::Files => Some(FilesPane::open(MachineFiles(name), window, cx)),
+      DetailTab::Files => {
+        let machine = name.clone();
+        let editor = Rc::new(move |path: &str, _: bool, cx: &mut App| {
+          services::open_machine_in_editor(&machine, path, cx);
+        });
+        Some(FilesPane::open(FilePlace::Machine(name), Some(editor), window, cx))
+      }
       DetailTab::Yaml => {
         let saved = name.clone();
         let source = YamlSource {
@@ -600,37 +606,6 @@ impl Resource for Machine {
         | StateChanged::SelectionChanged
         | StateChanged::ViewChanged
     )
-  }
-}
-
-struct MachineFiles(String);
-
-impl FileSource for MachineFiles {
-  fn list(&self, path: String, cx: &mut App) -> Task<anyhow::Result<Vec<FileEntry>>> {
-    let name = self.0.clone();
-    services::ask_colima(cx, move || ColimaClient::list_files(&name, &path))
-  }
-
-  fn read(&self, path: String, cx: &mut App) -> Task<anyhow::Result<String>> {
-    let name = self.0.clone();
-    services::ask_colima(cx, move || ColimaClient::read_file(&name, &path, 10_000))
-  }
-
-  fn resolve(&self, path: String, cx: &mut App) -> Task<anyhow::Result<(String, bool)>> {
-    let name = self.0.clone();
-    services::ask_colima(cx, move || {
-      let target = ColimaClient::resolve_symlink(&name, &path)?;
-      let is_dir = ColimaClient::is_directory(&name, &target)?;
-      Ok((target, is_dir))
-    })
-  }
-
-  fn can_open_in_editor(&self) -> bool {
-    true
-  }
-
-  fn open_in_editor(&self, path: &str, _is_dir: bool, cx: &mut App) {
-    services::open_machine_in_editor(&self.0, path, cx);
   }
 }
 

@@ -99,9 +99,7 @@ fn open(
   window: &mut Window,
   cx: &mut App,
 ) {
-  if let Some(first) = fields.first() {
-    first.input.update(cx, |input, cx| input.focus(window, cx));
-  }
+  let first = fields.first().map(|field| field.input.clone());
   let form = cx.new(|_| Fields(fields));
   let filled_in = form.clone();
   DialogShell::new(title)
@@ -111,4 +109,53 @@ fn open(
     })
     .enter_confirms()
     .show(form, window, cx);
+  // Only once the dialog knows what had the focus, to give it back later.
+  if let Some(first) = first {
+    window.defer(cx, move |window, cx| {
+      first.update(cx, |input, cx| input.focus(window, cx));
+    });
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use gpui_kit::component::Root;
+  use gpui_kit::{FocusHandle, TestAppContext, div};
+
+  use super::*;
+
+  struct Page(FocusHandle);
+
+  impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+      div().size_full().track_focus(&self.0)
+    }
+  }
+
+  /// Otherwise the next key is about something else than what is in view.
+  #[gpui_kit::test]
+  fn what_had_the_focus_gets_it_back(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_, cx) = cx.add_window_view(|window, cx| {
+      let page = cx.new(|cx| Page(cx.focus_handle()));
+      Root::new(page, window, cx)
+    });
+    let page = cx.update(|window, cx| {
+      let page = Root::read(window, cx).view().clone().downcast::<Page>().unwrap();
+      page.read(cx).0.clone()
+    });
+    cx.update(|window, cx| page.focus(window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+      let fields = vec![Field::new("Name", "old", window, cx)];
+      ask("Rename", "Rename", fields, |_, _, _| {}, window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| assert!(!page.is_focused(window)));
+    cx.update(WindowExt::close_dialog);
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|window, _| assert!(page.is_focused(window)));
+  }
 }

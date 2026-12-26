@@ -1,17 +1,16 @@
 use dockside_core::docker::VolumeInfo;
-use dockside_core::files::FileEntry;
 use gpui_kit::component::IconName;
-use gpui_kit::{App, SharedString, Task, Window};
+use gpui_kit::{App, SharedString, Window};
 
 use super::{copy_action, created_cell, pin_action};
 use crate::assets::AppIcon;
-use crate::services;
+use crate::services::{self, FilePlace};
 use crate::state::{DetailTab, FavoriteRef, LoadState, Selection, StateChanged, docker_state};
 use crate::ui::components::Tone;
 use crate::ui::destructive::Destructive;
+use crate::ui::files::FilesPane;
 use crate::ui::resource::{
-  Action, BulkAction, Cell, ColumnSpec, Create, Fact, FileSource, FilesPane, Noun, Pane, Resource, Section,
-  delete_ticked,
+  Action, BulkAction, Cell, ColumnSpec, Create, Fact, Noun, Pane, Resource, Section, delete_ticked,
 };
 
 /// Containers that mount the volume, running or not.
@@ -159,7 +158,7 @@ impl Resource for VolumeInfo {
   }
 
   fn pane(&self, tab: DetailTab, window: &mut Window, cx: &mut App) -> Option<Pane> {
-    (tab == DetailTab::Files).then(|| FilesPane::open(VolumeFiles(self.name.clone()), window, cx))
+    (tab == DetailTab::Files).then(|| FilesPane::open(FilePlace::Volume(self.name.clone()), None, window, cx))
   }
 
   fn all(cx: &App) -> Vec<Self> {
@@ -194,42 +193,6 @@ impl Resource for VolumeInfo {
         | StateChanged::SelectionChanged
         | StateChanged::ViewChanged
     )
-  }
-}
-
-struct VolumeFiles(String);
-
-impl FileSource for VolumeFiles {
-  fn list(&self, path: String, cx: &mut App) -> Task<anyhow::Result<Vec<FileEntry>>> {
-    let volume = self.0.clone();
-    services::ask_docker(cx, move |docker| async move {
-      docker.list_volume_files(&volume, &path).await
-    })
-  }
-
-  fn read(&self, path: String, cx: &mut App) -> Task<anyhow::Result<String>> {
-    let volume = self.0.clone();
-    services::ask_docker(cx, move |docker| async move {
-      docker.read_volume_file(&volume, &path).await
-    })
-  }
-
-  fn resolve(&self, path: String, cx: &mut App) -> Task<anyhow::Result<(String, bool)>> {
-    let volume = self.0.clone();
-    services::ask_docker(cx, move |docker| async move {
-      let target = docker.resolve_volume_symlink(&volume, &path).await?;
-      let is_dir = docker.is_volume_directory(&volume, &target).await?;
-      Ok((target, is_dir))
-    })
-  }
-
-  fn close(&self, cx: &mut App) {
-    let volume = self.0.clone();
-    services::ask_docker(
-      cx,
-      move |docker| async move { docker.close_volume_files(&volume).await },
-    )
-    .detach();
   }
 }
 

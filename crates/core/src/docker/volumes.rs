@@ -16,7 +16,6 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::DockerClient;
-use crate::files::FileEntry;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VolumeInfo {
@@ -133,27 +132,13 @@ impl DockerClient {
 pub(super) const HELPER_LABEL: &str = "dev.dockside.helper";
 const HELPER_IMAGE: &str = "busybox:stable";
 /// Where a helper container sees the volume.
-const MOUNT: &str = "/data";
+pub(crate) const VOLUME_MOUNT: &str = "/data";
 /// A helper that nothing closed, because Dockside quit, goes away by itself
 /// after this long. Reading files later starts another.
 const HELPER_LIFETIME: &str = "300";
 
 fn helper_name(volume: &str) -> String {
   format!("dockside-files-{volume}")
-}
-
-/// Where the helper container sees `path` of the volume.
-fn mounted(path: &str) -> String {
-  format!("{MOUNT}/{}", path.trim_start_matches('/'))
-}
-
-/// The path within the volume of something the helper container sees.
-fn unmounted(path: &str) -> Option<String> {
-  match path.strip_prefix(MOUNT)? {
-    "" => Some("/".to_string()),
-    inner if inner.starts_with('/') => Some(inner.to_string()),
-    _ => None,
-  }
 }
 
 /// Docker can't look into a volume by itself, so files are reached through a
@@ -275,7 +260,7 @@ impl DockerClient {
   /// A running container that has the volume mounted, for reading its files.
   /// It is kept between calls; [`close_volume_files`](Self::close_volume_files)
   /// removes it.
-  async fn volume_helper(&self, volume: &str) -> Result<String> {
+  pub(crate) async fn volume_helper(&self, volume: &str) -> Result<String> {
     let docker = self.client()?;
     let name = helper_name(volume);
     if let Ok(existing) = docker.inspect_container(&name, None::<InspectContainerOptions>).await {
@@ -287,7 +272,7 @@ impl DockerClient {
     self
       .create_helper(
         Some(name.clone()),
-        vec![format!("{volume}:{MOUNT}:ro")],
+        vec![format!("{volume}:{VOLUME_MOUNT}")],
         &["sleep", HELPER_LIFETIME],
       )
       .await?;
@@ -298,32 +283,6 @@ impl DockerClient {
   /// Let go of a volume whose files were being read.
   pub async fn close_volume_files(&self, volume: &str) -> Result<()> {
     self.remove_helper(&helper_name(volume)).await
-  }
-
-  pub async fn list_volume_files(&self, volume: &str, path: &str) -> Result<Vec<FileEntry>> {
-    let helper = self.volume_helper(volume).await?;
-    let mut entries = self.list_container_files(&helper, &mounted(path)).await?;
-    for entry in &mut entries {
-      entry.path = unmounted(&entry.path).unwrap_or_default();
-    }
-    Ok(entries)
-  }
-
-  pub async fn read_volume_file(&self, volume: &str, path: &str) -> Result<String> {
-    let helper = self.volume_helper(volume).await?;
-    self.read_container_file(&helper, &mounted(path)).await
-  }
-
-  /// The target of a link, as a path within the volume.
-  pub async fn resolve_volume_symlink(&self, volume: &str, path: &str) -> Result<String> {
-    let helper = self.volume_helper(volume).await?;
-    let target = self.resolve_symlink(&helper, &mounted(path)).await?;
-    unmounted(&target).with_context(|| format!("The link points outside the volume, to {target}"))
-  }
-
-  pub async fn is_volume_directory(&self, volume: &str, path: &str) -> Result<bool> {
-    let helper = self.volume_helper(volume).await?;
-    self.is_directory(&helper, &mounted(path)).await
   }
 
   /// Write everything in the volume to a new `.tar.gz` in `dest_dir` and
@@ -338,7 +297,7 @@ impl DockerClient {
     let partial = archive.with_extension("gz.part");
 
     let id = self
-      .create_helper(None, vec![format!("{volume}:{MOUNT}:ro")], &["true"])
+      .create_helper(None, vec![format!("{volume}:{VOLUME_MOUNT}")], &["true"])
       .await?;
     let written = self.download_compressed(&id, &partial).await;
     self.remove_helper(&id).await.ok();
@@ -352,7 +311,7 @@ impl DockerClient {
 
   async fn download_compressed(&self, container: &str, to: &Path) -> Result<()> {
     let options = DownloadFromContainerOptions {
-      path: format!("{MOUNT}/."),
+      path: format!("{VOLUME_MOUNT}/."),
     };
     let mut archive = self.client()?.download_from_container(container, Some(options));
     let file = std::fs::File::create_new(to).with_context(|| format!("Creating {}", to.display()))?;
@@ -391,10 +350,10 @@ impl DockerClient {
       .await
       .with_context(|| format!("Opening {}", archive.display()))?;
     let id = self
-      .create_helper(None, vec![format!("{volume}:{MOUNT}")], &["true"])
+      .create_helper(None, vec![format!("{volume}:{VOLUME_MOUNT}")], &["true"])
       .await?;
     let options = UploadToContainerOptions {
-      path: MOUNT.to_string(),
+      path: VOLUME_MOUNT.to_string(),
       ..Default::default()
     };
     let result = self
@@ -544,20 +503,6 @@ mod tests {
     };
     assert_eq!(usage.size, 1024 * 1024 * 50);
     assert_eq!(usage.ref_count, 3);
-  }
-
-  #[test]
-  fn volume_paths_survive_the_round_trip() {
-    for path in ["/", "/readme.md", "/data/conf dir/app.toml"] {
-      assert_eq!(
-        unmounted(&mounted(path)).unwrap().trim_end_matches('/'),
-        path.trim_end_matches('/')
-      );
-    }
-    assert_eq!(mounted("/readme.md"), "/data/readme.md");
-    assert_eq!(unmounted("/data").as_deref(), Some("/"));
-    assert_eq!(unmounted("/etc/passwd"), None);
-    assert_eq!(unmounted("/database"), None);
   }
 
   #[test]

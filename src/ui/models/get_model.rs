@@ -23,7 +23,11 @@ struct GetModel {
 impl GetModel {
   fn new(runners: Vec<RunnerKind>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
     let name = cx.new(|cx| InputState::new(window, cx).placeholder("ai/smollm2"));
-    name.update(cx, |input, cx| input.focus(window, cx));
+    // The dialog takes the focus when it opens.
+    let first = name.clone();
+    window.defer(cx, move |window, cx| {
+      first.update(cx, |input, cx| input.focus(window, cx));
+    });
     let catalog = services::list_model_catalog(cx);
     Self {
       runners,
