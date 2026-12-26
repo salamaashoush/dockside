@@ -15,7 +15,6 @@ use dockside_core::files::FileEntry;
 use gpui_kit::component::{Icon, IconName, WindowExt};
 use gpui_kit::{App, ClipboardItem, SharedString, Task, Window, prelude::*};
 
-use self::host_dialog::HostDialog;
 use self::machine_dialog::MachineDialog;
 use self::stats::StatsPane;
 use crate::assets::AppIcon;
@@ -122,13 +121,6 @@ fn open_dialog(
     .show(form, window, cx);
 }
 
-fn configure_host(host: &DockerHostInfo, window: &mut Window, cx: &mut App) {
-  let form = cx.new(|cx| HostDialog::new(host.clone(), window, cx));
-  DialogShell::new("Docker engine settings")
-    .width(650.)
-    .show(form, window, cx);
-}
-
 fn host_sections(host: &DockerHostInfo) -> Vec<Section> {
   let count = |label, n: u64, tone| (label, i64::try_from(n).unwrap_or(i64::MAX), tone);
   vec![
@@ -232,11 +224,10 @@ fn summary(script: &str) -> &str {
     .unwrap_or("empty")
 }
 
-fn host_actions(host: &DockerHostInfo) -> Vec<Action> {
-  let host = host.clone();
+fn host_actions() -> Vec<Action> {
   vec![
-    Action::new("Settings…", AppIcon::Edit, move |window, cx| {
-      configure_host(&host, window, cx);
+    Action::new("Settings…", AppIcon::Edit, |window, cx| {
+      host_dialog::open(window, cx);
     })
     .prominent(),
     Action::new("Restart Docker", AppIcon::Restart, |_, cx| {
@@ -469,8 +460,8 @@ impl Resource for Machine {
 
   fn actions(&self, cx: &App) -> Vec<Action> {
     match self {
-      Self::Host(host) => {
-        let mut actions = host_actions(host);
+      Self::Host(_) => {
+        let mut actions = host_actions();
         if services::active_machine(cx) != Some(MachineId::Host) {
           actions.insert(
             0,

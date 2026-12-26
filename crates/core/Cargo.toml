@@ -28,6 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde-saphyr = "3.2"
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = "0.4"
+tempfile = "3.27.0"
 tokio = { version = "1", features = ["full", "process"] }
 tracing = "0.1"
 url = "2.5"
@@ -35,6 +36,3 @@ which = "8"
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tempfile = "3.27.0"

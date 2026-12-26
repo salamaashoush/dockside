@@ -12,7 +12,7 @@ mod sparkline;
 mod spinning_icon;
 
 pub use context_selector::render_context_selector;
-pub use form::{choice_field, form_field, form_section, switch_field, text_field};
+pub use form::{choice_field, form_field, form_row, form_rows, form_section, switch_field, text_field};
 pub use install_hint::{render_error_panel, render_install_hint};
 pub use k8s_header::{header_title, render_k8s_header, render_page_header};
 pub use kv_create_form::{KvCreateDialog, KvResourceKind};

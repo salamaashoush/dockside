@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 
+use dockside_core::colima::Machine;
 use dockside_core::docker::{
-  ContainerInfo, ContainerState, ImageInfo, IpamConfig, IpamInfo, NetworkContainer, NetworkInfo, PortMapping,
-  VolumeInfo, VolumeUsage,
+  ContainerInfo, ContainerState, DockerHostInfo, ImageInfo, IpamConfig, IpamInfo, NetworkContainer, NetworkInfo,
+  PortMapping, VolumeInfo, VolumeUsage,
 };
 use dockside_core::kubernetes::{
   Age, ConfigMapInfo, CronJobInfo, DaemonSetInfo, DeploymentInfo, IngressInfo, JobInfo, KubeContextInfo, NamespaceInfo,
@@ -354,6 +355,10 @@ fn load_cluster(cx: &mut App) {
         .to_vec(),
     );
     state.set_selected_namespace("all".into());
+    let host = host();
+    state.set_host(Some(Machine::Host(host.clone())));
+    state.docker_info = Some(host);
+    state.machines_state = LoadState::Loaded;
     state.set_k8s_available(true);
     state.set_pod_metrics(
       [
@@ -531,4 +536,26 @@ pub fn load(cx: &mut App) {
   settings_state(cx).update(cx, |state, _| state.settings.kubernetes_enabled = true);
   load_docker(cx);
   load_cluster(cx);
+}
+
+fn host() -> DockerHostInfo {
+  DockerHostInfo {
+    name: "workstation".into(),
+    os: "Ubuntu 26.04 LTS".into(),
+    kernel: "7.0.0-14-generic".into(),
+    arch: "x86_64".into(),
+    cpus: 16,
+    memory: 64 << 30,
+    docker_version: "29.1.3".into(),
+    api_version: "1.52".into(),
+    storage_driver: "overlayfs".into(),
+    docker_root: "/var/lib/docker".into(),
+    containers_total: 6,
+    containers_running: 5,
+    containers_paused: 0,
+    containers_stopped: 1,
+    images: 4,
+    runtime: "runc".into(),
+    docker_socket: "/var/run/docker.sock".into(),
+  }
 }

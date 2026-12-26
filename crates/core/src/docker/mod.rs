@@ -1,6 +1,7 @@
 mod client;
 mod compose;
 mod containers;
+mod daemon_config;
 mod images;
 mod model_runner;
 mod networks;
@@ -13,6 +14,7 @@ mod watch;
 pub use client::*;
 pub use compose::*;
 pub use containers::*;
+pub use daemon_config::{DaemonConfig, DaemonConfigFile};
 pub use images::*;
 pub use model_runner::*;
 pub use networks::*;

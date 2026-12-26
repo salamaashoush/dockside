@@ -199,47 +199,6 @@ pub fn find_docker_distro() -> Option<WslDistro> {
     .find(|d| d.version == 2 && d.docker_port.is_some())
 }
 
-/// Spawn a TCP relay for Docker socket in WSL2
-///
-/// This creates a socat relay that forwards TCP connections to the Docker socket.
-/// Useful when Docker isn't configured to listen on TCP directly.
-///
-/// # Arguments
-///
-/// * `distro` - WSL2 distribution name
-/// * `port` - TCP port to listen on
-///
-/// # Errors
-///
-/// Returns an error if the relay process fails to spawn.
-pub fn spawn_docker_relay(distro: &str, port: u16) -> Result<std::process::Child> {
-  // Check if socat is installed
-  let socat_check = Command::new("wsl.exe")
-    .args(["-d", distro, "-e", "which", "socat"])
-    .output()?;
-
-  if !socat_check.status.success() {
-    return Err(anyhow!(
-      "socat is not installed in {distro}. Install it with: wsl -d {distro} -e sudo apt install socat"
-    ));
-  }
-
-  // Spawn socat relay in background
-  let child = Command::new("wsl.exe")
-    .args([
-      "-d",
-      distro,
-      "-e",
-      "socat",
-      &format!("TCP-LISTEN:{port},fork,bind=0.0.0.0"),
-      "UNIX-CONNECT:/var/run/docker.sock",
-    ])
-    .spawn()
-    .map_err(|e| anyhow!("Failed to spawn socat relay: {e}"))?;
-
-  Ok(child)
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;

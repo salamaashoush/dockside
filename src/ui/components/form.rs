@@ -8,7 +8,9 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::component::{Sizable, h_flex, v_flex};
-use gpui_kit::{App, Div, Entity, IntoElement, ParentElement, Styled, Window, div, prelude::FluentBuilder, px};
+use gpui_kit::{
+  AnyElement, App, Div, Entity, IntoElement, ParentElement, Styled, Window, div, prelude::FluentBuilder, px,
+};
 
 /// A labelled form field: `label` (xs, muted) stacked above `control`,
 /// full width. Optional `hint` renders muted under the control.
@@ -93,4 +95,40 @@ pub fn form_section(title: impl Into<String>, cx: &App) -> impl IntoElement {
     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
     .text_color(colors.foreground)
     .child(title.into())
+}
+
+/// One line: what it is on the left, what to do about it on the right.
+pub fn form_row(label: &'static str, hint: &'static str, control: AnyElement, cx: &App) -> Div {
+  v_flex().px_3().py_2p5().gap_1().child(
+    h_flex()
+      .gap_6()
+      .justify_between()
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(div().text_sm().child(label))
+          .when(!hint.is_empty(), |el| {
+            el.child(div().text_xs().text_color(cx.theme().muted_foreground).child(hint))
+          }),
+      )
+      .child(div().flex_shrink_0().child(control)),
+  )
+}
+
+/// [`form_row`]s in a frame of their own.
+pub fn form_rows(title: &'static str, rows: Vec<Div>, cx: &App) -> Div {
+  let border = cx.theme().border;
+  v_flex().gap_2().child(crate::ui::resource::section_title(title)).child(
+    v_flex()
+      .border_1()
+      .border_color(border)
+      .rounded(cx.theme().radius)
+      .children(
+        rows
+          .into_iter()
+          .enumerate()
+          .map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(border))),
+      ),
+  )
 }

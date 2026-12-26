@@ -23,8 +23,7 @@ use gpui_kit::{
 };
 
 use self::fields::{Control, Setting, Tab, sections};
-use super::components::render_page_header;
-use super::resource::section_title;
+use super::components::{form_row, form_rows, render_page_header};
 use super::shell::DialogShell;
 use crate::assets::AppIcon;
 use crate::services;
@@ -286,11 +285,11 @@ impl SettingsView {
     let is_locked = title == dns::PORTS && settings_state(cx).read(cx).settings.dns_enabled;
     let rows = settings.iter().map(|setting| {
       let control = self.render_control(setting, is_locked, cx);
-      row(setting.label, setting.hint, control, cx).when_some(self.errors.get(setting.label), |el, why| {
+      form_row(setting.label, setting.hint, control, cx).when_some(self.errors.get(setting.label), |el, why| {
         el.child(div().text_sm().text_color(cx.theme().danger).child(why.clone()))
       })
     });
-    section(title, rows.collect(), cx)
+    form_rows(title, rows.collect(), cx)
   }
 
   fn render_colima_extras(&self, cx: &Context<'_, Self>) -> Div {
@@ -317,56 +316,21 @@ impl SettingsView {
       .text_color(cx.theme().muted_foreground)
       .child(self.downloads.clone());
     let rows = vec![
-      row(
+      form_row(
         "Template",
         "The configuration file new machines start from.",
         edit.into_any_element(),
         cx,
       ),
-      row(
+      form_row(
         "Unused downloads",
         "Disk images Colima keeps for the next machine.",
         h_flex().gap_3().child(size).child(delete).into_any_element(),
         cx,
       ),
     ];
-    section("Files", rows, cx)
+    form_rows("Files", rows, cx)
   }
-}
-
-/// One line: what it is on the left, what to do about it on the right.
-fn row(label: &'static str, hint: &'static str, control: AnyElement, cx: &App) -> Div {
-  v_flex().px_3().py_2p5().gap_1().child(
-    h_flex()
-      .gap_6()
-      .justify_between()
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(div().text_sm().child(label))
-          .when(!hint.is_empty(), |el| {
-            el.child(div().text_xs().text_color(cx.theme().muted_foreground).child(hint))
-          }),
-      )
-      .child(div().flex_shrink_0().child(control)),
-  )
-}
-
-fn section(title: &'static str, rows: Vec<Div>, cx: &App) -> Div {
-  let border = cx.theme().border;
-  v_flex().gap_2().child(section_title(title)).child(
-    v_flex()
-      .border_1()
-      .border_color(border)
-      .rounded(cx.theme().radius)
-      .children(
-        rows
-          .into_iter()
-          .enumerate()
-          .map(|(ix, row)| row.when(ix > 0, |row| row.border_t_1().border_color(border))),
-      ),
-  )
 }
 
 fn edit_template(window: &mut Window, cx: &mut App) {

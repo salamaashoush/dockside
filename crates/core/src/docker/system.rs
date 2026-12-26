@@ -47,18 +47,7 @@ pub struct DockerHostInfo {
 impl DockerHostInfo {
   /// Create `DockerHostInfo` from bollard's `SystemInfo`
   #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-  pub fn from_system_info(info: SystemInfo, socket_path: String) -> Self {
-    // Extract API version from server_version if available, otherwise use a default
-    let api_version = info.server_version.as_ref().map_or_else(
-      || "Unknown".to_string(),
-      |v| {
-        // Docker server version like "27.0.3" corresponds to API version
-        // but we don't have direct API version in SystemInfo
-        // We'll use the server version as a fallback
-        format!("1.{}", v.split('.').next().unwrap_or("46"))
-      },
-    );
-
+  pub fn from_system_info(info: SystemInfo, api_version: String, socket_path: String) -> Self {
     Self {
       name: info.name.unwrap_or_else(|| "Docker Host".to_string()),
       os: info.operating_system.unwrap_or_else(|| "Unknown".to_string()),
@@ -124,8 +113,9 @@ impl DockerClient {
   pub async fn get_system_info(&self) -> Result<DockerHostInfo> {
     let docker = self.client()?;
     let info = docker.info().await?;
+    let api_version = docker.version().await?.api_version.unwrap_or_default();
     let socket_path = self.connection_string();
-    Ok(DockerHostInfo::from_system_info(info, socket_path))
+    Ok(DockerHostInfo::from_system_info(info, api_version, socket_path))
   }
 
   /// Delete everything kept from earlier builds that no build uses now.
@@ -376,7 +366,7 @@ mod tests {
       ..Default::default()
     };
 
-    let host = DockerHostInfo::from_system_info(info, "/var/run/docker.sock".to_string());
+    let host = DockerHostInfo::from_system_info(info, "1.43".to_string(), "/var/run/docker.sock".to_string());
     assert_eq!(host.name, "my-host");
     assert_eq!(host.os, "Ubuntu 22.04");
     assert_eq!(host.kernel, "5.15.0");
@@ -390,7 +380,7 @@ mod tests {
   #[test]
   fn test_from_system_info_defaults() {
     let info = SystemInfo::default();
-    let host = DockerHostInfo::from_system_info(info, "/var/run/docker.sock".to_string());
+    let host = DockerHostInfo::from_system_info(info, "1.43".to_string(), "/var/run/docker.sock".to_string());
     assert_eq!(host.name, "Docker Host");
     assert_eq!(host.os, "Unknown");
     assert_eq!(host.cpus, 0);

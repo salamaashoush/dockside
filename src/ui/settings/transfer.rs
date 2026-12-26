@@ -3,9 +3,10 @@
 use gpui_kit::component::{Sizable, button::Button, h_flex};
 use gpui_kit::{Context, Div, PathPromptOptions, prelude::*};
 
-use super::{SettingsView, row, section};
+use super::SettingsView;
 use crate::services;
 use crate::state::{AppSettings, settings_state};
+use crate::ui::components::{form_row, form_rows};
 use crate::ui::destructive::{Prompt, confirm};
 
 const NAME: &str = "dockside-settings.json";
@@ -79,7 +80,7 @@ pub fn render(cx: &Context<'_, SettingsView>) -> Div {
     });
   });
   let rows = vec![
-    row(
+    form_row(
       "Settings file",
       "Includes pins and the addresses of SSH hosts, but no passwords.",
       h_flex()
@@ -90,12 +91,12 @@ pub fn render(cx: &Context<'_, SettingsView>) -> Div {
         .into_any_element(),
       cx,
     ),
-    row(
+    form_row(
       "Start over",
       "Every setting as it was at first.",
       reset.into_any_element(),
       cx,
     ),
   ];
-  section("File", rows, cx)
+  form_rows("File", rows, cx)
 }

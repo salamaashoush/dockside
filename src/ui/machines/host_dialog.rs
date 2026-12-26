@@ -1,808 +1,461 @@
-//! Host Docker daemon configuration dialog
-//!
-//! Settings panel for native Docker on Linux, similar to Docker Desktop.
-//! Allows configuring daemon.json settings with a user-friendly interface.
+//! Settings of the Docker engine on this computer. The form and the file show
+//! the same thing, so what one changes the other has.
 
-use gpui_kit::component::{
-  Disableable, Selectable, Sizable,
-  button::{Button, ButtonVariants},
-  h_flex,
-  input::{Editor, EditorState, Input, InputState},
-  label::Label,
-  scroll::ScrollableElement,
-  switch::Switch,
-  tab::{Tab, TabBar},
-  theme::ActiveTheme,
-  v_flex,
-};
-use gpui_kit::{
-  App, Context, Entity, FocusHandle, Focusable, Hsla, ParentElement, Render, Styled, Window, div, prelude::*, px,
-};
+use std::collections::HashMap;
 
-use dockside_core::docker::DockerHostInfo;
+use dockside_core::docker::{DaemonConfig, DaemonConfigFile};
+use gpui_kit::component::input::{Editor, EditorState, Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, v_flex};
+use gpui_kit::{AnyElement, App, Context, Entity, Render, Subscription, Window, div, prelude::*, rems};
+use serde_json::{Value, json};
 
-/// Tab indices for host dialog
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(usize)]
-pub enum HostDialogTab {
-  #[default]
-  DockerEngine = 0,
-  Registries = 1,
-  Network = 2,
-  Advanced = 3,
+use crate::services;
+use crate::ui::components::{form_row, form_rows};
+use crate::ui::shell::DialogShell;
+
+#[derive(Clone, Copy)]
+enum Kind {
+  /// On or off, and which of them it is when the file doesn't say.
+  Switch(bool),
+  Text,
+  /// Several, separated by commas.
+  List,
+  Number,
 }
 
-impl HostDialogTab {
-  fn all() -> Vec<Self> {
-    vec![Self::DockerEngine, Self::Registries, Self::Network, Self::Advanced]
+struct Field {
+  label: &'static str,
+  hint: &'static str,
+  /// Where the file has it.
+  path: &'static str,
+  placeholder: &'static str,
+  kind: Kind,
+}
+
+const fn field(label: &'static str, hint: &'static str, path: &'static str, kind: Kind) -> Field {
+  Field {
+    label,
+    hint,
+    path,
+    placeholder: "",
+    kind,
+  }
+}
+
+impl Field {
+  const fn like(mut self, placeholder: &'static str) -> Self {
+    self.placeholder = placeholder;
+    self
   }
 
-  fn label(self) -> &'static str {
-    match self {
-      Self::DockerEngine => "Docker Engine",
-      Self::Registries => "Registries",
-      Self::Network => "Network",
-      Self::Advanced => "Advanced",
+  /// What the form shows for what the file says.
+  fn text(&self, config: &DaemonConfig) -> String {
+    match config.get(self.path) {
+      Some(Value::String(text)) => text.clone(),
+      Some(Value::Array(items)) => {
+        let items: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+        items.join(", ")
+      }
+      Some(Value::Number(number)) => number.to_string(),
+      _ => String::new(),
     }
   }
+
+  /// Put `text` where the file has it. Nothing typed takes it out.
+  fn store(&self, text: &str, config: &mut DaemonConfig) -> Result<(), String> {
+    let text = text.trim();
+    let value = match self.kind {
+      _ if text.is_empty() => None,
+      Kind::List => {
+        let items = text.split(',').map(str::trim).filter(|item| !item.is_empty());
+        Some(json!(items.collect::<Vec<_>>()))
+      }
+      Kind::Number => {
+        let number: u32 = text.parse().map_err(|_| format!("{} has to be a number", self.label))?;
+        Some(json!(number))
+      }
+      Kind::Text | Kind::Switch(_) => Some(json!(text)),
+    };
+    config.set(self.path, value);
+    Ok(())
+  }
 }
 
-/// Theme colors struct for passing to helper methods (same pattern as `MachineDialog`)
-#[derive(Clone)]
-struct DialogColors {
-  border: Hsla,
-  foreground: Hsla,
-  muted_foreground: Hsla,
-  sidebar: Hsla,
-  danger: Hsla,
-  success: Hsla,
-  warning: Hsla,
+type Group = (&'static str, &'static [Field]);
+
+const TABS: &[(&str, &[Group])] = &[
+  (
+    "Images",
+    &[
+      (
+        "Registries",
+        &[
+          field(
+            "Mirrors",
+            "Asked for images before Docker Hub.",
+            "registry-mirrors",
+            Kind::List,
+          )
+          .like("https://mirror.example.com"),
+          field(
+            "Insecure registries",
+            "Used without checking who answers. Only for ones on your own network.",
+            "insecure-registries",
+            Kind::List,
+          )
+          .like("registry.example.com:5000"),
+        ],
+      ),
+      (
+        "Transfers",
+        &[
+          field(
+            "Downloads at once",
+            "Layers of one pull.",
+            "max-concurrent-downloads",
+            Kind::Number,
+          )
+          .like("3"),
+          field(
+            "Uploads at once",
+            "Layers of one push.",
+            "max-concurrent-uploads",
+            Kind::Number,
+          )
+          .like("5"),
+        ],
+      ),
+    ],
+  ),
+  (
+    "Network",
+    &[
+      (
+        "Proxy",
+        &[
+          field("HTTP", "", "proxies/http-proxy", Kind::Text).like("http://proxy.example.com:8080"),
+          field("HTTPS", "", "proxies/https-proxy", Kind::Text).like("http://proxy.example.com:8080"),
+          field(
+            "Not for",
+            "Hosts the engine reaches directly.",
+            "proxies/no-proxy",
+            Kind::Text,
+          )
+          .like("localhost,.example.com"),
+        ],
+      ),
+      (
+        "Containers",
+        &[
+          field("Name servers", "Asked by containers.", "dns", Kind::List).like("192.0.2.53"),
+          field(
+            "Forward packets",
+            "Without this containers reach only this computer.",
+            "ip-forward",
+            Kind::Switch(true),
+          ),
+          field(
+            "Manage the firewall",
+            "Without this published ports need rules of your own.",
+            "iptables",
+            Kind::Switch(true),
+          ),
+          field(
+            "Userland proxy",
+            "Lets this computer reach published ports by its own address.",
+            "userland-proxy",
+            Kind::Switch(true),
+          ),
+        ],
+      ),
+    ],
+  ),
+  (
+    "Logs",
+    &[(
+      "Logs of containers",
+      &[
+        field(
+          "Kept by",
+          "Applies to containers created from now on.",
+          "log-driver",
+          Kind::Text,
+        )
+        .like("json-file"),
+        field(
+          "Size of a file",
+          "Without a limit one container can fill the disk.",
+          "log-opts/max-size",
+          Kind::Text,
+        )
+        .like("10m"),
+        field("Files kept", "", "log-opts/max-file", Kind::Text).like("3"),
+      ],
+    )],
+  ),
+  (
+    "Engine",
+    &[(
+      "Engine",
+      &[
+        field(
+          "Keep containers running",
+          "While Docker restarts or is updated.",
+          "live-restore",
+          Kind::Switch(false),
+        ),
+        field(
+          "Wait before killing",
+          "Seconds containers have to end by themselves when Docker stops.",
+          "shutdown-timeout",
+          Kind::Number,
+        )
+        .like("15"),
+        field("Experimental features", "", "experimental", Kind::Switch(false)),
+        field(
+          "Log everything",
+          "For finding out what is wrong.",
+          "debug",
+          Kind::Switch(false),
+        ),
+      ],
+    )],
+  ),
+];
+
+fn all_fields() -> impl Iterator<Item = &'static Field> {
+  let groups = TABS.iter().flat_map(|(_, groups)| groups.iter());
+  groups.flat_map(|(_, fields)| fields.iter())
 }
 
-/// Host Docker configuration dialog
 pub struct HostDialog {
-  focus_handle: FocusHandle,
-  #[allow(dead_code)]
-  host_info: DockerHostInfo,
-  active_tab: HostDialogTab,
-  initialized: bool,
-
-  // Daemon.json editor
-  daemon_json_editor: Option<Entity<EditorState>>,
-  daemon_json_content: String,
-  daemon_json_loading: bool,
-  daemon_json_error: Option<String>,
-  daemon_json_saved: bool,
-
-  // Registries tab
-  insecure_registries_input: Option<Entity<InputState>>,
-  registry_mirrors_input: Option<Entity<InputState>>,
-
-  // Network tab
-  dns_input: Option<Entity<InputState>>,
-  http_proxy_input: Option<Entity<InputState>>,
-  https_proxy_input: Option<Entity<InputState>>,
-  no_proxy_input: Option<Entity<InputState>>,
-
-  // Advanced settings (from daemon.json)
-  experimental: bool,
-  debug: bool,
-  live_restore: bool,
-  userland_proxy: bool,
-  ip_forward: bool,
-  iptables: bool,
-
-  // UI state
-  is_saving: bool,
-  is_restarting: bool,
+  file: DaemonConfigFile,
+  config: DaemonConfig,
+  tab: usize,
+  inputs: HashMap<&'static str, Entity<InputState>>,
+  editor: Entity<EditorState>,
+  error: Option<String>,
+  _typed: Vec<Subscription>,
 }
 
 impl HostDialog {
-  pub fn new(host_info: DockerHostInfo, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-    // Load daemon.json synchronously for initial content
-    let (initial_content, parsed_json) = Self::load_daemon_json_sync();
-
-    // Create the editor with initial content
-    let content_for_editor = initial_content.clone();
-    let daemon_json_editor = cx.new(|cx| {
-      EditorState::new(window, cx)
-        .language("json")
-        .line_number(true)
-        .default_value(content_for_editor)
-    });
-
-    let mut this = Self {
-      focus_handle: cx.focus_handle(),
-      host_info,
-      active_tab: HostDialogTab::DockerEngine,
-      initialized: false,
-      daemon_json_editor: Some(daemon_json_editor),
-      daemon_json_content: initial_content,
-      daemon_json_loading: false,
-      daemon_json_error: None,
-      daemon_json_saved: false,
-      insecure_registries_input: None,
-      registry_mirrors_input: None,
-      dns_input: None,
-      http_proxy_input: None,
-      https_proxy_input: None,
-      no_proxy_input: None,
-      experimental: false,
-      debug: false,
-      live_restore: false,
-      userland_proxy: true,
-      ip_forward: true,
-      iptables: true,
-      is_saving: false,
-      is_restarting: false,
-    };
-
-    // Extract settings from parsed JSON
-    if let Some(json) = parsed_json {
-      this.extract_settings_from_json(&json);
-    }
-
-    this
-  }
-
-  fn load_daemon_json_sync() -> (String, Option<serde_json::Value>) {
-    let path = std::path::Path::new("/etc/docker/daemon.json");
-    if path.exists() {
-      match std::fs::read_to_string(path) {
-        Ok(content) => {
-          if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
-            (serde_json::to_string_pretty(&value).unwrap_or(content), Some(value))
-          } else {
-            (content, None)
-          }
-        }
-        Err(_) => ("{}".to_string(), Some(serde_json::json!({}))),
-      }
-    } else {
-      ("{}".to_string(), Some(serde_json::json!({})))
-    }
-  }
-
-  fn extract_settings_from_json(&mut self, json: &serde_json::Value) {
-    self.experimental = json
-      .get("experimental")
-      .and_then(serde_json::Value::as_bool)
-      .unwrap_or(false);
-    self.debug = json.get("debug").and_then(serde_json::Value::as_bool).unwrap_or(false);
-    self.live_restore = json
-      .get("live-restore")
-      .and_then(serde_json::Value::as_bool)
-      .unwrap_or(false);
-    self.userland_proxy = json
-      .get("userland-proxy")
-      .and_then(serde_json::Value::as_bool)
-      .unwrap_or(true);
-    self.ip_forward = json
-      .get("ip-forward")
-      .and_then(serde_json::Value::as_bool)
-      .unwrap_or(true);
-    self.iptables = json
-      .get("iptables")
-      .and_then(serde_json::Value::as_bool)
-      .unwrap_or(true);
-  }
-
-  fn ensure_initialized(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-    if self.initialized || self.daemon_json_loading {
-      return;
-    }
-
-    // Parse current JSON to extract values for form fields
-    let json: serde_json::Value =
-      serde_json::from_str(&self.daemon_json_content).unwrap_or_else(|_| serde_json::json!({}));
-
-    // Initialize registries inputs
-    let registries = json
-      .get("insecure-registries")
-      .and_then(|v| v.as_array())
-      .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
-      .unwrap_or_default();
-    self.insecure_registries_input = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .placeholder("e.g., localhost:5000, 192.168.1.100:5000")
-        .default_value(registries)
-    }));
-
-    let mirrors = json
-      .get("registry-mirrors")
-      .and_then(|v| v.as_array())
-      .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
-      .unwrap_or_default();
-    self.registry_mirrors_input = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .placeholder("e.g., https://mirror.gcr.io")
-        .default_value(mirrors)
-    }));
-
-    // Initialize network inputs
-    let dns = json
-      .get("dns")
-      .and_then(|v| v.as_array())
-      .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
-      .unwrap_or_default();
-    self.dns_input = Some(cx.new(|cx| {
-      InputState::new(window, cx)
-        .placeholder("e.g., 8.8.8.8, 8.8.4.4")
-        .default_value(dns)
-    }));
-
-    self.http_proxy_input = Some(cx.new(|cx| InputState::new(window, cx).placeholder("http://proxy.example.com:8080")));
-
-    self.https_proxy_input =
-      Some(cx.new(|cx| InputState::new(window, cx).placeholder("https://proxy.example.com:8080")));
-
-    self.no_proxy_input =
-      Some(cx.new(|cx| InputState::new(window, cx).placeholder("localhost,127.0.0.1,.example.com")));
-
-    self.initialized = true;
-  }
-
-  fn build_json_from_settings(&self, cx: &App) -> Result<String, String> {
-    // Start with current JSON content or empty object
-    let mut json: serde_json::Value =
-      serde_json::from_str(&self.daemon_json_content).unwrap_or_else(|_| serde_json::json!({}));
-
-    let obj = json.as_object_mut().ok_or("Invalid JSON structure")?;
-
-    // Update registries
-    if let Some(input) = &self.insecure_registries_input {
-      let text = input.read(cx).text().to_string();
-      let registries: Vec<String> = text
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-      if registries.is_empty() {
-        obj.remove("insecure-registries");
-      } else {
-        obj.insert("insecure-registries".to_string(), serde_json::json!(registries));
-      }
-    }
-
-    if let Some(input) = &self.registry_mirrors_input {
-      let text = input.read(cx).text().to_string();
-      let mirrors: Vec<String> = text
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-      if mirrors.is_empty() {
-        obj.remove("registry-mirrors");
-      } else {
-        obj.insert("registry-mirrors".to_string(), serde_json::json!(mirrors));
-      }
-    }
-
-    // Update DNS
-    if let Some(input) = &self.dns_input {
-      let text = input.read(cx).text().to_string();
-      let dns: Vec<String> = text
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-      if dns.is_empty() {
-        obj.remove("dns");
-      } else {
-        obj.insert("dns".to_string(), serde_json::json!(dns));
-      }
-    }
-
-    // Update advanced settings - only add non-default values
-    if self.experimental {
-      obj.insert("experimental".to_string(), serde_json::json!(true));
-    } else {
-      obj.remove("experimental");
-    }
-
-    if self.debug {
-      obj.insert("debug".to_string(), serde_json::json!(true));
-    } else {
-      obj.remove("debug");
-    }
-
-    if self.live_restore {
-      obj.insert("live-restore".to_string(), serde_json::json!(true));
-    } else {
-      obj.remove("live-restore");
-    }
-
-    if self.userland_proxy {
-      obj.remove("userland-proxy");
-    } else {
-      obj.insert("userland-proxy".to_string(), serde_json::json!(false));
-    }
-
-    if self.ip_forward {
-      obj.remove("ip-forward");
-    } else {
-      obj.insert("ip-forward".to_string(), serde_json::json!(false));
-    }
-
-    if self.iptables {
-      obj.remove("iptables");
-    } else {
-      obj.insert("iptables".to_string(), serde_json::json!(false));
-    }
-
-    serde_json::to_string_pretty(&json).map_err(|e| format!("Failed to serialize: {e}"))
-  }
-
-  fn save_config(&mut self, restart: bool, cx: &mut Context<'_, Self>) {
-    self.is_saving = true;
-    self.daemon_json_error = None;
-    self.daemon_json_saved = false;
-    cx.notify();
-
-    // Get content from editor if on Docker Engine tab, otherwise build from settings
-    let content = if self.active_tab == HostDialogTab::DockerEngine {
-      if let Some(editor) = &self.daemon_json_editor {
-        editor.read(cx).text().to_string()
-      } else {
-        self.daemon_json_content.clone()
-      }
-    } else {
-      match self.build_json_from_settings(cx) {
-        Ok(json) => json,
-        Err(e) => {
-          self.daemon_json_error = Some(e);
-          self.is_saving = false;
-          cx.notify();
+  fn new(file: DaemonConfigFile, config: DaemonConfig, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    let mut inputs = HashMap::new();
+    let mut typed = Vec::new();
+    for field in all_fields().filter(|field| !matches!(field.kind, Kind::Switch(_))) {
+      let input = cx.new(|cx| {
+        InputState::new(window, cx)
+          .placeholder(field.placeholder)
+          .default_value(field.text(&config))
+      });
+      typed.push(cx.subscribe(&input, |this, input, event, cx| {
+        if !matches!(event, InputEvent::Change) {
           return;
         }
-      }
-    };
+        let field = all_fields().find(|field| this.inputs.get(field.path) == Some(&input));
+        if let Some(field) = field {
+          this.error = field.store(&input.read(cx).value(), &mut this.config).err();
+          cx.notify();
+        }
+      }));
+      inputs.insert(field.path, input);
+    }
+    let editor = cx.new(|cx| {
+      EditorState::new(window, cx)
+        .language("json")
+        .default_value(config.to_text())
+    });
+    Self {
+      file,
+      config,
+      tab: 0,
+      inputs,
+      editor,
+      error: None,
+      _typed: typed,
+    }
+  }
 
-    cx.spawn(async move |this, cx| {
-      let result = cx
-        .background_executor()
-        .spawn(async move {
-          // Validate JSON
-          if let Err(e) = serde_json::from_str::<serde_json::Value>(&content) {
-            return Err(format!("Invalid JSON: {e}"));
-          }
+  fn shows_file(&self) -> bool {
+    self.tab == TABS.len()
+  }
 
-          // Write to daemon.json using sudo tee
-          let mut child = std::process::Command::new("sudo")
-            .args(["tee", "/etc/docker/daemon.json"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Failed to start sudo: {e}"))?;
-
-          {
-            use std::io::Write;
-            let stdin = child.stdin.as_mut().ok_or("Failed to open stdin")?;
-            stdin
-              .write_all(content.as_bytes())
-              .map_err(|e| format!("Failed to write: {e}"))?;
-          }
-
-          let status = child.wait().map_err(|e| format!("Failed to wait: {e}"))?;
-          if !status.success() {
-            return Err("sudo tee failed - check permissions".to_string());
-          }
-
-          Ok(content)
-        })
-        .await;
-
-      let _ = this.update(cx, |this, cx| {
-        this.is_saving = false;
-        match result {
-          Ok(content) => {
-            this.daemon_json_saved = true;
-            this.daemon_json_content = content;
-            if restart {
-              this.restart_docker(cx);
-            }
-          }
-          Err(e) => {
-            this.daemon_json_error = Some(e);
+  /// Take over what was written in the file's editor. Fails while it is
+  /// broken, which has to be put right first.
+  fn take_file(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> bool {
+    let text = self.editor.read(cx).value();
+    match DaemonConfig::parse(&text) {
+      Ok(config) => {
+        self.config = config;
+        self.error = None;
+        for field in all_fields() {
+          if let Some(input) = self.inputs.get(field.path) {
+            let text = field.text(&self.config);
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
           }
         }
+        true
+      }
+      Err(err) => {
+        self.error = Some(format!("The file isn't right yet: {err:#}"));
         cx.notify();
-      });
-    })
-    .detach();
+        false
+      }
+    }
   }
 
-  fn restart_docker(&mut self, cx: &mut Context<'_, Self>) {
-    self.is_restarting = true;
+  fn open_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
+    if self.shows_file() && tab != self.tab && !self.take_file(window, cx) {
+      return;
+    }
+    if tab == TABS.len() && !self.shows_file() {
+      let text = self.config.to_text();
+      self.editor.update(cx, |editor, cx| editor.set_value(text, window, cx));
+    }
+    self.tab = tab;
     cx.notify();
-
-    cx.spawn(async move |this, cx| {
-      let _ = cx
-        .background_executor()
-        .spawn(async {
-          std::process::Command::new("sudo")
-            .args(["systemctl", "restart", "docker"])
-            .output()
-        })
-        .await;
-
-      // Wait a moment for Docker to restart
-      cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
-
-      let _ = this.update(cx, |this, cx| {
-        this.is_restarting = false;
-        cx.notify();
-      });
-    })
-    .detach();
   }
 
-  // Helper to render form rows (same pattern as MachineDialog)
-  fn render_form_row(
-    label: &'static str,
-    description: &'static str,
-    content: impl IntoElement,
-    colors: &DialogColors,
-  ) -> gpui_kit::Div {
-    h_flex()
-      .w_full()
-      .py(px(12.))
-      .px(px(16.))
-      .justify_between()
-      .items_center()
-      .border_b_1()
-      .border_color(colors.border)
-      .child(
-        v_flex()
-          .gap(px(2.))
-          .child(Label::new(label).text_color(colors.foreground))
-          .child(div().text_xs().text_color(colors.muted_foreground).child(description)),
-      )
-      .child(content)
-  }
-
-  fn render_section_header(title: &'static str, colors: &DialogColors) -> gpui_kit::Div {
-    div()
-      .w_full()
-      .py(px(8.))
-      .px(px(16.))
-      .bg(colors.sidebar)
-      .child(div().text_xs().text_color(colors.muted_foreground).child(title))
-  }
-
-  fn render_docker_engine_tab(&self, colors: &DialogColors) -> impl IntoElement {
-    let editor_view = if let Some(ref editor) = self.daemon_json_editor {
-      div()
-        .h(px(350.))
-        .child(Editor::new(editor).w_full().h_full())
-        .into_any_element()
-    } else {
-      div()
-        .h(px(350.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(colors.muted_foreground)
-        .child("Loading daemon.json...")
-        .into_any_element()
+  fn save(&mut self, restart: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+    if self.shows_file() && !self.take_file(window, cx) {
+      return;
+    }
+    if self.error.is_some() {
+      return;
+    }
+    let handle = window.window_handle();
+    let close = move |is_saved: bool, cx: &mut App| {
+      if is_saved {
+        let _ = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+      }
     };
+    services::save_daemon_config(self.file.clone(), self.config.clone(), restart, close, cx);
+  }
 
-    v_flex()
-      .w_full()
-      .gap(px(8.))
-      .p(px(16.))
-      .child(
+  fn render_field(&self, field: &'static Field, cx: &Context<'_, Self>) -> gpui_kit::Div {
+    let control: AnyElement = match field.kind {
+      Kind::Switch(default) => {
+        let is_on = self.config.get(field.path).and_then(Value::as_bool).unwrap_or(default);
+        Switch::new(field.path)
+          .accessibility_label(field.label)
+          .checked(is_on)
+          .on_click(cx.listener(move |this, on: &bool, _, cx| {
+            this.config.set(field.path, (*on != default).then(|| json!(on)));
+            cx.notify();
+          }))
+          .into_any_element()
+      }
+      Kind::Text | Kind::List | Kind::Number => {
+        let input = self.inputs.get(field.path);
         div()
-          .text_sm()
-          .text_color(colors.muted_foreground)
-          .child("Configure the Docker daemon by editing the JSON below."),
-      )
-      .child(editor_view)
-  }
-
-  fn render_registries_tab(&self, colors: &DialogColors) -> impl IntoElement {
-    v_flex()
-      .w_full()
-      .child(Self::render_section_header("Insecure Registries", colors))
-      .child(
-        v_flex()
-          .w_full()
-          .gap(px(8.))
-          .p(px(16.))
-          .child(
-            div()
-              .text_sm()
-              .text_color(colors.muted_foreground)
-              .child("Allow Docker to pull from registries without TLS verification. Comma-separated list."),
-          )
-          .when_some(self.insecure_registries_input.clone(), |el, input| {
-            el.child(Input::new(&input).w_full())
-          }),
-      )
-      .child(Self::render_section_header("Registry Mirrors", colors))
-      .child(
-        v_flex()
-          .w_full()
-          .gap(px(8.))
-          .p(px(16.))
-          .child(
-            div()
-              .text_sm()
-              .text_color(colors.muted_foreground)
-              .child("Mirror registries to use when pulling images. Comma-separated list of URLs."),
-          )
-          .when_some(self.registry_mirrors_input.clone(), |el, input| {
-            el.child(Input::new(&input).w_full())
-          }),
-      )
-  }
-
-  fn render_network_tab(&self, colors: &DialogColors, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    v_flex()
-      .w_full()
-      .child(Self::render_section_header("DNS", colors))
-      .child(
-        v_flex()
-          .w_full()
-          .gap(px(8.))
-          .p(px(16.))
-          .child(
-            div()
-              .text_sm()
-              .text_color(colors.muted_foreground)
-              .child("Custom DNS servers for containers. Comma-separated list."),
-          )
-          .when_some(self.dns_input.clone(), |el, input| {
-            el.child(Input::new(&input).w_full())
-          }),
-      )
-      .child(Self::render_section_header("Proxy Configuration", colors))
-      .child(
-        v_flex()
-          .w_full()
-          .gap(px(8.))
-          .p(px(16.))
-          .child(Self::render_form_row(
-            "HTTP Proxy",
-            "Proxy for HTTP connections",
-            div().w(px(250.)).when_some(self.http_proxy_input.clone(), |el, input| {
-              el.child(Input::new(&input).small().w_full())
-            }),
-            colors,
-          ))
-          .child(Self::render_form_row(
-            "HTTPS Proxy",
-            "Proxy for HTTPS connections",
-            div()
-              .w(px(250.))
-              .when_some(self.https_proxy_input.clone(), |el, input| {
-                el.child(Input::new(&input).small().w_full())
-              }),
-            colors,
-          ))
-          .child(Self::render_form_row(
-            "No Proxy",
-            "Hosts to bypass proxy",
-            div().w(px(250.)).when_some(self.no_proxy_input.clone(), |el, input| {
-              el.child(Input::new(&input).small().w_full())
-            }),
-            colors,
-          )),
-      )
-      .child(Self::render_section_header("Network Options", colors))
-      .child(Self::render_form_row(
-        "IP Forwarding",
-        "Enable IP forwarding for containers",
-        Switch::new("ip-forward").checked(self.ip_forward).on_click(cx.listener(
-          |this, checked: &bool, _window, cx| {
-            this.ip_forward = *checked;
-            cx.notify();
-          },
-        )),
-        colors,
-      ))
-      .child(Self::render_form_row(
-        "iptables",
-        "Allow Docker to add iptables rules",
-        Switch::new("iptables")
-          .checked(self.iptables)
-          .on_click(cx.listener(|this, checked: &bool, _window, cx| {
-            this.iptables = *checked;
-            cx.notify();
-          })),
-        colors,
-      ))
-      .child(Self::render_form_row(
-        "Userland Proxy",
-        "Use userland proxy for loopback traffic",
-        Switch::new("userland-proxy")
-          .checked(self.userland_proxy)
-          .on_click(cx.listener(|this, checked: &bool, _window, cx| {
-            this.userland_proxy = *checked;
-            cx.notify();
-          })),
-        colors,
-      ))
-  }
-
-  fn render_advanced_tab(&self, colors: &DialogColors, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    v_flex()
-      .w_full()
-      .child(Self::render_section_header("Features", colors))
-      .child(Self::render_form_row(
-        "Experimental Features",
-        "Enable experimental Docker features",
-        Switch::new("experimental")
-          .checked(self.experimental)
-          .on_click(cx.listener(|this, checked: &bool, _window, cx| {
-            this.experimental = *checked;
-            cx.notify();
-          })),
-        colors,
-      ))
-      .child(Self::render_form_row(
-        "Live Restore",
-        "Keep containers running during daemon downtime",
-        Switch::new("live-restore")
-          .checked(self.live_restore)
-          .on_click(cx.listener(|this, checked: &bool, _window, cx| {
-            this.live_restore = *checked;
-            cx.notify();
-          })),
-        colors,
-      ))
-      .child(Self::render_form_row(
-        "Debug Mode",
-        "Enable debug-level logging",
-        Switch::new("debug")
-          .checked(self.debug)
-          .on_click(cx.listener(|this, checked: &bool, _window, cx| {
-            this.debug = *checked;
-            cx.notify();
-          })),
-        colors,
-      ))
-      .child(
-        div().w_full().p(px(16.)).child(
-          div()
-            .w_full()
-            .p(px(12.))
-            .rounded(px(6.))
-            .bg(colors.sidebar)
-            .text_xs()
-            .text_color(colors.muted_foreground)
-            .child("Changes require Docker daemon restart to take effect."),
-        ),
-      )
-  }
-
-  fn render_footer(&self, colors: &DialogColors, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let has_error = self.daemon_json_error.is_some();
-    let is_saved = self.daemon_json_saved;
-    let is_saving = self.is_saving;
-    let is_restarting = self.is_restarting;
-
-    h_flex()
-      .w_full()
-      .flex_shrink_0()
-      .px(px(16.))
-      .py(px(12.))
-      .border_t_1()
-      .border_color(colors.border)
-      .justify_between()
-      .items_center()
-      // Status messages
-      .child(
-        div()
-          .flex_1()
-          .when(has_error, |el| {
-            let error = self.daemon_json_error.clone().unwrap_or_default();
-            el.child(div().text_sm().text_color(colors.danger).child(format!("Error: {error}")))
-          })
-          .when(is_saved && !has_error, |el| {
-            el.child(div().text_sm().text_color(colors.success).child("Configuration saved"))
-          })
-          .when(is_restarting, |el| {
-            el.child(div().text_sm().text_color(colors.warning).child("Restarting Docker daemon..."))
-          }),
-      )
-      // Buttons
-      .child(
-        h_flex()
-          .gap(px(8.))
-          .child(
-            Button::new("apply")
-              .label(if is_saving { "Saving..." } else { "Apply" })
-              .primary()
-              .disabled(is_saving || is_restarting)
-              .on_click(cx.listener(|this, _, _, cx| {
-                this.save_config(false, cx);
-              })),
-          )
-          .child(
-            Button::new("apply-restart")
-              .label("Apply & Restart")
-              .ghost()
-              .disabled(is_saving || is_restarting)
-              .on_click(cx.listener(|this, _, _, cx| {
-                this.save_config(true, cx);
-              })),
-          ),
-      )
-  }
-}
-
-impl Focusable for HostDialog {
-  fn focus_handle(&self, _cx: &App) -> FocusHandle {
-    self.focus_handle.clone()
+          .w(rems(17.))
+          .children(input.map(|input| Input::new(input).aria_label(field.label).small()))
+          .into_any_element()
+      }
+    };
+    form_row(field.label, field.hint, control, cx)
   }
 }
 
 impl Render for HostDialog {
-  fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    // Initialize other inputs once loading is complete
-    self.ensure_initialized(window, cx);
-
-    let theme_colors = cx.theme().colors;
-    let colors = DialogColors {
-      border: theme_colors.border,
-      foreground: theme_colors.foreground,
-      muted_foreground: theme_colors.muted_foreground,
-      sidebar: theme_colors.sidebar,
-      danger: theme_colors.danger,
-      success: theme_colors.success,
-      warning: theme_colors.warning,
+  fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    let labels = TABS.iter().map(|(label, _)| *label).chain(["File"]);
+    let tabs = TabBar::new("engine-tabs")
+      .underline()
+      .selected_index(self.tab)
+      .children(labels.map(|label| Tab::new().label(label)))
+      .on_click(cx.listener(|this, ix: &usize, window, cx| this.open_tab(*ix, window, cx)));
+    let content = match TABS.get(self.tab) {
+      Some((_, groups)) => {
+        let groups = groups.iter().map(|(title, fields)| {
+          let rows = fields.iter().map(|field| self.render_field(field, cx));
+          form_rows(title, rows.collect(), cx)
+        });
+        v_flex().gap_5().children(groups).into_any_element()
+      }
+      None => v_flex()
+        .size_full()
+        .gap_2()
+        .child(
+          div()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(self.file.path().display().to_string()),
+        )
+        .child(div().flex_1().min_h_0().child(Editor::new(&self.editor).size_full()))
+        .into_any_element(),
     };
-
-    let current_tab = self.active_tab;
-
     v_flex()
-      .track_focus(&self.focus_handle)
-      .w_full()
-      .h(px(480.))
-      .overflow_hidden()
-      // Tab bar
+      .gap_4()
+      .child(tabs)
       .child(
         div()
-          .w_full()
-          .flex_shrink_0()
-          .border_b_1()
-          .border_color(colors.border)
-          .child(
-            TabBar::new("host-dialog-tabs").children(HostDialogTab::all().into_iter().map(|tab| {
-              Tab::new()
-                .label(tab.label())
-                .selected(current_tab == tab)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                  this.active_tab = tab;
-                  cx.notify();
-                }))
-            })),
-          ),
-      )
-      // Tab content
-      .child(
-        div()
-          .id("host-dialog-content")
-          .w_full()
-          .flex_1()
-          .min_h_0()
+          .id("engine-settings")
+          .h(rems(26.))
           .overflow_y_scrollbar()
-          .when(current_tab == HostDialogTab::DockerEngine, |el| {
-            el.child(self.render_docker_engine_tab(&colors))
-          })
-          .when(current_tab == HostDialogTab::Registries, |el| {
-            el.child(self.render_registries_tab(&colors))
-          })
-          .when(current_tab == HostDialogTab::Network, |el| {
-            el.child(self.render_network_tab(&colors, cx))
-          })
-          .when(current_tab == HostDialogTab::Advanced, |el| {
-            el.child(self.render_advanced_tab(&colors, cx))
-          }),
+          .child(content),
       )
-      // Footer
-      .child(self.render_footer(&colors, cx))
+      .children(
+        self
+          .error
+          .clone()
+          .map(|error| div().text_sm().text_color(cx.theme().danger).child(error)),
+      )
+  }
+}
+
+pub fn open(window: &mut Window, cx: &mut App) {
+  let file = services::daemon_config_file(cx);
+  let config = file.read().and_then(|text| DaemonConfig::parse(&text));
+  let config = match config {
+    Ok(config) => config,
+    Err(err) => {
+      // Starting from nothing would throw away what is in there.
+      let path = file.path().display();
+      services::report_failure(format!("Put {path} right by hand first: {err:#}"), cx);
+      return;
+    }
+  };
+  let form = cx.new(|cx| HostDialog::new(file, config, window, cx));
+  let (saved, restarted) = (form.clone(), form.clone());
+  DialogShell::new("Docker engine settings")
+    .width(680.)
+    .other("Save", move |window, cx| {
+      saved.update(cx, |form, cx| form.save(false, window, cx));
+    })
+    .confirm("Save and restart", move |window, cx| {
+      restarted.update(cx, |form, cx| form.save(true, window, cx));
+    })
+    .show(form, window, cx);
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn fields_give_back_what_they_store() {
+    for field in all_fields() {
+      let typed = match field.kind {
+        Kind::Switch(_) => continue,
+        Kind::Number => "7",
+        Kind::Text => "10m",
+        Kind::List => "a.example.com, b.example.com",
+      };
+      let mut config = DaemonConfig::default();
+      field.store(typed, &mut config).unwrap();
+      assert_eq!(field.text(&config), typed, "{}", field.label);
+      field.store(" ", &mut config).unwrap();
+      assert_eq!(config, DaemonConfig::default(), "{}", field.label);
+    }
+  }
+
+  #[test]
+  fn a_number_has_to_be_one() {
+    let field = all_fields().find(|field| matches!(field.kind, Kind::Number)).unwrap();
+    assert!(field.store("many", &mut DaemonConfig::default()).is_err());
   }
 }

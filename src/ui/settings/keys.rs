@@ -3,10 +3,11 @@
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button, h_flex};
 use gpui_kit::{Context, Div, Keystroke, div, prelude::*};
 
-use super::{SettingsView, row, section};
+use super::SettingsView;
 use crate::keybindings::{GROUPS, Shortcut, choose, rebind, shortcuts};
 use crate::services;
 use crate::state::settings_state;
+use crate::ui::components::{form_row, form_rows};
 use crate::ui::shortcuts::key_cap;
 
 impl SettingsView {
@@ -21,7 +22,7 @@ impl SettingsView {
         shortcut.group == *group && is_first
       });
       let rows = rows.map(|shortcut| self.render_key(shortcut, cx)).collect();
-      section(group, rows, cx)
+      form_rows(group, rows, cx)
     });
     groups.collect()
   }
@@ -72,7 +73,7 @@ impl SettingsView {
             .on_click(cx.listener(move |this, _, _, cx| this.record(what, cx))),
         )
     };
-    row(what, "", control.into_any_element(), cx).when_some(self.errors.get(what), |el, why| {
+    form_row(what, "", control.into_any_element(), cx).when_some(self.errors.get(what), |el, why| {
       el.child(div().text_sm().text_color(cx.theme().danger).child(why.clone()))
     })
   }

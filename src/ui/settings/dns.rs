@@ -4,10 +4,9 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Sizable, button::Button, h_flex};
 use gpui_kit::{AnyElement, App, Div, SharedString, div, prelude::*};
 
-use super::{row, section};
 use crate::services;
 use crate::state::settings_state;
-use crate::ui::components::{Tone, status_dot};
+use crate::ui::components::{Tone, form_row, form_rows, status_dot};
 use crate::ui::destructive::{Prompt, confirm};
 
 /// The section that can't change while local DNS runs.
@@ -74,21 +73,21 @@ pub fn render_status(cx: &App) -> Div {
       confirm(prompt, window, cx, |_, cx| services::uninstall_local_dns(cx));
     });
   let mut rows = vec![
-    row(
+    form_row(
       "Names for containers",
       "Reach every container by name, over HTTPS too. Turning it on asks for your password once.",
       switch.into_any_element(),
       cx,
     ),
-    row("Name server", "", resolver, cx),
-    row("Web proxy", "", web, cx),
-    row(
+    form_row("Name server", "", resolver, cx),
+    form_row("Web proxy", "", web, cx),
+    form_row(
       "Certificate",
       "Lets browsers trust these names over HTTPS.",
       installed(services::is_local_ca_installed(), cx),
       cx,
     ),
-    row(
+    form_row(
       "Addresses without a port",
       "Sends ports 80 and 443 to the web proxy.",
       installed(services::has_low_ports_grant(), cx),
@@ -96,14 +95,14 @@ pub fn render_status(cx: &App) -> Div {
     ),
   ];
   if is_enabled || services::is_local_ca_installed() || services::has_low_ports_grant() {
-    rows.push(row(
+    rows.push(form_row(
       "Installation",
       "",
       h_flex().gap_2().child(repair).child(uninstall).into_any_element(),
       cx,
     ));
   }
-  let card = section("Local DNS", rows, cx);
+  let card = form_rows("Local DNS", rows, cx);
   card.when(proxy.restart_required(), |el| {
     el.child(
       div()
@@ -137,5 +136,5 @@ pub fn render_routes(cx: &App) -> Option<Div> {
           .child(target),
       )
   });
-  Some(section("Names in use", rows.collect(), cx))
+  Some(form_rows("Names in use", rows.collect(), cx))
 }
