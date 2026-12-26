@@ -1,6 +1,6 @@
 # Dockside
 
-Native desktop app for managing Docker containers, images, volumes, networks, and Kubernetes resources via Colima or native Docker.
+A native desktop app for containers, Kubernetes, Colima machines and local AI models.
 
 Built with [GPUI](https://gpui.rs) for a fast, native experience on **macOS (Apple Silicon)** and **Linux (x86_64)**.
 
@@ -8,15 +8,35 @@ Built with [GPUI](https://gpui.rs) for a fast, native experience on **macOS (App
 
 ## Features
 
-- **Docker management**: containers, images, volumes, networks, compose
-- **Kubernetes**: pods, services, deployments
-- **Embedded terminal**: `docker exec`, container logs, `kubectl exec`
-- **Image vulnerability scanning** via Trivy
-- **Dockerfile linting** via Hadolint
-- **Live stats**: CPU / memory / network / disk sparklines
-- **Compose**: project-level start/stop/restart + `docker compose watch` streaming
-- **Themes**: dozens of bundled themes, hot-reloaded
-- **Settings**: theme, terminal font, refresh intervals, kubeconfig override, Colima defaults, …
+**Docker**
+
+- Containers, Compose projects, images, volumes and networks, with everything about each in one place and links between them
+- Find images on Docker Hub as you type, pull, tag, push and build them
+- Build history: how long each step took, what was cached, and the line of the Dockerfile that failed
+- Vulnerabilities of images with Trivy, and hints for Dockerfiles with Hadolint
+- Clean up by picking what goes, with how much space that frees
+
+**Kubernetes**
+
+- Several clusters, with workloads, networking, storage, nodes, namespaces and events
+- Config maps and secrets edited key by key, without undoing what others changed meanwhile
+- Helm releases with their values, objects and history, and rolling back
+- Port forwards, rolling restarts, scaling, draining, and adding nodes over SSH
+
+**Machines and models**
+
+- Create and configure Colima machines, and see what they use
+- Download and chat with local models through Docker Model Runner or Ollama
+
+**Everywhere**
+
+- One log of all containers or pods, with levels, colors, filters and JSON laid out
+- Terminals in tabs and splits, with search through the whole history. Containers without a shell get one beside them
+- Browse, edit, upload and download files in containers, volumes and machines
+- Processes with their memory and age
+- `Cmd+K` (`Ctrl+K` on Linux) finds any resource, page, command or setting
+- Containers and machines in the menu bar (macOS)
+- Dozens of themes that reload as you edit them
 
 ## Requirements
 
@@ -25,7 +45,7 @@ Built with [GPUI](https://gpui.rs) for a fast, native experience on **macOS (App
   - macOS: [Colima](https://github.com/abiosoft/colima) (managed in-app)
   - Linux: native `dockerd` (or Colima)
 - `docker` CLI on PATH
-- Optional: `kubectl` for Kubernetes panels, `trivy` for image scanning, `hadolint` for Dockerfile linting
+- Optional: `kubectl` for terminals in pods, `helm` to roll back and uninstall releases, the `buildx` plugin for build history, `trivy` and `hadolint` for checks. **Check setup** in the app shows what is missing
 
 ## Installation
 
@@ -134,7 +154,7 @@ just watch        # cargo-watch loop
 ```bash
 just build-release     # release binary
 just build-native      # native CPU opts
-just bundle            # macOS .app bundle
+just package-macos     # macOS .app bundle and .dmg
 just install-app       # install bundle to /Applications
 ```
 
@@ -156,29 +176,25 @@ A pushed `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which:
 
 ```
 dockside/
+├── crates/core/         # Docker, Kubernetes, Colima, models, logs and files,
+│                        # with no dependency on the interface
 ├── src/
-│   ├── main.rs          # entry point + theme bootstrap
-│   ├── app.rs           # main application
-│   ├── platform/        # platform detection + runtime abstraction
-│   ├── docker/          # Docker client and types
-│   ├── colima/          # Colima client and machines
-│   ├── kubernetes/      # kube client and types
-│   ├── state/           # global app state (selection, settings, …)
-│   ├── services/        # background tasks + dispatcher
-│   ├── terminal/        # libghostty-backed terminal grid + log streams
-│   └── ui/              # views: containers, images, volumes, networks,
-│                        # pods, services, deployments, machines, compose,
-│                        # activity monitor, settings
-├── assets/              # icons, Info.plist
-├── themes/              # bundled themes (.json)
-├── scripts/
-│   ├── install.sh       # end-user installer (macOS / Linux)
-│   ├── install-deps.sh  # contributor build deps
-│   ├── release.sh       # bump + changelog + tag + push
-│   └── bump-version.sh  # Cargo.toml version bump
-├── .github/workflows/   # CI + release pipelines
-└── justfile             # task runner
+│   ├── bin/             # the privileged helper for local DNS
+│   ├── services/        # what the interface asks for, and watching for changes
+│   ├── state/           # what is known, and settings
+│   ├── terminal/        # terminals, on libghostty
+│   └── ui/
+│       ├── resource/    # the list and detail screen every resource uses
+│       ├── form/        # the dialogs that create things
+│       └── docker/, k8s/, machines/, models/, files/, settings/
+├── themes/              # bundled themes
+├── scripts/             # installing, building and releasing
+└── justfile             # tasks
 ```
+
+A resource is one implementation of the `Resource` trait: its columns, facts, tabs and actions. Lists, filters, menus, the finder and keyboard shortcuts follow from it.
+
+Some tests of `crates/core` need a real engine or cluster and pass without testing anything unless `DOCKSIDE_TEST_DOCKER` or `DOCKSIDE_TEST_KUBECONFIG` is set. They create and delete things, so point them at one that is for testing.
 
 ## License
 
