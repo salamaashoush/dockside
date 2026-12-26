@@ -419,7 +419,11 @@ impl Resource for ContainerInfo {
             return Err("Start the container to open a terminal in it.".into());
           }
           let host = services::docker_host().ok_or("Docker isn't connected.")?;
-          Ok(TerminalSessionType::docker_exec(host, id.clone(), None))
+          Ok(TerminalSessionType::docker_exec(
+            host,
+            id.clone(),
+            services::preferred_shell(cx),
+          ))
         });
         Some(ShellPane::open(Vec::new(), start, cx))
       }

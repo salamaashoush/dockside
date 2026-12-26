@@ -344,13 +344,14 @@ impl DockerClient {
     Ok(())
   }
 
-  pub async fn stop_container(&self, id: &str) -> Result<()> {
+  /// `patience` is how many seconds it has to end by itself.
+  pub async fn stop_container(&self, id: &str, patience: u16) -> Result<()> {
     let docker = self.client()?;
     docker
       .stop_container(
         id,
         Some(StopContainerOptions {
-          t: Some(10),
+          t: Some(patience.into()),
           signal: None,
         }),
       )
@@ -358,13 +359,14 @@ impl DockerClient {
     Ok(())
   }
 
-  pub async fn restart_container(&self, id: &str) -> Result<()> {
+  /// `patience` is how many seconds it has to end by itself.
+  pub async fn restart_container(&self, id: &str, patience: u16) -> Result<()> {
     let docker = self.client()?;
     docker
       .restart_container(
         id,
         Some(RestartContainerOptions {
-          t: Some(10),
+          t: Some(patience.into()),
           signal: None,
         }),
       )

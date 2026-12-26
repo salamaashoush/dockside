@@ -100,9 +100,12 @@ impl ModelRunner {
     }
   }
 
-  /// Ollama, where its own command would look for it.
-  pub fn ollama() -> Self {
-    let host = std::env::var("OLLAMA_HOST").unwrap_or_default();
+  /// Ollama at `address`, or where its own command would look for it.
+  pub fn ollama(address: &str) -> Self {
+    let host = match address.trim() {
+      "" => std::env::var("OLLAMA_HOST").unwrap_or_default(),
+      address => address.to_string(),
+    };
     Self {
       kind: RunnerKind::Ollama,
       address: ollama_address(&host),
@@ -168,9 +171,13 @@ impl ModelRunner {
     &self,
     model: &str,
     messages: &[ChatMessage],
+    temperature: Option<f32>,
     mut on_part: impl FnMut(ChatPart) + Send,
   ) -> Result<()> {
-    let body = json!({ "model": model, "messages": messages, "stream": true });
+    let mut body = json!({ "model": model, "messages": messages, "stream": true });
+    if let Some(temperature) = temperature {
+      body["options"] = json!({ "temperature": temperature });
+    }
     let response = self.send(Method::POST, "/api/chat", Some(&body)).await?;
     read_lines(response, |line| {
       let message = &line["message"];
@@ -488,7 +495,7 @@ mod tests {
     )
     .await;
     let mut parts = Vec::new();
-    runner.chat("any", &[], |part| parts.push(part)).await.unwrap();
+    runner.chat("any", &[], None, |part| parts.push(part)).await.unwrap();
     let text = |text: &str| ChatPart::Text(text.into());
     assert_eq!(
       parts,

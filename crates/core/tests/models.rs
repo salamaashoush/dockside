@@ -45,7 +45,7 @@ async fn models_are_pulled_asked_and_deleted() {
       answer.push_str(&text);
     }
   };
-  runner.chat(MODEL, &[question], on_part).await.unwrap();
+  runner.chat(MODEL, &[question], None, on_part).await.unwrap();
   assert_ne!(answer, "");
   assert!(find().await.unwrap().is_loaded);
   runner.unload(MODEL).await.unwrap();

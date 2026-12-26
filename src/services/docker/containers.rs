@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui_kit::{App, Task};
 
 use crate::services::{ask_docker, end_task, finish_operation, start_task, with_docker};
-use crate::state::{ContainerUsage, SettingsChanged, StateChanged, UsageTotal, docker_state, settings_state};
+use crate::state::{ContainerUsage, StateChanged, UsageTotal, docker_state, settings_state};
 use crate::terminal::LogStream;
 use dockside_core::docker::{ContainerCreateConfig, ContainerFlags};
 
@@ -29,7 +29,11 @@ pub fn start_container(id: String, cx: &mut App) {
 pub fn stop_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Stopping container...".to_string());
 
-  let tokio_task = with_docker(cx, move |docker| async move { docker.stop_container(&id).await });
+  let patience = settings_state(cx).read(cx).settings.stop_patience;
+  let tokio_task = with_docker(
+    cx,
+    move |docker| async move { docker.stop_container(&id, patience).await },
+  );
 
   finish_operation(
     cx,
@@ -44,7 +48,10 @@ pub fn stop_container(id: String, cx: &mut App) {
 pub fn restart_container(id: String, cx: &mut App) {
   let task_id = start_task(cx, "Restarting container...".to_string());
 
-  let tokio_task = with_docker(cx, move |docker| async move { docker.restart_container(&id).await });
+  let patience = settings_state(cx).read(cx).settings.stop_patience;
+  let tokio_task = with_docker(cx, move |docker| async move {
+    docker.restart_container(&id, patience).await
+  });
 
   finish_operation(
     cx,
@@ -231,13 +238,8 @@ pub fn refresh_containers(cx: &mut App) {
 }
 
 pub fn toggle_kubernetes_containers(cx: &mut App) {
-  settings_state(cx).update(cx, |state, cx| {
-    let shown = &mut state.settings.show_kubernetes_containers;
-    *shown = !*shown;
-    if let Err(err) = state.settings.save() {
-      tracing::warn!("saving settings: {err}");
-    }
-    cx.emit(SettingsChanged::SettingsUpdated);
+  crate::services::change_settings(cx, |settings| {
+    settings.show_kubernetes_containers = !settings.show_kubernetes_containers;
   });
   docker_state(cx).update(cx, |_, cx| cx.emit(StateChanged::ContainersUpdated));
 }

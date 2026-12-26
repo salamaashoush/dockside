@@ -41,11 +41,19 @@ pub fn open_container(id: &str, cx: &mut App) {
 /// feature has since been turned off.
 pub fn restore_last_view(cx: &mut App) {
   let settings = &settings_state(cx).read(cx).settings;
-  let view = settings.last_view;
+  let view = if settings.starts_on_dashboard {
+    CurrentView::Dashboard
+  } else {
+    settings.last_view
+  };
+  let namespace = settings.kube_namespace.clone();
   if view.is_kubernetes() && !settings.kubernetes_enabled {
     return;
   }
   docker_state(cx).update(cx, |state, cx| {
+    if !namespace.is_empty() {
+      state.set_selected_namespace(namespace);
+    }
     state.set_view(view);
     cx.emit(StateChanged::ViewChanged);
   });

@@ -1,12 +1,25 @@
 //! Utility functions for the application
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{PoisonError, RwLock};
 
 use crate::platform::{get_binary_search_paths, get_home_dir, get_path_additions};
 
+static CHOSEN: RwLock<BTreeMap<String, PathBuf>> = RwLock::new(BTreeMap::new());
+
+/// Use these programs, by name, instead of whichever would be found.
+pub fn choose_binaries(chosen: BTreeMap<String, PathBuf>) {
+  *CHOSEN.write().unwrap_or_else(PoisonError::into_inner) = chosen;
+}
+
 /// Find a binary in common locations (prioritize known paths over PATH)
 pub fn find_binary(name: &str) -> Option<PathBuf> {
+  let chosen = CHOSEN.read().unwrap_or_else(PoisonError::into_inner).get(name).cloned();
+  if let Some(path) = chosen.filter(|path| path.exists()) {
+    return Some(path);
+  }
   // Check platform-specific binary locations FIRST
   // This is more reliable than PATH when launched from GUI launchers
   for base in get_binary_search_paths() {

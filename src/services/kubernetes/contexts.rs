@@ -116,6 +116,7 @@ pub fn set_kube_context(name: String, cx: &mut App) {
 
   settings_state(cx).update(cx, |s, cx| {
     s.settings.kube_context.clone_from(&name);
+    s.settings.kube_namespace.clear();
     if let Err(e) = s.settings.save() {
       tracing::warn!("Failed to persist kube_context: {e}");
     }
@@ -125,6 +126,7 @@ pub fn set_kube_context(name: String, cx: &mut App) {
   let label = name.clone();
   state.update(cx, |s, cx| {
     s.set_active_kube_context(Some(name));
+    s.set_selected_namespace("all".into());
     s.clear_k8s_data();
     s.bump_kube_generation();
     cx.emit(StateChanged::KubeContextSwitched);

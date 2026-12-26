@@ -171,7 +171,7 @@ impl ObjectScreen for PodInfo {
             object.name.clone(),
             object.namespace.clone(),
             container.map(SharedString::to_string),
-            None,
+            services::preferred_shell(cx),
           ))
         });
         Some(ShellPane::open(sources, start, cx))

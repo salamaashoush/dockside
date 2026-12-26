@@ -1,8 +1,9 @@
 use anyhow::Result;
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Global};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::state::CurrentView;
 use dockside_core::platform::get_config_dir;
@@ -142,6 +143,10 @@ impl ThemeName {
       ThemeName::Spaceduck => "Spaceduck",
       ThemeName::Twilight => "Twilight",
     }
+  }
+
+  pub fn is_light(&self) -> bool {
+    self.display_name().ends_with("Light") || *self == Self::CatppuccinLatte
   }
 
   /// Returns the theme name as used in the JSON file (for `ThemeRegistry` lookup)
@@ -320,8 +325,35 @@ fn default_ssh_port() -> u16 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
-  /// Selected theme
+  /// The theme, or the dark one when it follows the system.
   pub theme: ThemeName,
+  pub theme_follows_system: bool,
+  pub light_theme: ThemeName,
+  /// In pixels. Everything else is sized relative to it.
+  pub text_size: f32,
+  /// Otherwise the last page shown is opened again.
+  pub starts_on_dashboard: bool,
+  /// Only on macOS, where the app outlives its window.
+  pub quits_with_window: bool,
+  /// How much space has to be wasted before the dashboard says so.
+  pub disk_notice_gb: u32,
+  /// Seconds a container has to end by itself.
+  pub stop_patience: u16,
+  pub log_timestamps: bool,
+  /// Tried before the usual ones (empty = none).
+  pub container_shell: String,
+  pub colima_starts_with_app: bool,
+  pub colima_stops_with_app: bool,
+  /// Where Ollama answers (empty = where its own command looks).
+  pub ollama_address: String,
+  /// What every chat starts from.
+  pub chat_instructions: String,
+  /// How freely models answer (none = as each was made).
+  pub chat_temperature: Option<f32>,
+  /// Command-line tools to use instead of the ones found, by name.
+  pub tool_paths: BTreeMap<String, String>,
+  /// Keys that differ from the default, by what they do.
+  pub shortcuts: BTreeMap<String, String>,
   /// Docker socket path (empty for default)
   pub docker_socket: String,
   /// Default Colima profile name
@@ -353,9 +385,6 @@ pub struct AppSettings {
   pub terminal_font_family: String,
   /// External editor for opening files
   pub external_editor: ExternalEditor,
-  /// Wait for external editor process to close before reporting done.
-  #[serde(default)]
-  pub editor_wait_close: bool,
   /// Prompt before destructive actions (delete container, prune, etc.).
   #[serde(default = "default_true")]
   pub confirm_destructive: bool,
@@ -375,9 +404,9 @@ pub struct AppSettings {
   /// Lets the app switch clusters without rewriting `~/.kube/config`.
   #[serde(default)]
   pub kube_context: String,
-  /// Default Kubernetes namespace selected on first load.
-  #[serde(default = "default_namespace")]
-  pub default_namespace: String,
+  /// The namespace shown when the app last closed (empty = all of them).
+  #[serde(default)]
+  pub kube_namespace: String,
   /// Default CPU count for new Colima profiles.
   #[serde(default = "default_colima_cpus")]
   pub colima_default_cpus: u32,
@@ -393,9 +422,6 @@ pub struct AppSettings {
   /// Whether the local DNS resolver + reverse proxy stack is enabled.
   #[serde(default)]
   pub dns_enabled: bool,
-  /// Auto-start the resolver + proxy on app launch once `dns_enabled` is on.
-  #[serde(default = "default_true")]
-  pub dns_autostart: bool,
   /// Suffix served by the resolver. Defaults to `dockside.test` (RFC 6761).
   #[serde(default = "default_dns_suffix")]
   pub dns_suffix: String,
@@ -419,9 +445,6 @@ pub struct AppSettings {
 
 fn default_true() -> bool {
   true
-}
-fn default_namespace() -> String {
-  "default".to_string()
 }
 fn default_colima_cpus() -> u32 {
   2
@@ -467,6 +490,22 @@ impl Default for AppSettings {
   fn default() -> Self {
     Self {
       theme: ThemeName::TokyoNight,
+      theme_follows_system: false,
+      light_theme: ThemeName::CatppuccinLatte,
+      text_size: 16.,
+      starts_on_dashboard: false,
+      quits_with_window: false,
+      disk_notice_gb: 5,
+      stop_patience: 10,
+      log_timestamps: false,
+      container_shell: String::new(),
+      colima_starts_with_app: false,
+      colima_stops_with_app: false,
+      ollama_address: String::new(),
+      chat_instructions: String::new(),
+      chat_temperature: None,
+      tool_paths: BTreeMap::new(),
+      shortcuts: BTreeMap::new(),
       docker_socket: String::new(),
       default_colima_profile: "default".to_string(),
       colima_enabled: default_colima_enabled(),
@@ -480,20 +519,18 @@ impl Default for AppSettings {
       terminal_scrollback_lines: 10000,
       terminal_font_family: String::new(),
       external_editor: ExternalEditor::default(),
-      editor_wait_close: false,
       confirm_destructive: true,
       show_kubernetes_containers: false,
       show_notifications: true,
       default_pull_platform: String::new(),
       kubeconfig_path: String::new(),
       kube_context: String::new(),
-      default_namespace: "default".to_string(),
+      kube_namespace: String::new(),
       colima_default_cpus: 2,
       colima_default_memory_gb: 4,
       colima_default_disk_gb: 60,
       favorites: Vec::new(),
       dns_enabled: false,
-      dns_autostart: true,
       dns_suffix: default_dns_suffix(),
       dns_port: default_dns_port(),
       proxy_http_port: default_proxy_http_port(),
@@ -509,22 +546,33 @@ impl AppSettings {
   /// - macOS: `~/Library/Application Support/dockside/settings.json`
   /// - Linux: `~/.config/dockside/settings.json` (`XDG_CONFIG_HOME`)
   /// - Windows: `%APPDATA%/dockside/settings.json`
-  fn config_path() -> PathBuf {
+  pub fn config_path() -> PathBuf {
     get_config_dir().join("settings.json")
   }
 
   pub fn load() -> Self {
-    let path = Self::config_path();
-    if path.exists() {
-      match fs::read_to_string(&path) {
-        Ok(content) => match serde_json::from_str(&content) {
-          Ok(settings) => return settings,
-          Err(e) => tracing::warn!("Failed to parse settings: {}", e),
-        },
-        Err(e) => tracing::warn!("Failed to read settings file: {}", e),
+    Self::load_from(&Self::config_path())
+  }
+
+  fn load_from(path: &Path) -> Self {
+    let content = match fs::read_to_string(path) {
+      Ok(content) => content,
+      Err(err) => {
+        if err.kind() != std::io::ErrorKind::NotFound {
+          tracing::warn!("reading settings: {err}");
+        }
+        return Self::default();
       }
-    }
-    Self::default()
+    };
+    serde_json::from_str(&content).unwrap_or_else(|err| {
+      // The next save would replace what could still be repaired by hand.
+      let kept = path.with_extension("json.invalid");
+      tracing::warn!("settings can't be read, keeping them in {}: {err}", kept.display());
+      if let Err(err) = fs::copy(path, &kept) {
+        tracing::warn!("keeping unreadable settings: {err}");
+      }
+      Self::default()
+    })
   }
 
   pub fn save(&self) -> Result<()> {
@@ -532,16 +580,51 @@ impl AppSettings {
     if let Some(parent) = path.parent() {
       fs::create_dir_all(parent)?;
     }
-    let content = serde_json::to_string_pretty(self)?;
-    fs::write(path, content)?;
+    dockside_core::files::replace_file(&path, serde_json::to_string_pretty(self)?.as_bytes())
+  }
+
+  /// The theme to use while the system is dark or light.
+  pub fn theme_for(&self, is_dark: bool) -> &ThemeName {
+    if self.theme_follows_system && !is_dark {
+      &self.light_theme
+    } else {
+      &self.theme
+    }
+  }
+
+  pub fn read_file(path: &Path) -> Result<Self> {
+    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+  }
+
+  pub fn write_file(&self, path: &Path) -> Result<()> {
+    fs::write(path, serde_json::to_string_pretty(self)?)?;
     Ok(())
+  }
+
+  /// Everything as it was at first, except what isn't a preference: pins,
+  /// hosts, and where the user left off.
+  #[must_use]
+  pub fn reset(&self) -> Self {
+    Self {
+      favorites: self.favorites.clone(),
+      cluster_hosts: self.cluster_hosts.clone(),
+      kube_context: self.kube_context.clone(),
+      kube_namespace: self.kube_namespace.clone(),
+      last_view: self.last_view,
+      // Changing these takes more than writing them down.
+      dns_enabled: self.dns_enabled,
+      dns_suffix: self.dns_suffix.clone(),
+      dns_port: self.dns_port,
+      proxy_http_port: self.proxy_http_port,
+      proxy_https_port: self.proxy_https_port,
+      ..Self::default()
+    }
   }
 }
 
 /// Events emitted when settings change
 #[derive(Debug, Clone)]
 pub enum SettingsChanged {
-  ThemeChanged,
   SettingsUpdated,
 }
 
@@ -644,6 +727,39 @@ mod tests {
   }
 
   #[test]
+  fn unreadable_settings_are_kept() {
+    let dir = std::env::temp_dir().join(format!("dockside-settings-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("settings.json");
+    fs::write(&path, "{ \"max_log_lines\": 7, ").unwrap();
+    assert_eq!(
+      AppSettings::load_from(&path).max_log_lines,
+      AppSettings::default().max_log_lines
+    );
+    let kept = fs::read_to_string(dir.join("settings.json.invalid")).unwrap();
+    assert!(kept.contains("max_log_lines"));
+    fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn resetting_keeps_what_is_not_a_preference() {
+    let mut settings = AppSettings {
+      max_log_lines: 7,
+      kube_context: "staging".into(),
+      dns_enabled: true,
+      ..AppSettings::default()
+    };
+    settings.favorites.push(FavoriteRef::Volume { name: "orders".into() });
+    settings.cluster_hosts.insert("staging".into(), Vec::new());
+    let reset = settings.reset();
+    assert_eq!(reset.max_log_lines, AppSettings::default().max_log_lines);
+    assert_eq!(reset.favorites.len(), 1);
+    assert_eq!(reset.cluster_hosts.len(), 1);
+    assert_eq!(reset.kube_context, "staging");
+    assert!(reset.dns_enabled);
+  }
+
+  #[test]
   fn test_app_settings_serialization() {
     let settings = AppSettings::default();
     let json = serde_json::to_string(&settings).expect("Failed to serialize");
@@ -676,26 +792,25 @@ mod tests {
       terminal_scrollback_lines: 5000,
       terminal_font_family: String::new(),
       external_editor: ExternalEditor::Cursor,
-      editor_wait_close: false,
       confirm_destructive: true,
       show_kubernetes_containers: false,
       show_notifications: true,
       default_pull_platform: String::new(),
       kubeconfig_path: String::new(),
       kube_context: String::new(),
-      default_namespace: "default".to_string(),
+      kube_namespace: String::new(),
       colima_default_cpus: 2,
       colima_default_memory_gb: 4,
       colima_default_disk_gb: 60,
       favorites: Vec::new(),
       dns_enabled: false,
-      dns_autostart: true,
       dns_suffix: "dockside.test".to_string(),
       dns_port: 15353,
       proxy_http_port: 47080,
       proxy_https_port: 47443,
       cluster_hosts: std::collections::HashMap::new(),
       last_view: CurrentView::default(),
+      ..AppSettings::default()
     };
 
     assert_eq!(settings.theme, ThemeName::GruvboxDark);
@@ -728,7 +843,6 @@ mod tests {
   #[test]
   fn test_settings_changed_variants() {
     // Just verify all variants can be created
-    let _ = SettingsChanged::ThemeChanged;
     let _ = SettingsChanged::SettingsUpdated;
   }
 

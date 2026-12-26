@@ -19,9 +19,7 @@ pub use kv_create_form::{KvCreateDialog, KvResourceKind};
 pub use language::detect_language_from_path;
 pub use loading::{render_error, render_k8s_error, render_loading};
 pub use namespace_selector::render_namespace_selector;
-pub use page::{
-  HEADER_HEIGHT, PAGE_INSET, PageHeader, Tone, link_chip, meta_chip, setting_group, setting_row, status_dot,
-};
+pub use page::{HEADER_HEIGHT, PAGE_INSET, Tone, link_chip, meta_chip, status_dot};
 pub use process_view::ProcessView;
 pub use sparkline::Sparkline;
 pub use spinning_icon::spinning_loader;

@@ -14,6 +14,7 @@ use gpui_kit::{AnyElement, App, Context, Div, Entity, Focusable, Render, SharedS
 
 use super::{Pane, message};
 use crate::assets::AppIcon;
+use crate::state::settings_state;
 use crate::terminal::{LogStream, TerminalSessionType, TerminalView};
 use crate::ui::components::render_loading;
 
@@ -93,6 +94,7 @@ impl LogsPane {
     let pane = cx.new(|cx| {
       let request = LogRequest {
         source: sources.first().cloned(),
+        timestamps: settings_state(cx).read(cx).settings.log_timestamps,
         ..LogRequest::default()
       };
       let mut pane = Self {

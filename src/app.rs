@@ -66,7 +66,7 @@ fn build_page(view: CurrentView, name: &'static str, window: &mut Window, cx: &m
     View::Networks => docker_page::<dockside_core::docker::NetworkInfo>(name, window, cx),
     View::Machines => docker_page::<dockside_core::colima::Machine>(name, window, cx),
     View::Models => docker_page::<dockside_core::models::ModelInfo>(name, window, cx),
-    View::Settings => cx.new(SettingsView::new).into(),
+    View::Settings => cx.new(|cx| SettingsView::new(window, cx)).into(),
     View::Clusters => cluster_page(vec![tab::<KubeContextInfo>("Clusters", view)], cx),
     View::Cluster | View::Nodes | View::Events | View::Namespaces => cluster_page(
       vec![
@@ -117,7 +117,8 @@ impl DocksideApp {
     cx.subscribe_in(&docker_state(cx), window, |this, state, event, window, cx| {
       if matches!(event, StateChanged::Loading) {
         let is_first = !std::mem::replace(&mut this.has_loaded, true);
-        if is_first && state.read(cx).docker_info.is_none() && !services::is_demo() {
+        let is_starting = settings_state(cx).read(cx).settings.colima_starts_with_app;
+        if is_first && state.read(cx).docker_info.is_none() && !is_starting && !services::is_demo() {
           setup_dialog::open(window, cx);
         }
       }
@@ -131,7 +132,14 @@ impl DocksideApp {
       cx.notify();
     })
     .detach();
+    // What had the focus may be gone, such as with its page. Without any focus
+    // no key would do anything.
+    cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx))
+      .detach();
     cx.observe_global::<Theme>(|_, cx| cx.notify()).detach();
+    window
+      .observe_window_appearance(|_, cx| services::apply_theme(cx))
+      .detach();
     cx.subscribe_in(&dispatcher(cx), window, |_, _, event, window, cx| {
       let (kind, message) = match event {
         DispatcherEvent::TaskCompleted { message } => {

@@ -138,7 +138,8 @@ pub struct Finder {
   state: Entity<CommandState>,
   /// Offered before anything is typed.
   suggested: Vec<Section>,
-  resources: Vec<Entry>,
+  /// Only found by typing.
+  others: Vec<Entry>,
   shown: Vec<Section>,
 }
 
@@ -187,8 +188,16 @@ fn commands(cx: &App) -> Vec<Entry> {
   commands
 }
 
+fn settings() -> impl Iterator<Item = Entry> {
+  super::settings::index().into_iter().map(|(label, tab, open)| {
+    let mut entry = Entry::new(AppIcon::Settings, label, "Setting", move |_, cx| open(cx));
+    entry.detail = Some(tab.into());
+    entry
+  })
+}
+
 fn resources(cx: &App) -> Vec<Entry> {
-  let mut found = Vec::new();
+  let mut found: Vec<Entry> = settings().collect();
   for kind in catalog::kinds(cx).into_iter().map(Rc::new) {
     for row in (kind.rows)(cx) {
       let (opened, id) = (Rc::clone(&kind), row.id);
@@ -223,7 +232,7 @@ impl Finder {
     let mut finder = Self {
       state: cx.new(|cx| CommandState::new(window, cx)),
       suggested,
-      resources: resources(cx),
+      others: resources(cx),
       shown: Vec::new(),
     };
     finder.find("");
@@ -243,7 +252,7 @@ impl Finder {
       let suggested = self.suggested.iter().flat_map(|section| &section.entries);
       vec![Section {
         title: None,
-        entries: search(query, suggested.chain(&self.resources).cloned()),
+        entries: search(query, suggested.chain(&self.others).cloned()),
       }]
     };
   }

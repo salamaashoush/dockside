@@ -20,9 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::theme::{ThemeConfig, ThemeRegistry, ThemeSet};
-use gpui_kit::{
-  App, AppContext, Bounds, SharedString, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
-};
+use gpui_kit::{App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 #[cfg(not(target_os = "linux"))]
 use smol::Timer;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
@@ -210,7 +208,7 @@ fn main() {
 
     // Load saved settings to get the user's preferred theme
     let settings = AppSettings::load();
-    let saved_theme_name = settings.theme.theme_name().to_string();
+    let saved_theme_name = settings.theme_for(services::is_dark(cx)).theme_name().to_string();
 
     // Load and apply theme SYNCHRONOUSLY before window opens (prevents flicker)
     if let Some(themes_dir) = get_themes_dir() {
@@ -223,11 +221,7 @@ fn main() {
       // the *current* settings every time so it tracks theme changes
       // made through the Settings view.
       if let Err(err) = ThemeRegistry::watch_dir(themes_dir, cx, |cx| {
-        let current = AppSettings::load().theme.theme_name().to_string();
-        let key = SharedString::from(current);
-        if let Some(theme) = ThemeRegistry::global(cx).themes().get(&key).cloned() {
-          ui::theme::apply(&theme, cx);
-        }
+        services::apply_theme(cx);
       }) {
         tracing::warn!("Failed to watch themes directory: {}", err);
       }
@@ -237,6 +231,8 @@ fn main() {
 
     // Initialize global services
     services::init_services(cx);
+    services::apply_tool_paths(cx);
+    ui::theme::set_text_size(settings.text_size, cx);
 
     // Register keyboard shortcuts
     keybindings::register_keybindings(cx);
@@ -247,19 +243,30 @@ fn main() {
     // Register menu action handlers
     register_menu_actions(cx);
 
-    // Register command palette keybindings
-
-    // Register global search keybindings
-
     if services::is_demo() {
       #[cfg(feature = "driver")]
       demo::load(cx);
     } else {
+      services::start_machine_with_app(cx);
       services::load_initial_data(cx);
       services::restore_last_view(cx);
       services::bootstrap_kube_contexts(cx);
       services::start_watchers(cx);
     }
+
+    cx.on_app_quit(|cx| {
+      services::stop_machine_with_app(cx);
+      async {}
+    })
+    .detach();
+    cx.on_window_closed(|cx, _| {
+      let quits = state::settings_state(cx).read(cx).settings.quits_with_window;
+      if quits && cx.windows().is_empty() {
+        services::stop_watchers(cx);
+        cx.quit();
+      }
+    })
+    .detach();
 
     // Open the main window
     open_main_window(cx);
@@ -303,6 +310,16 @@ fn ensure_window_and_activate(cx: &mut App) {
   cx.activate(true);
 }
 
+/// The machine the tray's commands are about.
+#[cfg(not(target_os = "linux"))]
+fn chosen_machine(cx: &App) -> String {
+  state::settings_state(cx)
+    .read(cx)
+    .settings
+    .default_colima_profile
+    .clone()
+}
+
 /// Handle tray menu events
 #[cfg(not(target_os = "linux"))]
 fn handle_tray_menu_event(id: &str, cx: &mut App) {
@@ -339,13 +356,13 @@ fn handle_tray_menu_event(id: &str, cx: &mut App) {
       services::set_view(CurrentView::Machines, cx);
     }
     menu_ids::START_COLIMA => {
-      services::start_machine("default", cx);
+      services::start_machine(&chosen_machine(cx), cx);
     }
     menu_ids::STOP_COLIMA => {
-      services::stop_machine("default", cx);
+      services::stop_machine(&chosen_machine(cx), cx);
     }
     menu_ids::RESTART_COLIMA => {
-      services::restart_machine("default", cx);
+      services::restart_machine(&chosen_machine(cx), cx);
     }
     menu_ids::QUIT => {
       services::stop_watchers(cx);

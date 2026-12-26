@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::component::theme::{ActiveTheme, Colorize, Theme, ThemeConfig};
-use gpui_kit::{Anchor, App, Hsla, Rgba, SharedString};
+use gpui_kit::{Anchor, App, Hsla, Rgba, SharedString, px};
 
 /// WCAG's minimum for text this size. Most bundled themes give secondary text
 /// less, some barely half of it.
@@ -23,6 +23,11 @@ pub fn apply(config: &Rc<ThemeConfig>, cx: &mut App) {
   correct(cx);
 }
 
+/// Everything is sized relative to this.
+pub fn set_text_size(size: f32, cx: &mut App) {
+  Theme::update(cx, |theme| theme.font_size = px(size));
+}
+
 fn correct(cx: &mut App) {
   let theme = cx.theme();
   // Highlights are often translucent, so judge them over what they cover.
@@ -34,10 +39,24 @@ fn correct(cx: &mut App) {
     theme.foreground,
     &[theme.background.blend(theme.table_head)],
   );
-  if (muted, table_head) != (theme.muted_foreground, theme.table_head_foreground) {
+  let tab = readable(
+    theme.tab_foreground,
+    theme.foreground,
+    &[
+      theme.background.blend(theme.tab_bar),
+      theme.background.blend(theme.tab_bar_segmented),
+    ],
+  );
+  let current = (
+    theme.muted_foreground,
+    theme.table_head_foreground,
+    theme.tab_foreground,
+  );
+  if (muted, table_head, tab) != current {
     Theme::update(cx, |theme| {
       theme.muted_foreground = muted;
       theme.table_head_foreground = table_head;
+      theme.tab_foreground = tab;
     });
   }
 }

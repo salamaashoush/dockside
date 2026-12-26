@@ -33,6 +33,14 @@ pub enum TerminalSessionType {
   Custom { program: String, args: Vec<String> },
 }
 
+/// Finds the first shell a container has, starting with `preferred`.
+#[cfg(unix)]
+fn first_shell(preferred: Option<&str>) -> String {
+  let shells = preferred.into_iter().chain(["bash", "zsh", "ash", "sh"]);
+  let searches: Vec<String> = shells.map(|shell| format!("command -v {shell}")).collect();
+  format!("$({})", searches.join(" || "))
+}
+
 impl TerminalSessionType {
   pub fn colima_ssh(profile: Option<String>) -> Self {
     Self::ColimaSsh { profile }
@@ -92,13 +100,11 @@ impl TerminalSessionType {
           "TERM=xterm-256color".to_string(),
           container_id.clone(),
         ];
-        if let Some(sh) = shell {
-          args.push(sh.clone());
-        } else {
-          args.push("sh".to_string());
-          args.push("-c".to_string());
-          args.push("exec $(command -v bash || command -v zsh || command -v ash || command -v sh)".to_string());
-        }
+        args.extend([
+          "sh".to_string(),
+          "-c".to_string(),
+          format!("exec {}", first_shell(shell.as_deref())),
+        ]);
         ("docker", args)
       }
       Self::KubectlExec {
@@ -129,18 +135,11 @@ impl TerminalSessionType {
         }
         args.push(pod_name.clone());
         args.push("--".to_string());
-        if let Some(sh) = shell {
-          args.push("sh".to_string());
-          args.push("-c".to_string());
-          args.push(format!("TERM=xterm-256color exec {sh}"));
-        } else {
-          args.push("sh".to_string());
-          args.push("-c".to_string());
-          args.push(
-            "TERM=xterm-256color exec $(command -v bash || command -v zsh || command -v ash || command -v sh)"
-              .to_string(),
-          );
-        }
+        args.extend([
+          "sh".to_string(),
+          "-c".to_string(),
+          format!("TERM=xterm-256color exec {}", first_shell(shell.as_deref())),
+        ]);
         ("kubectl", args)
       }
       #[cfg(test)]

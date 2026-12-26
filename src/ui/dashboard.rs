@@ -22,15 +22,13 @@ use super::resource::{Resource, section_title};
 use crate::assets::AppIcon;
 use crate::services;
 use crate::state::{
-  CurrentView, DetailTab, DockerState, FavoriteRef, ObjectRef, SettingsChanged, StateChanged, docker_state,
-  settings_state,
+  AppSettings, CurrentView, DetailTab, DockerState, FavoriteRef, ObjectRef, SettingsChanged, StateChanged,
+  docker_state, settings_state,
 };
 use crate::ui::components::{Tone, header_title, render_page_header, status_dot};
 
 /// Pods take a moment to start, which is nothing to worry about.
 const SETTLING_SECONDS: i64 = 60;
-/// Less isn't worth cleaning up for.
-const WORTH_FREEING: i64 = 5 << 30;
 const RUNNING_SHOWN: usize = 8;
 
 type Open = Rc<dyn Fn(&mut App)>;
@@ -95,8 +93,9 @@ fn is_alarming(tone: Tone) -> bool {
   matches!(tone, Tone::Danger | Tone::Warning)
 }
 
-fn problems(state: &DockerState, kubernetes_enabled: bool) -> Vec<Problem> {
+fn problems(state: &DockerState, settings: &AppSettings) -> Vec<Problem> {
   let show = |view: CurrentView| -> Open { Rc::new(move |cx| services::set_view(view, cx)) };
+  let kubernetes_enabled = settings.kubernetes_enabled;
   let mut found = Vec::new();
   if let Some(error) = &state.docker_error {
     found.push(Problem {
@@ -135,7 +134,7 @@ fn problems(state: &DockerState, kubernetes_enabled: bool) -> Vec<Problem> {
   }
   if let Some(usage) = &state.disk_usage {
     let free = usage.images_reclaimable + usage.containers_reclaimable + usage.build_cache_reclaimable;
-    if free > WORTH_FREEING {
+    if free > i64::from(settings.disk_notice_gb) << 30 {
       found.push(Problem {
         tone: Tone::Info,
         name: "Disk space".into(),
@@ -150,8 +149,8 @@ fn problems(state: &DockerState, kubernetes_enabled: bool) -> Vec<Problem> {
 
 /// How much is wrong, leaving out what is only worth knowing.
 pub fn problem_count(cx: &App) -> usize {
-  let has_kubernetes = settings_state(cx).read(cx).settings.kubernetes_enabled;
-  let found = problems(docker_state(cx).read(cx), has_kubernetes);
+  let settings = &settings_state(cx).read(cx).settings;
+  let found = problems(docker_state(cx).read(cx), settings);
   found.iter().filter(|problem| is_alarming(problem.tone)).count()
 }
 
@@ -252,9 +251,9 @@ fn section(title: &'static str, content: impl IntoElement) -> Div {
   v_flex().gap_2().child(section_title(title)).child(content)
 }
 
-fn render_problems(state: &DockerState, kubernetes_enabled: bool, cx: &App) -> Div {
+fn render_problems(state: &DockerState, settings: &AppSettings, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
-  let found = problems(state, kubernetes_enabled);
+  let found = problems(state, settings);
   if found.is_empty() {
     let is_known = state.docker_info.is_some();
     let text = if is_known {
@@ -468,7 +467,7 @@ impl Render for DashboardView {
       .py_4()
       .gap_6()
       .child(render_counts(state, kubernetes_enabled, cx))
-      .child(render_problems(state, kubernetes_enabled, cx))
+      .child(render_problems(state, settings, cx))
       .when(state.docker_info.is_some(), |el| {
         el.child(section("Containers use", usage_cards(cx)))
           .child(render_running(state, cx))
@@ -526,7 +525,7 @@ mod tests {
   }
 
   fn names(state: &DockerState) -> Vec<String> {
-    let found = problems(state, true).into_iter();
+    let found = problems(state, &AppSettings::default()).into_iter();
     found.map(|problem| problem.name.to_string()).collect()
   }
 

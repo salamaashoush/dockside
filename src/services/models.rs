@@ -4,13 +4,13 @@ use std::time::Instant;
 
 use dockside_core::colima::{ColimaClient, MachineId};
 use dockside_core::docker::{Graphics, RegistrySearchResult};
-use dockside_core::models::{ChatMessage, ChatPart, ModelInfo, ModelRunner, RunnerKind};
+use dockside_core::models::{ChatMessage, ChatPart, ChatRole, ModelInfo, ModelRunner, RunnerKind};
 use gpui_kit::{App, Task};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::task_manager::set_task_progress;
 use super::{Tokio, active_machine, ask_docker, finish_operation, is_demo, report_failure, start_task, with_docker};
-use crate::state::{DockerRunner, LoadState, StateChanged, docker_state};
+use crate::state::{DockerRunner, LoadState, StateChanged, docker_state, settings_state};
 
 /// What serves models right now, and the models themselves.
 struct Found {
@@ -25,6 +25,7 @@ pub fn refresh_models(cx: &mut App) {
   }
   let is_connected = docker_state(cx).read(cx).docker_info.is_some();
   let container = is_connected.then(|| ask_docker(cx, |docker| async move { docker.find_model_runner().await }));
+  let address = settings_state(cx).read(cx).settings.ollama_address.clone();
   let state = docker_state(cx);
   cx.spawn(async move |cx| {
     let container = match container {
@@ -46,7 +47,7 @@ pub fn refresh_models(cx: &mut App) {
         if let DockerRunner::Ready(runner) = &docker {
           runners.push(runner.clone());
         }
-        let ollama = ModelRunner::ollama();
+        let ollama = ModelRunner::ollama(&address);
         if ollama.is_running().await {
           runners.push(ollama);
         }
@@ -247,12 +248,23 @@ pub fn unload_model(kind: RunnerKind, name: String, cx: &mut App) {
 pub fn ask_model(
   runner: ModelRunner,
   model: String,
-  messages: Vec<ChatMessage>,
+  mut messages: Vec<ChatMessage>,
   cx: &mut App,
 ) -> UnboundedReceiver<(Instant, anyhow::Result<ChatPart>)> {
+  let settings = &settings_state(cx).read(cx).settings;
+  let temperature = settings.chat_temperature;
+  if !settings.chat_instructions.is_empty() {
+    let instructions = ChatMessage {
+      role: ChatRole::System,
+      content: settings.chat_instructions.clone(),
+    };
+    messages.insert(0, instructions);
+  }
   let (sender, parts) = unbounded_channel();
   Tokio::spawn(cx, async move {
-    let answering = runner.chat(&model, &messages, |part| drop(sender.send((Instant::now(), Ok(part)))));
+    let answering = runner.chat(&model, &messages, temperature, |part| {
+      drop(sender.send((Instant::now(), Ok(part))));
+    });
     tokio::select! {
       result = answering => {
         if let Err(err) = result {

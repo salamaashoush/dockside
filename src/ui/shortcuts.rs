@@ -1,34 +1,34 @@
-//! What every key does, read from the bindings themselves.
+//! What every key does.
 
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
-use gpui_kit::{App, Context, Keystroke, Render, Window, div, prelude::*, rems};
+use gpui_kit::{App, Context, Render, Window, div, prelude::*, rems};
 
 use super::resource::section_title;
 use super::shell::DialogShell;
-use crate::keybindings::{Shortcut, shortcuts};
+use crate::keybindings::{GROUPS, keystroke, shortcuts};
+use crate::state::settings_state;
 
 struct Sheet;
 
-fn key_cap(key: Keystroke) -> Kbd {
-  if key.modifiers.shift && key.key == "/" {
-    return Kbd::label("?");
+/// The key as it is written on the keyboard.
+pub fn key_cap(key: &str, cx: &App) -> Option<Kbd> {
+  // The key that types a question mark.
+  if key == "shift-/" {
+    return Some(Kbd::label("?"));
   }
-  Kbd::new(key)
+  Some(Kbd::new(keystroke(key, cx)?))
 }
 
-fn render_group(title: &'static str, shortcuts: &[Shortcut], cx: &App) -> gpui_kit::Div {
+fn render_group(title: &'static str, cx: &App) -> gpui_kit::Div {
   let muted = cx.theme().muted_foreground;
-  let mut rows: Vec<(&'static str, Vec<Keystroke>)> = Vec::new();
-  for shortcut in shortcuts.iter().filter(|shortcut| shortcut.group == title) {
-    let keys = shortcut.binding.keystrokes().iter().map(|key| Keystroke {
-      modifiers: *key.modifiers(),
-      key: key.key().into(),
-      key_char: None,
-    });
+  let chosen = &settings_state(cx).read(cx).settings.shortcuts;
+  let mut rows: Vec<(&'static str, Vec<Kbd>)> = Vec::new();
+  for shortcut in shortcuts().iter().filter(|shortcut| shortcut.group == title) {
+    let key = key_cap(shortcut.key(chosen), cx);
     match rows.iter_mut().find(|(what, _)| *what == shortcut.what) {
-      Some((_, known)) => known.extend(keys),
-      None => rows.push((shortcut.what, keys.collect())),
+      Some((_, known)) => known.extend(key),
+      None => rows.push((shortcut.what, key.into_iter().collect())),
     }
   }
   v_flex()
@@ -40,22 +40,22 @@ fn render_group(title: &'static str, shortcuts: &[Shortcut], cx: &App) -> gpui_k
         .gap_4()
         .text_sm()
         .child(div().text_color(muted).child(what))
-        .child(h_flex().gap_1().children(keys.into_iter().map(key_cap)))
+        .child(h_flex().gap_1().children(keys))
     }))
 }
 
 impl Render for Sheet {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-    let shortcuts = shortcuts();
+    let [go_to, anywhere, selected] = GROUPS;
     let column = || v_flex().flex_1().min_w(rems(16.)).gap_5();
     h_flex()
       .items_start()
       .gap_8()
-      .child(column().child(render_group("Go to", &shortcuts, cx)))
+      .child(column().child(render_group(go_to, cx)))
       .child(
         column()
-          .child(render_group("Anywhere", &shortcuts, cx))
-          .child(render_group("On what is selected", &shortcuts, cx)),
+          .child(render_group(anywhere, cx))
+          .child(render_group(selected, cx)),
       )
   }
 }

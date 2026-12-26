@@ -12,6 +12,14 @@ pub fn refresh_namespaces(cx: &mut App) {
     // Keep what is known; the object lists report real connection problems.
     let result = work.await.unwrap_or_else(|e| Err(e.into()));
     cx.update(|cx| {
+      let selected = selected_namespace(cx);
+      let is_gone = match (&result, &selected) {
+        (Ok(namespaces), Some(selected)) => !namespaces.iter().any(|namespace| namespace.name == *selected),
+        _ => false,
+      };
+      if is_gone && state.read(cx).kube_context_generation == generation {
+        set_namespace("all".into(), cx);
+      }
       state.update(cx, |state, cx| {
         if state.kube_context_generation != generation {
           return;
@@ -35,6 +43,13 @@ pub fn selected_namespace(cx: &App) -> Option<String> {
 
 /// Show one namespace, or all of them for `all`.
 pub fn set_namespace(namespace: String, cx: &mut App) {
+  crate::services::change_settings(cx, |settings| {
+    settings.kube_namespace = if namespace == "all" {
+      String::new()
+    } else {
+      namespace.clone()
+    };
+  });
   docker_state(cx).update(cx, |state, cx| {
     state.set_selected_namespace(namespace);
     cx.emit(StateChanged::NamespacesUpdated);
